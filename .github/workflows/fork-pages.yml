@@ -1,0 +1,203 @@
+# Browser build of SolidCraft for forks only: GitHub Pages at
+#   https://<fork-owner>.github.io/solidcraft/app-edge/    (main)
+#   https://<fork-owner>.github.io/solidcraft/app-preview/ (feature branch under test)
+#
+# Enable once per fork: Settings → Pages → Build and deployment → Source: GitHub Actions.
+# Upstream tangency-labs/solidcraft uses .github/workflows/pages.yml instead; this file does
+# nothing there (github.event.repository.fork is false).
+name: Fork web preview (Pages)
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag, or SHA to publish under app-preview"
+        type: string
+        required: true
+        default: main
+      deploy_main_edge:
+        description: "Also rebuild app-edge from main (slower; keeps edge and preview in one deploy)"
+        type: boolean
+        required: false
+        default: true
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/solidcraft-web/**"
+      - "crates/**"
+      - "solidcore/**"
+      - "vendor/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/fork-pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: fork-pages-${{ github.repository }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TRUNK_VERSION: v0.21.14
+
+jobs:
+  compile-web:
+    name: Compile WebAssembly (no deploy)
+    if: ${{ github.event.repository.fork && !github.event.repository.private && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: fork-pages-wasm
+      - run: cargo xtask wasm
+      - name: Install trunk
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/trunk.tar.gz" \
+            "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the web app (release, as Pages ships)
+        working-directory: apps/solidcraft-web
+        run: trunk build --release --public-url ./
+
+  build:
+    name: Build for Pages
+    if: ${{ github.event.repository.fork && !github.event.repository.private && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: fork-pages-wasm
+      - name: Install trunk
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/trunk.tar.gz" \
+            "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Choose preview ref
+        id: meta
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref }}
+          PUSH_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          preview_ref=""
+          deploy_edge=true
+          if [ "$EVENT" = workflow_dispatch ]; then
+            preview_ref="$INPUT_REF"
+            deploy_edge=${{ inputs.deploy_main_edge }}
+          elif [ "$EVENT" = push ] && [[ "$PUSH_REF" == cursor/* ]]; then
+            preview_ref="$PUSH_REF"
+          fi
+          echo "preview_ref=$preview_ref" >>"$GITHUB_OUTPUT"
+          echo "deploy_edge=$deploy_edge" >>"$GITHUB_OUTPUT"
+      - name: Check out main for app-edge
+        if: steps.meta.outputs.deploy_edge == 'true'
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin main
+          git checkout FETCH_HEAD
+      - name: Build app-edge from main
+        if: steps.meta.outputs.deploy_edge == 'true'
+        working-directory: apps/solidcraft-web
+        run: trunk build --release --public-url ./
+      - name: Save app-edge
+        if: steps.meta.outputs.deploy_edge == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/app-edge"
+          cp -R dist/web/. "$RUNNER_TEMP/site/app-edge/"
+      - name: Check out preview ref
+        if: steps.meta.outputs.preview_ref != ''
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin "${{ steps.meta.outputs.preview_ref }}"
+          git checkout FETCH_HEAD
+      - name: Build app-preview
+        if: steps.meta.outputs.preview_ref != ''
+        working-directory: apps/solidcraft-web
+        run: trunk build --release --public-url ./
+      - name: Save app-preview
+        if: steps.meta.outputs.preview_ref != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/app-preview"
+          cp -R dist/web/. "$RUNNER_TEMP/site/app-preview/"
+          printf '%s\n' "${{ steps.meta.outputs.preview_ref }}" >"$RUNNER_TEMP/site/app-preview/BUILT_FROM_REF.txt"
+      - name: Placeholder for app-preview
+        if: steps.meta.outputs.preview_ref == ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/app-preview"
+          cat >"$RUNNER_TEMP/site/app-preview/index.html" <<'HTML'
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>SolidCraft preview</title></head><body style="font-family:sans-serif;max-width:40em;margin:3em auto;padding:0 1em"><h1>No preview build yet</h1><p>Push a <code>cursor/…</code> branch or run the <strong>Fork web preview (Pages)</strong> workflow manually and set <code>ref</code> to the branch you want to try.</p><p><a href="../app-edge/">Open the edge build from <code>main</code></a></p></body></html>
+          HTML
+      - name: Top-level index
+        env:
+          PREVIEW_REF: ${{ steps.meta.outputs.preview_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          mkdir -p "$RUNNER_TEMP/site"
+          if [ -d "$RUNNER_TEMP/site/app-edge" ]; then
+            edge="$base/app-edge/"
+          else
+            edge="(not built this run)"
+          fi
+          if [ -n "$PREVIEW_REF" ]; then
+            preview_line="<li><a href=\"app-preview/\">Preview</a> — built from <code>${PREVIEW_REF}</code></li>"
+          else
+            preview_line="<li><a href=\"app-preview/\">Preview slot</a> — empty until you deploy a branch</li>"
+          fi
+          cat >"$RUNNER_TEMP/site/index.html" <<HTML
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SolidCraft fork — web builds</title></head><body style="font-family:sans-serif;max-width:42em;margin:3em auto;padding:0 1em">
+          <h1>SolidCraft web (fork)</h1>
+          <p>Repository: <code>${REPO}</code></p>
+          <ul>
+          <li><a href="app-edge/">Edge</a> — <code>main</code> (${edge})</li>
+          ${preview_line}
+          </ul>
+          <h2>Test another branch</h2>
+          <ol>
+          <li>Actions → <strong>Fork web preview (Pages)</strong> → Run workflow.</li>
+          <li>Set <code>ref</code> to your branch (e.g. <code>cursor/my-feature-2c86</code>).</li>
+          <li>Leave <code>deploy_main_edge</code> on to refresh both links in one deploy.</li>
+          </ol>
+          <p>Pushes to <code>cursor/…</code> update <code>app-preview/</code> automatically; the last push wins if several branches deploy close together.</p>
+          </body></html>
+          HTML
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+    if: ${{ github.event.repository.fork && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
