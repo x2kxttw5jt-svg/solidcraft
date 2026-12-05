@@ -742,6 +742,9 @@ impl Writer {
         if !st.member_ends.is_empty() {
             r["member_ends"] = serde_json::to_value(&st.member_ends).ok()?;
         }
+        if !st.model_curves.is_empty() {
+            r["model_curves"] = serde_json::to_value(&st.model_curves).ok()?;
+        }
         self.states.push(r);
         self.state_index.insert(id, self.states.len() - 1);
         Some(self.states.len() - 1)
@@ -1223,6 +1226,11 @@ impl SavedModel {
                     None => Vec::new(),
                 },
                 construct: serde_json::from_value(field("construct")?).map_err(invalid)?,
+                // Older saved models have none: their curves are evaluated again.
+                model_curves: match s.get("model_curves") {
+                    Some(v) => serde_json::from_value(v.clone()).map_err(invalid)?,
+                    None => Vec::new(),
+                },
                 threads: ids("threads", threads.len())?.into_iter().filter_map(|i| threads.get(i).cloned()).collect(),
                 // Kept since frame trims (#4003); a model saved before keeps no members.
                 frame_members: match s.get("frame_members") {

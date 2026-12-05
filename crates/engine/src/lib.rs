@@ -393,6 +393,10 @@ pub enum Sel {
     ConstructionPoint {
         name: String,
     },
+    /// A model curve (a line, spline or arc that belongs to no sketch), by feature name.
+    ModelCurve {
+        name: String,
+    },
     /// An origin axis (X, Y, Z) or a construction axis (by feature name).
     Axis {
         name: String,

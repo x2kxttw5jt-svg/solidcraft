@@ -1,0 +1,13 @@
+{
+  "en": {
+    "cmd.curve.arc": "3D Arc",
+    "cmd.curve.line": "3D Line",
+    "cmd.curve.spline": "3D Spline",
+    "feature_name.Arc": "Arc{number}",
+    "feature_name.Line": "Line{number}",
+    "feature_name.Spline": "Spline{number}",
+    "help.curve.arc": "Places a circular arc through three points in the model. Use it as a sweep path, a loft rail or a guide without starting a sketch.",
+    "help.curve.line": "Places a straight line between two points in the model. Use it as a sweep path, a loft rail or a guide without starting a sketch.",
+    "help.curve.spline": "Places a curve through points in the model, free to leave any one plane. Use it as a sweep path, a loft rail or a guide without starting a sketch."
+  }
+}

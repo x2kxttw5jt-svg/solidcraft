@@ -592,6 +592,27 @@ Revolve and Extrude's To Object, a surface patch's pass-through points, and Move
 points), a circular edge stands for its centre. A hovered circle shows a small star at its centre.
 A construction point keeps the edge, so it follows the circle's centre as the model changes.
 
+## Lines, splines and arcs outside a sketch
+
+`curve.line`, `curve.spline` and `curve.arc` place a line, a fit spline or a circular arc in the
+model. They are features, listed in the browser's Construction folder, and they do not belong
+to a sketch. Each point is a vertex, a construction point, a sketch point, or a fixed point
+`{"point": [x, y, z]}` in millimetres. A spline takes 3 to 64 points in order and is the same
+centripetal Catmull–Rom curve a 3D sketch fit spline is, so it may leave any one plane. An arc
+is the circle through its start, a point on the way, and its end.
+
+A sweep follows one or more of them with `path_curves` (feature names or ids) instead of
+`path_sketch` and `path`. A loft or sweep guide rail, and a loft centerline, can be
+`{"model_curves": ["Spline1"]}` instead of a sketch and its curve ids. The curves are joined
+end to end, from the end nearest the profile or the first section.
+
+```json
+{"command": "curve.line", "params": {"start": {"point": [0, 0, 0]}, "end": {"point": [0, 0, 20]}, "name": "Line1"}}
+{"command": "curve.spline", "params": {"points": [{"point": [0, 0, 0]}, {"point": [10, 5, 10]}, {"point": [0, 0, 30]}]}}
+{"command": "solid.sweep", "params": {"sketch": "Profile", "path_curves": ["Line1"], "operation": "new"}}
+{"command": "solid.loft", "params": {"sections": [{"sketch": "Start"}, {"sketch": "End"}], "centerline": {"model_curves": ["Line1"]}}}
+```
+
 `timeline.inspect {feature}` returns a feature's `definition`: the fields `timeline.edit` changes,
 with their current values. `timeline.edit {feature, set}` merges `set` into that definition
 (objects are merged field by field, anything else replaces the value), rebuilds the feature and

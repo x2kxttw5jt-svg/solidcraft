@@ -1240,6 +1240,7 @@ pub(crate) fn fits(a: Accept, s: &Sel) -> bool {
         Sel::Plane { .. } => a & PLANES != 0,
         Sel::Axis { .. } => a & AXES != 0,
         Sel::ConstructionPoint { .. } => a & selection::CONSTRUCTION_POINTS != 0,
+        Sel::ModelCurve { .. } => a & selection::MODEL_CURVES != 0,
         Sel::SketchCurve { .. } => a & (AXES | CURVES | selection::SKETCH_LINES) != 0,
         Sel::ExternalSketchCurve { .. } => a & selection::SKETCH_LINES != 0,
         Sel::Vertex { .. } => a & selection::VERTICES != 0,
@@ -1637,7 +1638,7 @@ impl Dialog {
                 let [rail, rail2] = crate::dialogs_sweep::rail_inputs();
                 vec![
                     SelInput::new("Profile", PROFILES | PLANAR_FACES, true),
-                    SelInput::new("Path", CURVES | EDGES, true).chains(),
+                    SelInput::new("Path", CURVES | EDGES | selection::MODEL_CURVES, true).chains(),
                     crate::dialogs_sweep::direction_input(),
                     rail,
                     rail2,
@@ -4736,7 +4737,7 @@ pub(crate) fn selection_label(s: &Session, names: crate::prefs::OriginPlaneNames
             tr!("dialog.selection_profile", sketch = &sketch_name(*sketch), number = &index.saturating_add(1).to_string())
         }
         Sel::Plane { name } => names.label(name).to_string(),
-        Sel::Axis { name } | Sel::ConstructionPoint { name } | Sel::Body { name } => name.clone(),
+        Sel::Axis { name } | Sel::ConstructionPoint { name } | Sel::ModelCurve { name } | Sel::Body { name } => name.clone(),
         Sel::Face { body, index, .. } if axis => format!("{body} · face {index} axis"),
         // Points picked on one face are told apart by where they are (#24384).
         Sel::Face { body, index, point } if inp.places => format!("{body} · face {index} · {}", crate::snap_wake::label(*point)),
@@ -9195,22 +9196,36 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 // whose sketch no longer holds the curve is stale (the curve was deleted or
                 // renamed there): it is left out, so the path can be picked again (#17550).
                 let st = crate::open_meshing::session_world(s);
-                let mut resolved: Vec<(String, u64)> = Vec::new();
-                for sel in sels(d, 1) {
-                    let Sel::SketchCurve { id, sketch: named } = sel else { continue };
-                    if let Some(sk) = named
-                        && !sketch_holds_curve(&st, *sk, id)
-                    {
-                        continue;
+                let model: Vec<String> = sels(d, 1)
+                    .iter()
+                    .filter_map(|sel| match sel {
+                        Sel::ModelCurve { name } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if !model.is_empty() {
+                    if model.len() != sels(d, 1).len() {
+                        return Err("the path is model curves or sketch curves or body edges".into());
                     }
-                    let sk = picks_sketch(app, std::slice::from_ref(sel), sketch.as_u64()).ok_or("the path curves must be in one sketch")?;
-                    resolved.push((id.clone(), sk));
+                    p["path_curves"] = json!(model);
+                } else {
+                    let mut resolved: Vec<(String, u64)> = Vec::new();
+                    for sel in sels(d, 1) {
+                        let Sel::SketchCurve { id, sketch: named } = sel else { continue };
+                        if let Some(sk) = named
+                            && !sketch_holds_curve(&st, *sk, id)
+                        {
+                            continue;
+                        }
+                        let sk = picks_sketch(app, std::slice::from_ref(sel), sketch.as_u64()).ok_or("the path curves must be in one sketch")?;
+                        resolved.push((id.clone(), sk));
+                    }
+                    let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
+                    let path: Vec<Value> =
+                        resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
+                    p["path_sketch"] = json!(path_sketch);
+                    p["path"] = json!(path);
                 }
-                let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
-                let path: Vec<Value> =
-                    resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
-                p["path_sketch"] = json!(path_sketch);
-                p["path"] = json!(path);
             }
             crate::dialogs_sweep::params(app, opts, sels(d, 2).first(), &[sels(d, 3), sels(d, 4)], &mut p)?;
             ("solid.sweep", p)
@@ -10991,6 +11006,11 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         }
         "construct.axis.edge" => ("construct.axis.edge", "AXIS THROUGH EDGE", &[("Edge", LINE, "edge", false)]),
         "construct.point.vertex" => ("construct.point.vertex", "POINT AT VERTEX", &[("Point", POINT, "point", false)]),
+        "curve.line" => ("curve.line", "3D LINE", &[("Start", POINT, "start", false), ("End", POINT, "end", false)]),
+        "curve.spline" => ("curve.spline", "3D SPLINE", &[("Points", POINT, "points", true)]),
+        "curve.arc" => {
+            ("curve.arc", "3D ARC", &[("Start", POINT, "start", false), ("Through", POINT, "through", false), ("End", POINT, "end", false)])
+        }
         "construct.point.two_edges" => {
             ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }
@@ -12484,7 +12504,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             };
             // A centerline is picked in the first rail row, as the rail type says.
             let picked = centerline.as_ref().map_or(rails.as_slice(), std::slice::from_ref);
-            crate::dialogs_sweep::fill_rails(&mut d.inputs, 1, crate::dialogs_sweep::rail_sels(picked, s.active_sketch));
+            crate::dialogs_sweep::fill_rails(
+                &mut d.inputs,
+                1,
+                crate::dialogs_sweep::rail_sels(picked, s.active_sketch, |id| crate::dialogs_sweep::curve_name(&s.doc, id)),
+            );
             crate::dialogs_sweep::grow_loft_rails(&mut d);
             if let Some(inp) = d.inputs.first_mut() {
                 inp.items = sections
@@ -12523,7 +12547,8 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             if let Some(inp) = d.inputs.get_mut(2) {
                 inp.items = direction.into_iter().collect();
             }
-            let mut sweep_rails = crate::dialogs_sweep::rail_sels(rails, s.active_sketch).into_iter();
+            let mut sweep_rails =
+                crate::dialogs_sweep::rail_sels(rails, s.active_sketch, |id| crate::dialogs_sweep::curve_name(&s.doc, id)).into_iter();
             for inp in d.inputs.iter_mut().skip(3) {
                 inp.items = sweep_rails.next().unwrap_or_default();
             }
@@ -12539,6 +12564,9 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     None => path
                         .iter()
                         .filter_map(|e| {
+                            if let Some(id) = e.model_id() {
+                                return crate::dialogs_sweep::curve_name(&s.doc, id).map(|name| Sel::ModelCurve { name });
+                            }
                             let (sketch, curve) = e.split(*path_sketch);
                             // A curve the sketch no longer holds is left out: the path must be
                             // picked again (#17550).
@@ -14842,6 +14870,9 @@ mod construct_ask_tests {
         "construct.axis.two_points",
         "construct.axis.edge",
         "construct.point.vertex",
+        "curve.line",
+        "curve.spline",
+        "curve.arc",
         "construct.point.two_edges",
         "construct.point.three_planes",
         "construct.point.center",

@@ -112,7 +112,7 @@ const RAIL_LABELS: &[&str] = &[
 
 /// The input that picks rail `k`'s curves (from 0), in order along the rail; optional.
 pub fn rail_input(k: usize) -> SelInput {
-    SelInput::new(RAIL_LABELS.get(k).copied().unwrap_or("Rail"), CURVES, true)
+    SelInput::new(RAIL_LABELS.get(k).copied().unwrap_or("Rail"), CURVES | crate::selection::MODEL_CURVES, true)
 }
 
 /// The inputs that pick a sweep's guide rails: the first rail's curves and the second's, in order
@@ -203,12 +203,20 @@ pub fn profile_sketch(items: &[Sel], active: Option<u64>) -> Option<u64> {
 }
 
 /// A feature's stored rails as one selection per rail (`active`: the sketch being edited).
-pub fn rail_sels(rails: &[SweepRail], active: Option<u64>) -> Vec<Vec<Sel>> {
+/// The name of model curve `id`, when the document still has it.
+pub fn curve_name(doc: &solidcraft_engine::doc::Document, id: u64) -> Option<String> {
+    doc.feature(id).filter(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::ModelCurve { .. })).map(|f| f.name.clone())
+}
+
+pub fn rail_sels(rails: &[SweepRail], active: Option<u64>, name_of: impl Fn(u64) -> Option<String>) -> Vec<Vec<Sel>> {
     let pick = |r: &SweepRail, entry: &PathEntry| {
+        if let Some(id) = entry.model_id() {
+            return name_of(id).map(|name| Sel::ModelCurve { name });
+        }
         let (sketch, id) = entry.split(r.sketch);
-        crate::selection::curve_pick(id, sketch.0, active)
+        Some(crate::selection::curve_pick(id, sketch.0, active))
     };
-    rails.iter().map(|r| r.curves.iter().map(|entry| pick(r, entry)).collect()).collect()
+    rails.iter().map(|r| r.curves.iter().filter_map(|entry| pick(r, entry)).collect()).collect()
 }
 
 /// The option rows; true when Enter was pressed in a field.
@@ -295,6 +303,20 @@ pub fn rails_as_centerline(p: &mut Value) -> Result<(), String> {
 pub fn rail_params(app: &SolveApp, fit: usize, rails: &[&[Sel]], p: &mut Value) -> Result<bool, String> {
     let mut given = Vec::new();
     for sels in rails.iter().copied() {
+        let models: Vec<&str> = sels
+            .iter()
+            .filter_map(|sel| match sel {
+                Sel::ModelCurve { name } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        if !models.is_empty() {
+            if models.len() != sels.len() {
+                return Err("a rail is model curves or sketch curves".into());
+            }
+            given.push(json!({"model_curves": models}));
+            continue;
+        }
         let curves: Vec<String> = sels.curve_ids();
         if curves.is_empty() {
             continue;

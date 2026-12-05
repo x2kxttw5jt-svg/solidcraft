@@ -1839,6 +1839,24 @@ pub fn construction_axes(s: &Session) -> Vec<(u64, String, Vec3, Vec3)> {
         .collect()
 }
 
+/// Model curves, as evaluated and placed with their component: (feature id, name, polyline).
+pub fn model_curves(s: &Session) -> Vec<(u64, String, Vec<Vec3>)> {
+    let st = s.model.state();
+    st.model_curves
+        .iter()
+        .filter_map(|c| {
+            let f = s.doc.feature(c.feature).filter(|f| !f.suppressed)?;
+            let m = s.shown_component_transform(f.component);
+            let samples = if solidcraft_doc::is_identity(&m) {
+                c.samples.clone()
+            } else {
+                c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
+            };
+            Some((c.feature, c.name.clone(), samples))
+        })
+        .collect()
+}
+
 /// Construction points, as evaluated: (feature id, name, position).
 pub fn construction_points(s: &Session) -> Vec<(u64, String, Vec3)> {
     constructs(s)
