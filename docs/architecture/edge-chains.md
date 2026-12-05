@@ -25,11 +25,14 @@ fine tuning).
 
 ## UI
 
-**Tangent Chain** on path and blend inputs still turns chaining on; when it is on, **Chain rule**
-offers Tangent curves, Connected curves, and Face edges (fillet/chamfer edge input; sweep path when
-the path is body edges). Pipe and Pattern on Path inherit the path rule through the same command
-parameters. Turning the chain off saves `single`. Extrude/thin profiles from model curves and
-sketch-only paths are follow-up work.
+While a command that uses associative edge chaining is open (fillet, chamfer, sweep/pipe/path
+pattern paths, and any other input with `SelInput::chain`), a **floating chain bar** sits under the
+ribbon, centred over the viewport. It offers four rules in one control: **Single** (legacy Tangent
+Chain off), **Connected**, **Tangent**, and **Face edges**. Tooltips describe each rule; changing
+it updates the current selection immediately and writes the same `edge_chain_rule` /
+`path_chain_rule` fields as before. The fillet/chamfer dialog **Options** section no longer shows a
+separate Tangent Chain row or Chain rule combo when the bar is shown. Extrude/thin profiles from
+model curves and sketch-only paths are follow-up work.
 
 ## When a seed disappears
 

@@ -918,6 +918,8 @@ pub struct Dialog {
     pub(crate) missing_edges: Vec<Vec3>,
     /// Whether `inputs[0]` currently includes the tangent chains of `picked_edges`.
     pub(crate) chain_applied: bool,
+    /// Last `edge_chain_rule` (or `single`) reflected in `inputs[0]` for fillet/chamfer chaining.
+    pub(crate) edge_chain_rule_synced: Option<String>,
     /// A pattern's (or Align's) objects of each Object Type not shown now, by its index in the
     /// Object Type row, restored when it is chosen again.
     pub(crate) other_objects: [Vec<Sel>; 3],
@@ -1281,6 +1283,9 @@ impl Dialog {
     /// taken yet beyond the inputs' own, no error, and not standing in for Plane, Axis or Point.
     pub(crate) fn new(kind: Kind, inputs: Vec<SelInput>) -> Dialog {
         let chain_applied = matches!(kind, Kind::Fillet { chain: true, .. });
+        let edge_chain_rule_synced = matches!(kind, Kind::Fillet { chain: true, .. })
+            .then(|| "tangent".to_string())
+            .or_else(|| matches!(kind, Kind::Fillet { .. }).then(|| "single".to_string()));
         Dialog {
             kind,
             inputs,
@@ -1318,6 +1323,7 @@ impl Dialog {
             picked_edges: Vec::new(),
             missing_edges: Vec::new(),
             chain_applied,
+            edge_chain_rule_synced,
             other_objects: Default::default(),
             whole_components: None,
             skipped_pattern_slots: Vec::new(),
@@ -2848,7 +2854,12 @@ impl Dialog {
         let single =
             if !one && self.active_input().is_some_and(|i| i.multi) { crate::viewport::picked_selection(s, &sel) } else { vec![sel.clone()] };
         // Tangent chain: an edge brings the edges that continue it smoothly.
-        let picked = if chain { fillet_edges(s, &sel, true) } else { single.clone() };
+        let picked = if chain {
+            let rule = fillet_rule_key(true, &self.extra);
+            fillet_edges_for_rule(s, &sel, rule)
+        } else {
+            single.clone()
+        };
         // Extrude and revolve take profiles of one sketch; both lofts take sections
         // from several sketches and must keep their pick order.
         if let Some(inp) = self.inputs.get_mut(self.active) {
@@ -3031,16 +3042,18 @@ impl Dialog {
     /// Tangent Chain is ticked or unticked.
     pub fn sync_fillet_chain(&mut self, s: &Session) {
         let Kind::Fillet { chain, .. } = &self.kind else { return };
-        if *chain == self.chain_applied {
+        let rule_key = fillet_rule_key(*chain, &self.extra).to_string();
+        if *chain == self.chain_applied && self.edge_chain_rule_synced.as_deref() == Some(rule_key.as_str()) {
             return;
         }
         self.chain_applied = *chain;
+        self.edge_chain_rule_synced = Some(rule_key.clone());
         // Ticked or unticked here, the box decides over an edited feature's saved choice.
         self.extra.remove("tangent_chain");
         let Some(inp) = self.inputs.first_mut() else { return };
         let mut items = Vec::new();
         for pick in &self.picked_edges {
-            for x in fillet_edges(s, pick, *chain) {
+            for x in fillet_edges_for_rule(s, pick, &rule_key) {
                 if !items.iter().any(|y| selection::same_item(y, &x)) {
                     items.push(x);
                 }
@@ -3062,6 +3075,7 @@ impl Dialog {
     /// adds nothing, and holds nothing gone while the earlier pick stays. Such a pick is walked
     /// only once the earlier pick goes, so a marquee over a smooth loop of N edges walks once.
     pub fn sync_input_chains(&mut self, s: &Session) {
+        let path_rule = path_chain_rule_key(&self.extra);
         for inp in &mut self.inputs {
             if inp.chain != Some(true) || inp.items == inp.chain_written {
                 continue;
@@ -3088,7 +3102,7 @@ impl Dialog {
                         inp.chain_seeds.push((x, None));
                         continue;
                     }
-                    None => curve_edges(s, &x),
+                    None => expand_rule_edges(s, &x, path_rule, true),
                 };
                 if old && chain.iter().any(|y| gone.contains(y)) {
                     continue;
@@ -3224,6 +3238,32 @@ impl Dialog {
 /// the picked edge (both halves of a split circular rim). The chain is the kernel's exact one,
 /// the edges the feature rounds: it ends where a concave edge runs on as a convex one, which
 /// the display mesh cannot tell.
+fn edge_chain_rule_name(rule: solidcraft_engine::doc::EdgeChainRule) -> &'static str {
+    match rule {
+        solidcraft_engine::doc::EdgeChainRule::Single => "single",
+        solidcraft_engine::doc::EdgeChainRule::Connected => "connected",
+        solidcraft_engine::doc::EdgeChainRule::Tangent => "tangent",
+        solidcraft_engine::doc::EdgeChainRule::FaceEdges => "face_edges",
+    }
+}
+
+fn fillet_rule_key(chain: bool, extra: &serde_json::Map<String, serde_json::Value>) -> &str {
+    if !chain {
+        return "single";
+    }
+    extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
+}
+
+fn fillet_edges_for_rule(s: &Session, sel: &Sel, rule: &str) -> Vec<Sel> {
+    if rule == "single" {
+        return fillet_edges(s, sel, false);
+    }
+    if rule == "tangent" {
+        return fillet_edges(s, sel, true);
+    }
+    expand_rule_edges(s, sel, rule, false)
+}
+
 fn fillet_edges(s: &Session, sel: &Sel, chain: bool) -> Vec<Sel> {
     // A viewport click can land exactly at a shared vertex. Keep the selected edge's
     // identity, but give the command a point on its interior so the engine does not
@@ -3255,7 +3295,43 @@ fn fillet_edges(s: &Session, sel: &Sel, chain: bool) -> Vec<Sel> {
 /// What a pick into an input with Tangent Chain on stands for: an edge with every edge that
 /// continues it smoothly as a curve, from the model's exact edges
 /// ([`solidcraft_engine::doc::ModelBody::curve_chain`]), the pick first; anything else alone.
-fn curve_edges(s: &Session, sel: &Sel) -> Vec<Sel> {
+fn path_chain_rule_key(extra: &serde_json::Map<String, serde_json::Value>) -> &str {
+    extra.get("path_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
+}
+
+fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Vec<Sel> {
+    let Sel::Edge { body, point, .. } = sel else {
+        return vec![sel.clone()];
+    };
+    let rule = match rule {
+        "connected" => solidcraft_engine::doc::EdgeChainRule::Connected,
+        "face_edges" => solidcraft_engine::doc::EdgeChainRule::FaceEdges,
+        "tangent" => solidcraft_engine::doc::EdgeChainRule::Tangent,
+        _ => return vec![sel.clone()],
+    };
+    let world = crate::open_meshing::session_world(s);
+    let Some(b) = world.body(body) else {
+        return vec![sel.clone()];
+    };
+    let mesh = b.mesh();
+    let seeds = [*point];
+    let Ok(indices) = solidcraft_engine::doc::expand_edge_indices(
+        mesh.as_ref(),
+        &b.body,
+        &seeds,
+        rule,
+        solidcraft_engine::doc::EdgeChainOptions::default(),
+        path_style,
+    ) else {
+        return curve_edges_legacy(s, sel);
+    };
+    indices
+        .into_iter()
+        .filter_map(|i| mesh.edges.get(i).map(|e| Sel::Edge { body: body.clone(), index: i, point: polyline_mid(e) }))
+        .collect()
+}
+
+fn curve_edges_legacy(s: &Session, sel: &Sel) -> Vec<Sel> {
     let mut out = vec![sel.clone()];
     if let Sel::Edge { body, index, .. } = sel
         && let Some(b) = crate::open_meshing::session_world(s).body(body)
@@ -5021,7 +5097,11 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
             available: enabled,
             clearable,
             expanded,
-            chain: inp.chain,
+            chain: if crate::edge_chain_bar::hides_geometry_pick_chain(d, i) {
+                None
+            } else {
+                inp.chain
+            },
             listed: (count != 0).then_some(solidcraft_panel_layout::form::PickList { count, label: &label_at, missing: gone }),
         };
         let id = format!("pick_{i}");
@@ -11604,11 +11684,24 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d.kind = fillet_kind(&shown_expr(radius, ValueKind::Length), chamfer);
             // The saved edges are the picks alone; whether their chains were rounded with them is
             // kept as saved (#15939).
-            if let FeatureKind::Fillet { tangent_chain, .. } | FeatureKind::Chamfer { tangent_chain, .. } = &f.kind {
+            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, .. } | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, .. } =
+                &f.kind
+            {
                 d.extra.insert("tangent_chain".into(), json!(tangent_chain));
+                let rule = edge_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::EdgeChainRule::from_tangent_chain(*tangent_chain));
+                if rule != solidcraft_engine::doc::EdgeChainRule::Single {
+                    d.extra.insert("edge_chain_rule".into(), json!(edge_chain_rule_name(rule)));
+                }
+                if let Kind::Fillet { chain, .. } = &mut d.kind {
+                    *chain = rule.is_associative();
+                }
+                d.edge_chain_rule_synced = Some(edge_chain_rule_name(rule).to_string());
+                d.chain_applied = false;
             }
             if let Kind::Fillet { chain, ctype, distance2, angle, flip, .. } = &mut d.kind {
-                *chain = false;
+                if d.edge_chain_rule_synced.is_none() {
+                    *chain = false;
+                }
                 // An unequal chamfer: two distances, or a distance and an angle.
                 if let FeatureKind::Chamfer { distance2: d2, angle: a, flip: f, .. } = &f.kind {
                     if let Some(v) = d2 {
