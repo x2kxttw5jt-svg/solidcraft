@@ -681,6 +681,9 @@ fn a_whole_profile_extrusion_reads_its_boundary_and_naming_curves() {
                 extent: serde_json::from_value(serde_json::json!({"distance": "2"})).unwrap(),
                 operation: Operation::NewBody,
                 targets: Vec::new(),
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             None,
         )
@@ -1533,6 +1536,9 @@ fn extrude_from_the_plate(doc: &mut Document) -> (u64, u64, u64) {
         extent: serde_json::from_value(serde_json::json!({"distance": "6", "from": [5.0, 5.0, 4.0]})).unwrap(),
         operation: Operation::NewBody,
         targets: vec![],
+    profile_body: None,
+    profile_edges: vec![],
+    surface: false,
     };
     (plate, other, add_named(doc, kind))
 }
@@ -2402,6 +2408,9 @@ fn a_cut_that_takes_nothing_is_known_without_measuring() {
             extent: serde_json::from_value(serde_json::json!({"distance": "4"})).unwrap(),
             operation: Operation::Cut,
             targets: vec![],
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
         };
         doc.add_feature(kind, Some("Cut")).unwrap()
     };
@@ -4006,6 +4015,9 @@ fn plate_cut_by_squares(n: usize, shells: usize) -> (f64, usize, Option<String>)
         extent: serde_json::from_value(serde_json::json!({"distance": "3"})).unwrap(),
         operation: Operation::Cut,
         targets: vec![],
+    profile_body: None,
+    profile_edges: vec![],
+    surface: false,
     };
     doc.add_feature(kind, Some("Squares")).unwrap();
     let mut model = Model::new();
@@ -5887,6 +5899,9 @@ fn join_rects(doc: &mut Document, rects: &[(f64, f64, f64, f64)], height: f64) -
         extent: serde_json::from_value(serde_json::json!({"distance": height.to_string()})).unwrap(),
         operation: Operation::Join,
         targets: Vec::new(),
+    profile_body: None,
+    profile_edges: vec![],
+    surface: false,
     };
     doc.add_feature(kind, None).unwrap()
 }
@@ -6634,6 +6649,9 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
                 extent: serde_json::from_value(serde_json::json!({"distance": "10"})).unwrap(),
                 operation: Operation::Cut,
                 targets: vec!["PlateC".into()],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             Some("CutC"),
         )
@@ -8578,6 +8596,9 @@ fn parallel_sketch_cache_load_matches_evaluated_sketches() {
             operation: Operation::NewBody,
             targets: Vec::new(),
             thin: None,
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
         },
         None,
     )
@@ -9429,6 +9450,9 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 thin: None,
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             Some("BaseExtrude"),
         )
@@ -9787,6 +9811,9 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
                     operation: Operation::NewBody,
                     targets: Vec::new(),
                     thin: None,
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
                 },
                 None,
             )
@@ -10780,6 +10807,9 @@ fn cross_component_thin_extrude_recomputes_and_matches_fresh() {
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 thin: Some(ThinWall { curves: vec!["l".into()], thickness: "2".into(), side: ThinSide::Center, thickness2: None }),
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             None,
         )
@@ -11741,7 +11771,17 @@ fn through_all_extrude_with_explicit_targets_reuses_cache_when_unrelated_body_ch
         .unwrap();
         let cut = doc
             .add_feature(
-                FeatureKind::Extrude { sketch: SketchId(sketch), profiles: ProfileSel::All, extent, operation: Operation::Cut, targets, thin: None },
+                FeatureKind::Extrude {
+                    sketch: SketchId(sketch),
+                    profiles: ProfileSel::All,
+                    extent,
+                    operation: Operation::Cut,
+                    targets,
+                    thin: None,
+                    profile_body: None,
+                    profile_edges: vec![],
+                    surface: false,
+                },
                 Some("Cut"),
             )
             .unwrap();

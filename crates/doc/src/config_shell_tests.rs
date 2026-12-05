@@ -124,6 +124,9 @@ fn shell_planar_anchor_rebuild_cold_geometry_and_missing_source_errors() {
                 extent: serde_json::from_value(json!({"distance":"2"})).unwrap(),
                 operation: crate::Operation::NewBody,
                 targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             Some("Face boss"),
         )
@@ -282,6 +285,9 @@ fn saved_former_strip_projection_asks_for_its_face_again_without_expanding_healt
                 extent: serde_json::from_value(json!({"distance":"1"})).unwrap(),
                 operation: crate::Operation::NewBody,
                 targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             Some("Saved strip profile material"),
         )
@@ -376,6 +382,9 @@ fn saved_curved_strip_projection_is_named_lost_after_exact_wall_coalescence() {
                 extent: serde_json::from_value(json!({"distance":"1"})).unwrap(),
                 operation: crate::Operation::NewBody,
                 targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             Some("Retained strip material"),
         )
@@ -499,6 +508,9 @@ fn saved_stepped_tab_cut_piece_projection_is_named_lost_without_expanding_materi
                 extent: serde_json::from_value(json!({"distance":"1"})).unwrap(),
                 operation: crate::Operation::NewBody,
                 targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
             },
             Some("Saved band stock"),
         )
