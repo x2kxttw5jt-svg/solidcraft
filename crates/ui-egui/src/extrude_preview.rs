@@ -70,6 +70,11 @@ impl StraightPreview {
         if !matches!(direction, "positive" | "negative") {
             return None;
         }
+        let along = match along_vector(app, params) {
+            AlongRead::Normal => None,
+            AlongRead::Vector(vector) => Some(vector),
+            AlongRead::Defer => return None,
+        };
         if let Some(taper) = params.get("taper") {
             let expression = taper.as_str().map(str::to_owned).unwrap_or_else(|| taper.to_string());
             if app.session.doc.eval(&expression, solidcraft_engine::doc::expr::Kind::Angle).ok()?.abs() > 1e-12 {
@@ -130,9 +135,16 @@ impl StraightPreview {
                 }
             }
         };
+        if let Some(vector) = along
+            && cache.surfaces.iter().any(|surface| vector.dot(surface.normal).abs() < 1e-8)
+        {
+            return Some(Err(solidcraft_engine::doc::EXTRUDE_ALONG_PARALLEL.into()));
+        }
         for surface in &cache.surfaces {
-            let shift = surface.normal * distance;
-            let (low, high) = if distance > 0. { (Vec3::ZERO, shift) } else { (shift, Vec3::ZERO) };
+            let shift = along.map(|vector| vector * distance).unwrap_or_else(|| surface.normal * distance);
+            // The cap further along the profile normal faces that way. A direction against the
+            // normal puts the far cap on the other side.
+            let (low, high) = if shift.dot(surface.normal) > 0.0 { (Vec3::ZERO, shift) } else { (shift, Vec3::ZERO) };
             for &[a, b, c] in &surface.triangles {
                 triangle(&mut scene, [a + low, c + low, b + low], -surface.normal);
                 triangle(&mut scene, [a + high, b + high, c + high], surface.normal);
@@ -142,6 +154,12 @@ impl StraightPreview {
             }
             let edge_color = if operation == "cut" { cut_edge } else { scene.color(colors.edge) };
             for (&[a, b], &(corner, [na, nb])) in surface.edges.iter().zip(&surface.sides) {
+                // A lean changes the wall's facing. The cap stays parallel to the profile.
+                let leaned = along.and_then(|_| (b - a).cross(shift).normalized());
+                let (na, nb) = match leaned {
+                    Some(normal) => (normal, normal),
+                    None => (na, nb),
+                };
                 for (points, normals) in [([a + low, b + low, b + high], [na, nb, nb]), ([a + low, b + high, a + high], [na, nb, na])] {
                     for (point, normal) in points.into_iter().zip(normals) {
                         if matches!(operation, "cut" | "intersect") {
@@ -314,6 +332,60 @@ fn prepare(app: &SolveApp, inputs: &[Sel]) -> Option<Cached> {
     }
     let bounds = state.bodies.iter().fold(Aabb3::EMPTY, |bounds, body| bounds.union(&body.mesh().bounds()));
     Some(Cached { document: app.session.doc.clone(), revision: app.session.revision, inputs: inputs.to_vec(), surfaces, bounds })
+}
+
+/// What `along` says for the fast preview. A reference the preview cannot read here is left to
+/// the full preview.
+enum AlongRead {
+    Normal,
+    Vector(Vec3),
+    Defer,
+}
+
+fn along_vector(app: &SolveApp, params: &Value) -> AlongRead {
+    let Some(value) = params.get("along") else { return AlongRead::Normal };
+    if let Some(vector) = explicit_along(app, value) {
+        return match vector.normalized() {
+            Some(vector) => AlongRead::Vector(vector),
+            None => AlongRead::Defer,
+        };
+    }
+    AlongRead::Defer
+}
+
+/// X, Y, Z or `[x, y, z]` of numbers or unitless expressions. Anything else is a reference.
+fn explicit_along(app: &SolveApp, value: &Value) -> Option<Vec3> {
+    if let Some(name) = value.as_str() {
+        return match name.trim().to_ascii_uppercase().as_str() {
+            "X" => Some(Vec3::X),
+            "Y" => Some(Vec3::Y),
+            "Z" => Some(Vec3::Z),
+            _ => None,
+        };
+    }
+    if let Some(dir) = value.get("dir") {
+        return explicit_along(app, dir);
+    }
+    let coords = if let Some(items) = value.as_array().filter(|items| items.len() == 3) {
+        items.as_slice()
+    } else if value.get("x").is_some() && value.get("edge").is_none() && value.get("type").is_none() {
+        return ["x", "y", "z"]
+            .iter()
+            .map(|key| component(app, value.get(*key)?))
+            .collect::<Option<Vec<_>>>()
+            .and_then(|c| (c.len() == 3).then(|| Vec3::new(c[0], c[1], c[2])));
+    } else {
+        return None;
+    };
+    let numbers = coords.iter().map(|item| component(app, item)).collect::<Option<Vec<_>>>()?;
+    Some(Vec3::new(numbers[0], numbers[1], numbers[2]))
+}
+
+fn component(app: &SolveApp, value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| {
+        let text = value.as_str()?;
+        app.session.doc.eval(text, solidcraft_engine::doc::expr::Kind::Unitless).ok()
+    })
 }
 
 /// The walls an outline sweeps: per edge (in `edges`' order), whether its start is a corner

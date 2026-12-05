@@ -15482,6 +15482,15 @@ fn extrude_cap_names(
     (caps, cap_synonyms)
 }
 
+/// Walls that follow a chosen direction. The prism is still built along the profile normal, from
+/// `anchor` (the profile's plane) ; `z_axis` is the image of one unit of that height, so a travel
+/// of length `d` along the direction, whose normal component is `h`, is the prism of height `h`
+/// mapped by `z_axis = direction / (direction · normal)`.
+struct ExtrudeSkew {
+    z_axis: Vec3,
+    anchor: f64,
+}
+
 fn centered_extrude(
     plane: &Plane,
     region: &Region2,
@@ -15491,16 +15500,24 @@ fn centered_extrude(
     thin: Option<&crate::lineage::ThinWallRoles>,
     cap_roles: CapRoles,
     one_sided_direction: Option<crate::Direction>,
+    skew: Option<&ExtrudeSkew>,
 ) -> Result<Vec<Traced>> {
     // The faces' roles: the sketch curve under each side, the caps by where they lie.
     let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
     let (caps, cap_synonyms) = extrude_cap_names(cap_roles, lo, hi, one_sided_direction);
-    named_extrude(plane, region, start, end, crate::lineage::ProfileRoles { sketch, region: Some(region), caps, cap_synonyms, thin })
+    named_extrude(plane, region, start, end, crate::lineage::ProfileRoles { sketch, region: Some(region), caps, cap_synonyms, thin }, skew)
 }
 
 /// [`centered_extrude`] with its faces named by `roles`: `region` extruded straight from `start`
-/// to `end` along `plane`'s normal.
-fn named_extrude(plane: &Plane, region: &Region2, start: f64, end: f64, roles: crate::lineage::ProfileRoles<'_>) -> Result<Vec<Traced>> {
+/// to `end` along `plane`'s normal. `skew` leans the walls along a chosen direction.
+fn named_extrude(
+    plane: &Plane,
+    region: &Region2,
+    start: f64,
+    end: f64,
+    roles: crate::lineage::ProfileRoles<'_>,
+    skew: Option<&ExtrudeSkew>,
+) -> Result<Vec<Traced>> {
     if !plane.origin.is_finite()
         || !plane.x.is_finite()
         || !plane.y.is_finite()
@@ -15520,15 +15537,21 @@ fn named_extrude(plane: &Plane, region: &Region2, start: f64, end: f64, roles: c
         curves.as_ref().is_some_and(|c| c.find_free_form(s).is_some_and(|id| c.find_free_form(t).is_some_and(|other| other == id)))
     };
     let bodies = kernel::extrude_whole_sides(&Plane::XY, std::slice::from_ref(region), start, end, &one_curve)?;
-    if *plane == Plane::XY {
+    let n = plane.normal();
+    let (z_axis, origin) = match skew {
+        Some(s) => (s.z_axis, plane.origin - (s.z_axis - n) * s.anchor),
+        None => (n, plane.origin),
+    };
+    // A profile already in the XY plane needs no move. A lean still does: the walls leave the
+    // normal.
+    if skew.is_none() && *plane == Plane::XY {
         return Ok(bodies.into_iter().map(|body| roles.tool(body, None)).collect());
     }
-    let n = plane.normal();
     let m = [
         [plane.x.x, plane.x.y, plane.x.z, 0.0],
         [plane.y.x, plane.y.y, plane.y.z, 0.0],
-        [n.x, n.y, n.z, 0.0],
-        [plane.origin.x, plane.origin.y, plane.origin.z, 1.0],
+        [z_axis.x, z_axis.y, z_axis.z, 0.0],
+        [origin.x, origin.y, origin.z, 1.0],
     ];
     bodies
         .into_iter()
@@ -15866,6 +15889,7 @@ fn feature_tools_with_constructor(
             // middle of the profiles. The points are in this feature's component frame, so the
             // model is seen from there: a target in another, moved component where it is shown.
             let n = ss.plane.normal();
+            let along = extent.along.as_ref().map(|spec| resolve_extrude_along(doc, vals, st, f.component, spec, n)).transpose()?;
             let tst = if extent.to.is_some() || extent.from.is_some() || extent.to2.is_some() {
                 state_in_frame_pinned_to(doc, st, f.component, &extent.picked_placements)?
             } else {
@@ -16125,7 +16149,16 @@ fn feature_tools_with_constructor(
                         through_all_side(reach, kept)
                     }
                 }
-                (None, _) => val(vals, &extent.distance, Kind::Length)?,
+                (None, _) => {
+                    let entered = val(vals, &extent.distance, Kind::Length)?;
+                    // The distance is along the chosen direction. The prism is built by its
+                    // height along the normal, which is that length times the direction's
+                    // component on the normal.
+                    match &along {
+                        Some(run) => entered * run.c,
+                        None => entered,
+                    }
+                }
             };
             // Two Sides: where the second side ends when it runs through all or to an object
             // (#18691), measured as the first side is, from where the extrude starts.
@@ -16203,7 +16236,7 @@ fn feature_tools_with_constructor(
                     let pick = extent.from.ok_or_else(|| refusal("missing surface point"))?.0;
                     let mut out = Vec::new();
                     for region in &regions {
-                        for tool in centered_extrude(&ss.plane, region, start, far, Some(&ss), thin_roles.as_ref(), CapRoles::ByHeight, None)? {
+                        for tool in centered_extrude(&ss.plane, region, start, far, Some(&ss), thin_roles.as_ref(), CapRoles::ByHeight, None, None)? {
                             let section = |body: &Body, h: f64| -> Result<Vec<Traced>> {
                                 kernel::face_split_if_on_face(&tool.body, body, fi, pick + n * h, &ss.plane, start, far)
                                     .map_err(|e| match e {
@@ -16268,6 +16301,27 @@ fn feature_tools_with_constructor(
                 (Some(e), Some(_)) => val(vals, e, Kind::Angle)?,
                 (None, _) => taper,
             };
+            if let Some(run) = &along {
+                // The positive normal is what an extrude without `along` already does.
+                let positive_normal = run.aligned && run.c > 0.0;
+                if !positive_normal {
+                    if !run.aligned && (taper != 0.0 || taper2 != 0.0) {
+                        return Err(DocError::Invalid(
+                            "not supported yet: a taper along a direction that is not the profile normal; leave the taper out, or extrude along the normal"
+                                .into(),
+                        ));
+                    }
+                    if extent.through_all || extent.through_all2 || extent.to.is_some() || extent.from.is_some() || extent.to2.is_some() {
+                        return Err(DocError::Invalid(
+                            "not supported yet: Through All, To Object or From Object along a direction other than the profile normal; use a distance, or extrude along the normal"
+                                .into(),
+                        ));
+                    }
+                    if extent.symmetric_offset {
+                        return Err(DocError::Invalid("not supported yet: symmetric offset along a direction other than the profile normal".into()));
+                    }
+                }
+            }
             // Both ways from the start: a second distance, or symmetric (To Object makes a
             // symmetric extrude one-sided, as on the straight path below).
             let two_ways = extent.distance2.is_some() || (extent.to.is_none() && extent.direction == crate::Direction::Symmetric);
@@ -16289,7 +16343,7 @@ fn feature_tools_with_constructor(
                     return Err(DocError::Invalid("not supported yet: a taper with symmetric offset".into()));
                 }
                 // The second side's reach and the first's, signed along the normal from the start.
-                let (a, b) = extent_sides(vals, extent, d, direction, second_end)?;
+                let (a, b) = extent_sides(vals, extent, d, direction, second_end, along.as_ref().map(|run| run.c).unwrap_or(1.0))?;
                 if a == 0.0 && b == 0.0 {
                     return Err(DocError::Invalid("extrude distance is zero".into()));
                 }
@@ -16357,7 +16411,7 @@ fn feature_tools_with_constructor(
                                     cap_synonyms: [s0, s1],
                                     thin: None,
                                 };
-                                out.extend(named_extrude(&ss.plane, r, base + reach.min(0.0), base + reach.max(0.0), roles)?);
+                                out.extend(named_extrude(&ss.plane, r, base + reach.min(0.0), base + reach.max(0.0), roles, None)?);
                             } else {
                                 let roles = crate::lineage::ProfileRoles {
                                     sketch: Some(&ss),
@@ -16510,9 +16564,13 @@ fn feature_tools_with_constructor(
                     Some(e) => val(vals, e, Kind::Length)?,
                     None => 0.0,
                 };
+            // The profile stays on its plane (the sketch, or that plane moved along the normal by
+            // the start offset). The walls then lean along the chosen direction.
+            let skew = along.as_ref().filter(|run| !run.aligned).map(|run| ExtrudeSkew { z_axis: run.u * (1.0 / run.c), anchor: off });
             // To Object gives a signed distance from the start: one side only.
             let direction = if extent.to.is_some() { crate::Direction::Positive } else { extent.direction };
-            let (a, b) = extent_sides(vals, extent, d, direction, second_end)?;
+            let along_component = along.as_ref().map(|run| run.c).unwrap_or(1.0);
+            let (a, b) = extent_sides(vals, extent, d, direction, second_end, along_component)?;
             // To a curved face with a second distance: the face ends side one only, the way the
             // To object lies (`d`'s sign). Side two keeps its own extent, built apart from the
             // prism that runs through the target and is cut back to the face. A second
@@ -16604,6 +16662,7 @@ fn feature_tools_with_constructor(
                         thin_roles.as_ref(),
                         CapRoles::Named(["bottom_pos", "top_pos"]),
                         None,
+                        None,
                     )?);
                     tools.extend(centered_extrude(
                         &ss.plane,
@@ -16613,6 +16672,7 @@ fn feature_tools_with_constructor(
                         Some(&ss),
                         thin_roles.as_ref(),
                         CapRoles::Named(["bottom_neg", "top_neg"]),
+                        None,
                         None,
                     )?);
                 }
@@ -16650,6 +16710,7 @@ fn feature_tools_with_constructor(
                         thin_roles.as_ref(),
                         cap_roles,
                         extent.one_sided_direction.filter(|_| direction == crate::Direction::Symmetric && extent.distance2.is_none()),
+                        skew.as_ref(),
                     )?);
                 }
                 if let Some((fp, tp, d)) = &from_to {
@@ -16684,7 +16745,18 @@ fn feature_tools_with_constructor(
                 let mut second = Vec::new();
                 for r in &regions {
                     second.extend(
-                        centered_extrude(&ss.plane, r, s_lo + off, s_hi + off, Some(&ss), thin_roles.as_ref(), CapRoles::TwoSided, None).map_err(|e| match e {
+                        centered_extrude(
+                            &ss.plane,
+                            r,
+                            s_lo + off,
+                            s_hi + off,
+                            Some(&ss),
+                            thin_roles.as_ref(),
+                            CapRoles::TwoSided,
+                            None,
+                            skew.as_ref(),
+                        )
+                        .map_err(|e| match e {
                             // An internal error keeps its class, so the evaluator retries it.
                             e @ DocError::Kernel(solidcraft_kernel::KernelError::Internal(_)) => e,
                             e => DocError::Invalid(format!(
@@ -18147,6 +18219,52 @@ pub(crate) enum SecondEnd {
     Level(f64),
 }
 
+/// A chosen extrude direction, as a unit vector in the feature's frame, and its component on
+/// the profile normal.
+struct AlongRun {
+    u: Vec3,
+    c: f64,
+    /// Parallel to the normal, so the walls need no lean.
+    aligned: bool,
+}
+
+/// The direction `along` has now. A vector is evaluated. A reference is found in the model and
+/// oriented as [`crate::construct::model_axis_in`] orients it. A direction in the profile plane
+/// is refused.
+fn resolve_extrude_along(
+    doc: &Document,
+    vals: &BTreeMap<String, Value>,
+    st: &ModelState,
+    component: u64,
+    along: &crate::ExtrudeAlong,
+    n: Vec3,
+) -> Result<AlongRun> {
+    let raw = match along {
+        crate::ExtrudeAlong::Vector { dir } => {
+            let mut now = [0.0; 3];
+            for (slot, expr) in now.iter_mut().zip(dir) {
+                *slot = val(vals, expr, Kind::Unitless)?;
+            }
+            let [x, y, z] = now;
+            Vec3::new(x, y, z)
+        }
+        crate::ExtrudeAlong::Model { geo } => crate::construct::model_axis_in(Some(doc), st, geo, component)?.1,
+    };
+    let Some(u) = raw.normalized().filter(|u| u.is_finite() && n.is_finite()) else {
+        return Err(DocError::Invalid("the extrude direction has no length".into()));
+    };
+    let c = u.dot(n);
+    if c.abs() < 1e-8 {
+        return Err(DocError::Invalid(crate::EXTRUDE_ALONG_PARALLEL.into()));
+    }
+    // Snap a direction along the normal onto it, so the height is the distance exactly.
+    if (1.0 - c.abs()) < 1e-8 {
+        let c = c.signum();
+        return Ok(AlongRun { u: n * c, c, aligned: true });
+    }
+    Ok(AlongRun { u, c, aligned: false })
+}
+
 /// Where an extrude of distance `d` starts and ends along the sketch normal, before any start
 /// offset: one side, the other, both (symmetric), or a second distance on the other side.
 ///
@@ -18160,6 +18278,7 @@ pub(crate) fn extent_sides(
     d: f64,
     direction: crate::Direction,
     second_end: Option<SecondEnd>,
+    along_component: f64,
 ) -> Result<(f64, f64)> {
     Ok(match (&extent.distance2, direction) {
         (Some(d2), _) => {
@@ -18172,7 +18291,9 @@ pub(crate) fn extent_sides(
                 Some(SecondEnd::Level(level)) => return Ok((level, first)),
                 None => {}
             }
-            let d2 = val(vals, d2, Kind::Length)?;
+            // `d` is already the first side's height along the normal. An entered second
+            // distance is still a length along the direction, so it takes the same component.
+            let d2 = val(vals, d2, Kind::Length)? * along_component;
             // An entered distance keeps its side whatever its sign: Direction fixes the sides,
             // and a sign only turns its own side over. A reach computed from the model (To
             // Object, Through All) has the sign of where the object is, so the other side
@@ -24026,7 +24147,7 @@ fn tapered_reach(
             envelopes.push(Traced::unnamed(kernel::extrude_tapered_between(&start_plane, &outer, 0.0, through, 0.0, sign, taper, corner)?));
         } else {
             let (lo, hi) = if sign < 0.0 { (base - through, base) } else { (base, base + through) };
-            envelopes.extend(centered_extrude(&ss.plane, &outer, lo, hi, None, None, CapRoles::ByHeight, None)?);
+            envelopes.extend(centered_extrude(&ss.plane, &outer, lo, hi, None, None, CapRoles::ByHeight, None, None)?);
         }
     }
     let cut =

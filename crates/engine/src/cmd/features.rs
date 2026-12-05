@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use solidcore_record::Vec3;
 use solidcraft_doc::construct::{DatumItem, GeoRef, ObjectAt};
 use solidcraft_doc::{
-    AxisRef, Direction, Expr, Extent, FeatureKind, LoftConnector, LoftConnectorPoint, LoftEndLeave, LoftTip, OffsetEdges, Operation, PointExpr,
-    ProfileSel, RailFit, SweepOrientation, SweepRail, ThinSide, ThinWall, Touching, expr::Kind, point_expr,
+    AxisRef, Direction, Expr, Extent, ExtrudeAlong, FeatureKind, LoftConnector, LoftConnectorPoint, LoftEndLeave, LoftTip, OffsetEdges, Operation,
+    PointExpr, ProfileSel, RailFit, SweepOrientation, SweepRail, ThinSide, ThinWall, Touching, expr::Kind, point_expr,
 };
 use solidcraft_doc::{BodyName, FeatureName, ObjectRef, SketchId, SplitSheet};
 use solidcraft_doc::{Dir, FacePick, Position};
@@ -83,6 +83,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "faces?: [[x,y,z],…] (coplanar faces of one body); ",
             "face_body?: name (whose face, where faces of several bodies meet at the point); ",
             "fixed?: true (with face or faces: start on the face's plane as a fixed plane, which won't follow later changes to the face; for a face whose history can't keep an attachment, such as a converted mesh's); ",
+            "along?: X|Y|Z | [x,y,z] of numbers or unitless expressions (\"0\", \"-sin(t)\", or {x,y,z}) | a construction or origin axis name | {sketch, curve} (a straight sketch line) | {edge|face: [x,y,z]} (a straight or circular edge, or a cylinder, cone or torus face: along its axis). Extrude along that direction instead of the profile normal; the distance is measured along it. Omit it to extrude along the normal. A picked edge, face, line or axis is found again on each rebuild. A vector keeps the sense given; a pick is oriented with its largest component positive, and direction positive, negative or symmetric chooses the side. A direction parallel to the profile plane is refused. A taper is refused unless the direction is along the normal. Through All, To Object, From Object and symmetric offset need the positive normal; ",
             "direction?: positive|negative|symmetric (distance is total thickness, split evenly around the start plane); ",
             "convention?: total_distance|legacy_per_side (how a symmetric distance is read; default total_distance, split evenly around the start plane; legacy_per_side: the distance on each side, as older symmetric extrudes keep); ",
             "distance2?: expr (Two Sides: a second distance on the side direction leaves free, the first side may be through_all or to; with direction: negative the first side goes against the normal and distance2 along it; a negative distance only turns its own side over); ",
@@ -1576,6 +1577,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         }
     };
     let mut extent = extent_param(s, p, cmd)?;
+    extent.along = along_param(s, sketch, p, cmd)?;
     let thin = match bool_(p, "thin") {
         Some(true) => {
             if face_profile.is_some() || p.get("profiles").is_some() {
@@ -2194,6 +2196,7 @@ pub(super) fn extent_param(s: &Session, p: &Value, cmd: &str) -> Result<Extent> 
         from_ref,
         extend_to_face: extend,
         to_snapped_face: false,
+        along: None,
     })
 }
 
@@ -2389,6 +2392,66 @@ pub(crate) fn axis_param(s: &Session, sketch: u64, p: &Value, cmd: &str) -> Resu
             Err(bad(cmd, "`axis` must be a sketch line id, x, y (sketch axes), X, Y, Z, a construction axis, {origin, dir} or {edge|face: [x,y,z]}"))
         }
     }
+}
+
+/// `along` for an extrude: nothing (the profile normal), a direction `[x, y, z]` of numbers or
+/// unitless expressions, or the same references a revolve axis takes. The distance is measured
+/// along it. A sketch's own x or y axis lies in the profile plane and is refused here.
+fn along_param(s: &Session, sketch: u64, p: &Value, cmd: &str) -> Result<Option<ExtrudeAlong>> {
+    let Some(v) = p.get("along") else { return Ok(None) };
+    if v.is_null() {
+        return Err(bad(cmd, "`along` must be a direction: X, Y, Z, [x, y, z], or an edge, axis or round face"));
+    }
+    if let Ok(d) = axis_dir_form(v) {
+        return Ok(Some(ExtrudeAlong::Vector { dir: solidcraft_doc::dir_expr(d) }));
+    }
+    let pure_vector = match v {
+        Value::Array(_) => true,
+        Value::Object(o) => o.len() == 3 && ["x", "y", "z"].iter().all(|k| o.contains_key(*k)),
+        _ => false,
+    };
+    if pure_vector {
+        let d = axis_expr_form(v).map_err(|why| bad(cmd, format!("`along`: {why}")))?;
+        let (dir, _) = dir_expr_now(s, d, "along", cmd)?;
+        return Ok(Some(ExtrudeAlong::Vector { dir }));
+    }
+    // `{dir: [x, y, z]}` (expressions allowed). The origin of a line does not change the direction.
+    if let Some(dir) = v.get("dir")
+        && let Ok(d) = axis_expr_form(dir)
+    {
+        let (dir, _) = dir_expr_now(s, d, "along", cmd)?;
+        return Ok(Some(ExtrudeAlong::Vector { dir }));
+    }
+    let wrapped = json!({ "axis": v });
+    let axis = axis_param(s, sketch, &wrapped, cmd).map_err(|err| match err {
+        EngineError::BadParams { cmd, msg } => bad(&cmd, msg.replace("`axis`", "`along`")),
+        other => other,
+    })?;
+    along_from_axis(sketch, axis, cmd).map(Some)
+}
+
+/// An axis reference as the direction an extrude keeps.
+fn along_from_axis(profile: u64, axis: AxisRef, cmd: &str) -> Result<ExtrudeAlong> {
+    Ok(match axis {
+        AxisRef::SketchAxis { .. } => {
+            return Err(bad(cmd, "a sketch's x or y axis lies in the profile plane, so it cannot set the extrude direction"));
+        }
+        AxisRef::World { axis } => {
+            let d = match axis.to_ascii_uppercase().as_str() {
+                "X" => Vec3::X,
+                "Y" => Vec3::Y,
+                "Z" => Vec3::Z,
+                _ => return Err(bad(cmd, format!("`along` must be X, Y or Z, not `{axis}`"))),
+            };
+            ExtrudeAlong::Vector { dir: solidcraft_doc::dir_expr(d) }
+        }
+        AxisRef::Line { dir, .. } => ExtrudeAlong::Vector { dir: solidcraft_doc::dir_expr(dir.0) },
+        AxisRef::Construction { name } => ExtrudeAlong::Model { geo: GeoRef::Axis { name } },
+        AxisRef::Model { geo } => ExtrudeAlong::Model { geo },
+        AxisRef::SketchLine { curve, sketch } => {
+            ExtrudeAlong::Model { geo: GeoRef::SketchCurve { sketch: sketch.unwrap_or(profile), curve: curve.to_string() } }
+        }
+    })
 }
 
 /// Whether `curve` is a curve of the sketch feature `sketch`.
@@ -7936,6 +7999,10 @@ mod thin_extrude_tests;
 #[cfg(test)]
 #[path = "extrude_convention_tests.rs"]
 mod extrude_convention_tests;
+
+#[cfg(test)]
+#[path = "extrude_along_tests.rs"]
+mod extrude_along_tests;
 
 #[cfg(test)]
 #[path = "finger_joint_tests.rs"]

@@ -626,7 +626,8 @@ fn representative(h: &Harness, command: &str) -> Dialog {
         if crate::hole_refs::stands(command) {
             continue; // its face and reference edges place it (cylinder and cone reference tests); this form checks its fields
         }
-        if matches!(input.label, "Rail" | "Second Rail" | "Pass through" | "Direction" | "Roller (optional)" | "Tip (optional)") {
+        if matches!(input.label, "Rail" | "Second Rail" | "Pass through" | "Direction" | "Roller (optional)" | "Tip (optional)" | "ui.extrude_along")
+        {
             continue;
         }
         let name = if index == 1 && command != "surface.ruled" { "Body2" } else { "Body1" };
