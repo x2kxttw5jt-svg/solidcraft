@@ -72,14 +72,11 @@ jobs:
         working-directory: apps/solidcraft-web
         run: trunk build --release --public-url ./
 
-  build-and-deploy:
-    name: Build and deploy to Pages
+  build:
+    name: Build for Pages
     if: ${{ github.event.repository.fork && !github.event.repository.private && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,7 +126,7 @@ jobs:
         if: steps.meta.outputs.deploy_edge == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/site/app-edge"
-          cp -R apps/solidcraft-web/dist/web/. "$RUNNER_TEMP/site/app-edge/"
+          cp -R dist/web/. "$RUNNER_TEMP/site/app-edge/"
       - name: Check out preview ref
         if: steps.meta.outputs.preview_ref != ''
         run: |
@@ -144,7 +141,7 @@ jobs:
         if: steps.meta.outputs.preview_ref != ''
         run: |
           mkdir -p "$RUNNER_TEMP/site/app-preview"
-          cp -R apps/solidcraft-web/dist/web/. "$RUNNER_TEMP/site/app-preview/"
+          cp -R dist/web/. "$RUNNER_TEMP/site/app-preview/"
           printf '%s\n' "${{ steps.meta.outputs.preview_ref }}" >"$RUNNER_TEMP/site/app-preview/BUILT_FROM_REF.txt"
       - name: Placeholder for app-preview
         if: steps.meta.outputs.preview_ref == ''
@@ -192,5 +189,15 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+    if: ${{ github.event.repository.fork && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
