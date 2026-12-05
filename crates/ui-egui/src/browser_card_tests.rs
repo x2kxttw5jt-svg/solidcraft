@@ -260,8 +260,141 @@ fn group_selected_and_renamed_shows_exact_name_without_count_suffix_in_label() {
     assert_eq!(grouped, Some(("Brackets", 2)), "cached group keeps exact label and separate item count");
 }
 
-/// Renaming a component to a name another component has takes the next free number; a name
-/// nobody has stays as typed.
+fn add_to_new_group_item(app: &SolveApp, target: &Target) -> Option<crate::ui_kit::Item> {
+    crate::context_menu::items(app, target).into_iter().find(|item| item.id == "ui.addToNewGroup")
+}
+
+/// Run **Add to New Group** and return the parameters the menu offered.
+fn run_add_to_new_group(app: &mut SolveApp, target: &Target) -> Value {
+    let item = add_to_new_group_item(app, target).unwrap_or_else(|| panic!("Add to New Group missing for {target:?}"));
+    assert_eq!(item.label, "Add to New Group");
+    let params = item.params.clone().unwrap_or(json!({}));
+    crate::context_menu::run_item(app, &item, egui::Pos2::ZERO);
+    params
+}
+
+fn group_holding(app: &SolveApp, folder: &str, key: &str) -> Option<(String, u64, Option<u64>, Vec<String>)> {
+    app.session
+        .doc
+        .browser_groups
+        .iter()
+        .find(|group| group.folder == folder && group.has_item(key))
+        .map(|group| (group.name.clone(), group.component, group.parent, group.item_keys().map(str::to_string).collect()))
+}
+
+/// Right-clicking one body, sketch or construction item offers Add to New Group. The entry makes
+/// a group and puts that item in it. One undo step puts the item back, and redo makes the group
+/// again. An item already in a group moves to the new one, which stays at the top of the folder.
+#[test]
+fn add_to_new_group_from_one_body_sketch_or_construction_item() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"length":10,"width":10,"height":10,"body_name":"One"})).unwrap();
+    let body = Target::Body { name: "One".into() };
+    assert!(add_to_new_group_item(&h.app, &Target::Body { name: "Missing".into() }).is_none(), "a body that is not there");
+    assert!(add_to_new_group_item(&h.app, &Target::OriginPlane { name: "XY".into() }).is_none(), "an origin plane is not grouped");
+
+    let undo = h.app.session.undo.len();
+    let params = run_add_to_new_group(&mut h.app, &body);
+    assert_eq!(params["items"], json!(["One"]));
+    assert_eq!(group_holding(&h.app, "bodies", "One"), Some(("Group1".into(), 0, None, vec!["One".into()])));
+    assert_eq!(h.app.session.undo.len(), undo + 1, "one undo step");
+    h.settle();
+    assert!(handle_at("row:Group1").is_some(), "the new group shows in the Browser");
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert!(group_holding(&h.app, "bodies", "One").is_none(), "undo takes the body back out");
+    h.app.run("edit.redo", json!({})).unwrap();
+    assert_eq!(group_holding(&h.app, "bodies", "One").map(|held| held.0), Some("Group1".into()));
+    h.app.run("edit.undo", json!({})).unwrap();
+
+    let sketch = h.app.run("sketch.create", json!({"plane":"XY","name":"Profile"})).unwrap()["sketch"].as_u64().unwrap();
+    h.app.run("sketch.circle.center", json!({"center":[0,0],"radius":4})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    assert!(add_to_new_group_item(&h.app, &Target::Feature { id: sketch }).is_none(), "a feature row is not a browser group item");
+    let params = run_add_to_new_group(&mut h.app, &Target::Sketch { id: sketch });
+    assert_eq!(params["items"], json!([sketch.to_string()]));
+    assert_eq!(group_holding(&h.app, "sketches", &sketch.to_string()).map(|held| (held.1, held.2)), Some((0, None)));
+    h.app.run("edit.undo", json!({})).unwrap();
+
+    let plane = h.app.run("construct.plane.offset", json!({"base":"XY","offset":12,"name":"Offset"})).unwrap()["feature"].as_u64().unwrap();
+    let axis = h.app.run("construct.axis.two_planes", json!({"a":"XZ","b":"YZ","name":"Spine"})).unwrap()["feature"].as_u64().unwrap();
+    let point = h.app.run("construct.point.three_planes", json!({"a":"XY","b":"XZ","c":"YZ","name":"Corner"})).unwrap()["feature"].as_u64().unwrap();
+    for id in [plane, axis, point] {
+        let key = id.to_string();
+        let params = run_add_to_new_group(&mut h.app, &Target::Plane { id });
+        assert_eq!(params["folder"], "construction");
+        assert_eq!(params["items"], json!([key]));
+        assert_eq!(group_holding(&h.app, "construction", &key).map(|held| held.2), Some(None));
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert!(group_holding(&h.app, "construction", &key).is_none());
+    }
+
+    // An item that is already in a group leaves it. The new group is not nested inside the old one.
+    h.app.run("browser.group", json!({"folder":"bodies","items":["One"],"name":"Held"})).unwrap();
+    run_add_to_new_group(&mut h.app, &body);
+    assert!(group_holding(&h.app, "bodies", "One").is_some_and(|held| held.0 != "Held" && held.2.is_none()));
+    assert!(h.app.session.doc.browser_groups.iter().any(|group| group.name == "Held" && !group.has_item("One")));
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert_eq!(group_holding(&h.app, "bodies", "One").map(|held| held.0), Some("Held".into()));
+
+    let part = h.app.run("component.create", json!({"name":"Bracket"})).unwrap()["component"].as_u64().unwrap();
+    h.app.run("solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Pin"})).unwrap();
+    let params = run_add_to_new_group(&mut h.app, &Target::Body { name: "Pin".into() });
+    assert_eq!(params["component"], json!(part));
+    assert_eq!(group_holding(&h.app, "bodies", "Pin").map(|held| (held.1, held.2, held.3)), Some((part, None, vec!["Pin".into()])));
+}
+
+/// Several selected items of one folder go into the new group together. A body selected with a
+/// sketch stays out of the sketch's group, and a body outside the selection is grouped alone.
+#[test]
+fn add_to_new_group_from_a_selection_keeps_each_folder() {
+    let mut h = Harness::new();
+    for (name, x) in [("Left", 0), ("Right", 20), ("Spare", 40)] {
+        h.app.run("solid.box", json!({"length":10,"width":10,"height":10,"corner":[x,0,0],"body_name":name})).unwrap();
+    }
+    let sketch = |h: &mut Harness, name, x| {
+        let id = h.app.run("sketch.create", json!({"plane":"XY","name":name})).unwrap()["sketch"].as_u64().unwrap();
+        h.app.run("sketch.circle.center", json!({"center":[x,0],"radius":3})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        id
+    };
+    let (first, second) = (sketch(&mut h, "First", 0), sketch(&mut h, "Second", 30));
+    h.app.run("select.set", json!({"items":[{"type":"body","name":"Left"},{"type":"body","name":"Right"}]})).unwrap();
+    // The folder keeps Group Selected for the same selection. Add to New Group is on the items.
+    let folder = Target::Folder { component: 0, folder: "bodies".into(), scope: "c0".into() };
+    let folder_menu = crate::context_menu::items(&h.app, &folder);
+    assert!(folder_menu.iter().any(|item| item.id == "ui.newGroup"));
+    assert!(folder_menu.iter().any(|item| item.id == "ui.groupSelected"));
+    assert!(folder_menu.iter().all(|item| item.id != "ui.addToNewGroup"));
+    let undo = h.app.session.undo.len();
+    let params = run_add_to_new_group(&mut h.app, &Target::Body { name: "Left".into() });
+    assert_eq!(params["items"], json!(["Left", "Right"]));
+    assert_eq!(group_holding(&h.app, "bodies", "Left").map(|held| held.3), Some(vec!["Left".into(), "Right".into()]));
+    assert!(group_holding(&h.app, "bodies", "Spare").is_none(), "a body that was not selected stays out");
+    assert_eq!(h.app.session.undo.len(), undo + 1, "both bodies, one undo step");
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert!(group_holding(&h.app, "bodies", "Left").is_none());
+
+    h.app.run("select.set", json!({"items":[{"type":"body","name":"Left"},{"type":"body","name":"Right"}]})).unwrap();
+    let alone = run_add_to_new_group(&mut h.app, &Target::Body { name: "Spare".into() });
+    assert_eq!(alone["items"], json!(["Spare"]), "a row outside the selection groups only that body");
+    assert!(group_holding(&h.app, "bodies", "Left").is_none());
+    h.app.run("edit.undo", json!({})).unwrap();
+
+    h.app.run("select.set", json!({"items":[{"type":"body","name":"Left"},{"type":"feature","id":first}]})).unwrap();
+    let params = run_add_to_new_group(&mut h.app, &Target::Body { name: "Left".into() });
+    assert_eq!(params["items"], json!(["Left"]), "a sketch selected with the body stays in Sketches");
+    assert!(group_holding(&h.app, "sketches", &first.to_string()).is_none());
+    h.app.run("edit.undo", json!({})).unwrap();
+
+    h.app.run("select.set", json!({"items":[{"type":"feature","id":first},{"type":"feature","id":second}]})).unwrap();
+    let params = run_add_to_new_group(&mut h.app, &Target::Sketch { id: second });
+    let mut keys = params["items"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>();
+    keys.sort();
+    assert_eq!(keys, vec![first.to_string(), second.to_string()]);
+    assert_eq!(group_holding(&h.app, "sketches", &first.to_string()).map(|held| held.3.len()), Some(2), "both sketches share the new group");
+}
+
 #[test]
 fn a_component_renamed_to_a_taken_name_takes_the_next_number() {
     let mut h = Harness::new();
