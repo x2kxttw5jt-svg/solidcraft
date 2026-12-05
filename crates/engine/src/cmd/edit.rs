@@ -3758,6 +3758,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
                 | "frame.cope"
                 | "frame.plate"
                 | "component.capture_position"
+                | "inspect.measure_feature"
         );
     if !constructor {
         return Err(bad(cmd, format!("`{cid}` does not make a feature")));
@@ -3906,6 +3907,15 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // A redefine never lowers Tab and Slot's key floor: a removed plate's key is not handed out
     // again, whether or not the new parameters name `next_plate_key`.
+    if let FeatureKind::Measure { .. } = &old.kind
+        && cid == "inspect.measure_feature"
+        && let Some(parameters) = params.as_object_mut()
+    {
+        if let Some(param) = old.param_names.first() {
+            parameters.entry("param").or_insert_with(|| json!(param));
+        }
+        parameters.entry("feature").or_insert_with(|| json!(old.name));
+    }
     if let FeatureKind::TabSlot { next_plate_key: floor, .. } = &old.kind
         && cid == "solid.tab_slot"
         && let Some(parameters) = params.as_object_mut()

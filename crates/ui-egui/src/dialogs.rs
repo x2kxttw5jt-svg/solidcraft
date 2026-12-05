@@ -527,6 +527,16 @@ crate::dialog_descriptor::dialog_descriptors! {
                 show: Option<Shown>,
                 /// Where the labels in the view were dragged to (#8510).
                 labels: crate::canvas::MeasureLabels,
+                /// Create or update an associative Measure feature (`inspect.measure_feature`).
+                save_param: bool,
+                /// User-given name for the read-only parameter; empty asks for the next `dN`.
+                param_name: String,
+                /// How an optional measurement direction is chosen (see [`MEASURE_DIRECTION_KINDS`]).
+                direction_kind: usize,
+                /// Picks on the direction inputs when [`update_measure`] last measured.
+                direction_of: Vec<Sel>,
+                /// [`direction_kind`] when the result was last refreshed.
+                of_direction_kind: usize,
             },
             /// Distances, rotation direction and pivot in the displayed owner's world frame.
             TransformFace {
@@ -1587,27 +1597,7 @@ impl Dialog {
                 },
                 vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
-            "inspect.measure" => Dialog::new(
-                Kind::Measure { dual_units: false, spacing: false, result: None, of: Vec::new(), show: None, labels: Default::default() },
-                vec![SelInput::new(
-                    "Items",
-                    FACES
-                        | EDGES
-                        | selection::VERTICES
-                        | CURVES
-                        | selection::POINTS
-                        | PROFILES
-                        | selection::SKETCH_LINES
-                        | selection::EXTERNAL_POINTS
-                        | PLANES
-                        | AXES
-                        | selection::CONSTRUCTION_POINTS
-                        | selection::ORIGIN
-                        | selection::SNAP_POINTS
-                        | selection::CLOUD_POINTS,
-                    true,
-                )],
-            ),
+            "inspect.measure" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
                     count: "3".into(),
@@ -5776,16 +5766,264 @@ fn fill_cells_between(
 /// The most picks Measure keeps with its spacing option on: what `inspect.measure` takes.
 const MEASURE_SPACING_ITEMS: usize = 64;
 
-/// Measure again when the picked items changed.
+/// Labels for [`Kind::Measure::direction_kind`]: none, world X/Y/Z, a picked axis, or two points.
+pub(crate) const MEASURE_DIRECTION_KINDS: [&str; 6] = [
+    "ui.measure_feature.direction_none",
+    "ui.measure_feature.direction_x",
+    "ui.measure_feature.direction_y",
+    "ui.measure_feature.direction_z",
+    "ui.measure_feature.direction_pick",
+    "ui.measure_feature.direction_two_points",
+];
+
+pub(crate) fn default_measure_kind() -> Kind {
+    Kind::Measure {
+        dual_units: false,
+        spacing: false,
+        result: None,
+        of: Vec::new(),
+        show: None,
+        labels: Default::default(),
+        save_param: false,
+        param_name: String::new(),
+        direction_kind: 0,
+        direction_of: Vec::new(),
+        of_direction_kind: 0,
+    }
+}
+
+fn measure_dialog_inputs() -> Vec<SelInput> {
+    let points = selection::POINTS | selection::VERTICES | selection::CONSTRUCTION_POINTS | selection::ORIGIN | selection::SNAP_POINTS;
+    vec![
+        SelInput::new(
+            "Items",
+            FACES
+                | EDGES
+                | selection::VERTICES
+                | CURVES
+                | selection::POINTS
+                | PROFILES
+                | selection::SKETCH_LINES
+                | selection::EXTERNAL_POINTS
+                | PLANES
+                | AXES
+                | selection::CONSTRUCTION_POINTS
+                | selection::ORIGIN
+                | selection::SNAP_POINTS
+                | selection::CLOUD_POINTS,
+            true,
+        ),
+        SelInput::new("ui.measure_feature.direction", AXIS_PICKS, false),
+        SelInput::new("ui.measure_feature.direction_second", points, false),
+    ]
+}
+
+/// Whether OK should run `inspect.measure_feature` for this Measure dialog.
+pub(crate) fn measure_saves(d: &Dialog) -> bool {
+    d.editing.is_some() || matches!(d.kind, Kind::Measure { save_param: true, .. })
+}
+
+fn measure_direction_picks(d: &Dialog) -> Vec<Sel> {
+    let Kind::Measure { direction_kind, .. } = &d.kind else { return Vec::new() };
+    match *direction_kind {
+        4 => sels(d, 1).into_iter().cloned().collect(),
+        5 => sels(d, 1).iter().chain(sels(d, 2)).cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Measure again when the picked items or optional direction changed.
 fn update_measure(app: &SolveApp, d: &mut Dialog) {
     let items: Vec<Sel> = sels(d, 0).to_vec();
-    if let Kind::Measure { result, of, labels, .. } = &mut d.kind
-        && *of != items
+    let direction = measure_direction_picks(d);
+    if let Kind::Measure { result, of, labels, direction_of, direction_kind, of_direction_kind, .. } = &mut d.kind
+        && (*of != items || *direction_of != direction || *of_direction_kind != *direction_kind)
     {
         // Another measurement: its labels start in their own places.
         *labels = Default::default();
         *result = if items.is_empty() { None } else { Some(app.session.measure_items(&items)) };
         *of = items;
+        *direction_of = direction;
+        *of_direction_kind = *direction_kind;
+    }
+}
+
+fn measure_axis_point(app: &SolveApp, sel: &Sel) -> Option<solidcore_record::Vec3> {
+    axis_of(app, sel).map(|(o, _)| o).or_else(|| match sel {
+        Sel::Vertex { point, .. } => Some(*point),
+        _ => None,
+    })
+}
+
+fn measure_sel_json(sel: &Sel) -> Result<Value, String> {
+    serde_json::to_value(sel).map_err(|e| e.to_string())
+}
+
+fn measure_between_param(show: Option<Shown>) -> &'static str {
+    if show == Some(Shown::Centre) { "center" } else { "min" }
+}
+
+/// Unit direction for the Measure dialog's optional axis, when it can be resolved in the view.
+pub(crate) fn measure_direction_unit(app: &SolveApp, d: &Dialog) -> Option<solidcore_record::Vec3> {
+    let Kind::Measure { direction_kind, .. } = &d.kind else { return None };
+    match *direction_kind {
+        1 => Some(solidcore_record::Vec3::X),
+        2 => Some(solidcore_record::Vec3::Y),
+        3 => Some(solidcore_record::Vec3::Z),
+        4 => {
+            let sel = sels(d, 1).first()?;
+            let (_, dir) = axis_of(app, sel)?;
+            solidcraft_engine::doc::unit_direction(dir)
+        }
+        5 => {
+            let a = sels(d, 1).first().and_then(|sel| measure_axis_point(app, sel))?;
+            let b = sels(d, 2).first().and_then(|sel| measure_axis_point(app, sel))?;
+            solidcraft_engine::doc::unit_direction(b - a)
+        }
+        _ => None,
+    }
+}
+
+fn measure_direction_param(app: &SolveApp, d: &Dialog) -> Result<Option<Value>, String> {
+    let Kind::Measure { direction_kind, .. } = &d.kind else { return Ok(None) };
+    Ok(match *direction_kind {
+        0 => None,
+        1 => Some(json!({"axis": "X"})),
+        2 => Some(json!({"axis": "Y"})),
+        3 => Some(json!({"axis": "Z"})),
+        4 => {
+            if let Some(sel) = sels(d, 1).first() {
+                Some(axis_param(app, sel)?)
+            } else if let Some(v) = d.extra.get("measure_direction_def") {
+                Some(v.clone())
+            } else {
+                return Err("pick a direction (edge, axis or face)".into());
+            }
+        }
+        5 => {
+            let a = sels(d, 1).first().ok_or("pick the first direction point")?;
+            let b = sels(d, 2).first().ok_or("pick the second direction point")?;
+            Some(json!({"a": measure_sel_json(a)?, "b": measure_sel_json(b)?}))
+        }
+        _ => None,
+    })
+}
+
+pub(crate) fn measure_feature_params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
+    if !measure_saves(d) {
+        return Err("turn on Save as parameter to create a Measure feature".into());
+    }
+    let Kind::Measure { spacing, show, param_name, .. } = &d.kind else {
+        return Err("expected the Measure dialog".into());
+    };
+    if *spacing {
+        return Err("spacing measurements cannot be saved as a parameter".into());
+    }
+    let items: Vec<Value> = sels(d, 0).iter().map(measure_sel_json).collect::<Result<_, _>>()?;
+    if items.is_empty() {
+        return Err("pick at least one item to measure".into());
+    }
+    let direction = measure_direction_param(app, d)?;
+    if direction.is_some() && items.len() != 2 {
+        return Err("a measurement direction needs exactly two measured items".into());
+    }
+    let mut p = json!({
+        "items": items,
+        "between": measure_between_param(*show),
+    });
+    if let Some(dir) = direction {
+        p["direction"] = dir;
+    }
+    let name = param_name.trim();
+    if !name.is_empty() {
+        if let Some(why) = solidcraft_engine::doc::Document::param_name_problem(name) {
+            return Err(why);
+        }
+        p["param"] = json!(name);
+    }
+    if let Some((id, _)) = d.editing
+        && let Some(feature) = app.session.doc.feature(id)
+    {
+        if let Some(n) = d.extra.get("feature_edit_name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+            p["feature"] = json!(n);
+        } else {
+            p["feature"] = json!(feature.name);
+        }
+        if let Some(param) = feature.param_names.first() {
+            p["param"] = json!(param);
+        }
+    }
+    Ok(p)
+}
+
+/// A stored Measure pick back into a dialog selection.
+fn measure_item_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
+    use solidcraft_engine::doc::construct::GeoRef;
+    match g {
+        GeoRef::Face { .. } => geo_sel(s, g),
+        GeoRef::Edge { .. } => model_axis_sel(s, g),
+        _ => saved_pick(s, g),
+    }
+}
+
+fn refill_measure_direction(
+    s: &Session,
+    d: &mut Dialog,
+    direction: Option<&solidcraft_engine::doc::MeasureDirection>,
+) {
+    let Kind::Measure { direction_kind, .. } = &mut d.kind else { return };
+    *direction_kind = 0;
+    if let Some(input) = d.inputs.get_mut(1) {
+        input.items.clear();
+    }
+    if let Some(input) = d.inputs.get_mut(2) {
+        input.items.clear();
+    }
+    let Some(direction) = direction else { return };
+    match direction {
+        solidcraft_engine::doc::MeasureDirection::Named { axis } => match axis.to_ascii_uppercase().as_str() {
+            "X" => *direction_kind = 1,
+            "Y" => *direction_kind = 2,
+            "Z" => *direction_kind = 3,
+            _ => {
+                *direction_kind = 4;
+                if let Some(input) = d.inputs.get_mut(1) {
+                    input.items = vec![Sel::Axis { name: axis.clone() }];
+                }
+            }
+        },
+        solidcraft_engine::doc::MeasureDirection::Definition(def) => match def {
+            solidcraft_engine::doc::construct::AxisDef::TwoPoints { a, b } => {
+                *direction_kind = 5;
+                if let Some(input) = d.inputs.get_mut(1) {
+                    input.items = measure_item_sel(s, a).into_iter().collect();
+                }
+                if let Some(input) = d.inputs.get_mut(2) {
+                    input.items = measure_item_sel(s, b).into_iter().collect();
+                }
+            }
+            solidcraft_engine::doc::construct::AxisDef::Edge { edge } => {
+                *direction_kind = 4;
+                if let Some(input) = d.inputs.get_mut(1) {
+                    input.items = measure_item_sel(s, edge).into_iter().collect();
+                }
+            }
+            solidcraft_engine::doc::construct::AxisDef::ThroughFace { face }
+            | solidcraft_engine::doc::construct::AxisDef::NormalToFace { face, .. } => {
+                *direction_kind = 4;
+                if let Some(input) = d.inputs.get_mut(1) {
+                    input.items = measure_item_sel(s, face).into_iter().collect();
+                }
+            }
+            other => {
+                *direction_kind = 4;
+                if let Ok(v) = serde_json::to_value(other)
+                    && let Some(input) = d.inputs.get_mut(1)
+                {
+                    d.extra.insert("measure_direction_def".into(), v);
+                }
+            }
+        },
     }
 }
 
@@ -6076,8 +6314,9 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
 
 /// A dialog's primary and closing actions. Measure only closes; a deletion's primary action
 /// says what it does.
-pub(crate) fn action_labels(kind: &Kind) -> (&'static str, &'static str) {
-    match kind {
+pub(crate) fn action_labels(d: &Dialog) -> (&'static str, &'static str) {
+    match &d.kind {
+        Kind::Measure { .. } if measure_saves(d) => ("ui.measure_feature.save", "Cancel"),
         Kind::Measure { .. } => ("", "ui.close"),
         Kind::ConfirmDelete { .. } => ("Delete", "Cancel"),
         Kind::SaveMesh(k) => (crate::dialogs_save_mesh::button(k), "Cancel"),
@@ -6203,7 +6442,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let heading = if d.editing.is_some() { tr!("dialog.edit_title", title = translated_title) } else { translated_title.to_string() };
     let frame = crate::ui_kit::Panel::feature_frame(ctx, app.ui.layout, side);
     // OK is offered once the inputs make a feature.
-    let has_ok = !matches!(d.kind, Kind::Sketch | Kind::Measure { .. });
+    let has_ok = !matches!(d.kind, Kind::Sketch) && (!matches!(d.kind, Kind::Measure { .. }) || measure_saves(d));
     let valid = match &d.kind {
         Kind::Sketch => false,
         // Nothing picked is an answer too: OK adds no pill.
@@ -6226,7 +6465,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         }
         _ => !has_ok || !d.previews() || (built.unwrap_or_else(|| apply_commands(app, &d).is_ok()) && app.preview.error.is_none()),
     };
-    let (ok_label, close_label) = action_labels(&d.kind);
+    let (ok_label, close_label) = action_labels(&d);
     // A window with Apply ends its run with Done, not OK (#6940); windows without Apply keep OK.
     let repeatable = d.editing.is_none() && !d.extra.contains_key("pattern") && repeatable(&d);
     let ok_label = if repeatable && ok_label == "OK" { tr("ui.dialog_done") } else { ok_label };
@@ -6989,7 +7228,8 @@ fn make_new_body(d: &mut Dialog) {
 }
 
 fn enter_applies(d: &Dialog) -> bool {
-    !matches!(d.kind, Kind::Sketch | Kind::Measure { .. } | Kind::ConfirmDelete { .. })
+    !matches!(d.kind, Kind::Sketch | Kind::ConfirmDelete { .. })
+        && (!matches!(d.kind, Kind::Measure { .. }) || measure_saves(d))
         && !matches!(&d.kind, Kind::Motion(k) if k.wide())
         && !matches!(&d.kind, Kind::Material { editor, .. } if editor.editing())
 }
@@ -10167,7 +10407,12 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 crate::tools::projection_preselection(sels(d, 0)).ok_or_else(|| "select geometry or bodies that can be projected".to_string())?;
             ("sketch.project", json!({"refs": refs, "projection_link": projection_link, "construction": construction}))
         }
-        Kind::Sketch | Kind::Measure { .. } => return Ok(Vec::new()),
+        Kind::Sketch => return Ok(Vec::new()),
+        Kind::Measure { .. } if measure_saves(d) => {
+            let p = measure_feature_params(app, d)?;
+            return Ok(vec![("inspect.measure_feature".into(), p)]);
+        }
+        Kind::Measure { .. } => return Ok(Vec::new()),
         Kind::Assembly(k) => return crate::dialogs_assembly::commands(app, k, &d.inputs),
         Kind::Sheet(k) => return crate::dialogs_sheet::commands(app, k, &d.inputs, &d.extra),
         Kind::Surface(k) => return crate::dialogs_surface::commands(app, k, &d.inputs, &d.extra),
@@ -12929,6 +13174,20 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 })
                 .unwrap_or_else(|| feature_frame(s, f.component));
             crate::dialogs_move::for_feature(&s.doc, &mut d, kind, &frame);
+            d
+        }
+        FeatureKind::Measure { items, between, direction, .. } => {
+            let mut d = Dialog::new(default_measure_kind(), measure_dialog_inputs());
+            if let Some(inp) = d.inputs.first_mut() {
+                inp.items = items.iter().filter_map(|g| measure_item_sel(s, g)).collect();
+            }
+            if let Kind::Measure { save_param, param_name, show, .. } = &mut d.kind {
+                *save_param = true;
+                *param_name = f.param_names.first().cloned().unwrap_or_default();
+                *show = if between.is_min() { Some(Shown::Min) } else { Some(Shown::Centre) };
+            }
+            refill_measure_direction(s, &mut d, direction.as_ref());
+            update_measure(app, &mut d);
             d
         }
         FeatureKind::CapturePosition { moves, joints } => {

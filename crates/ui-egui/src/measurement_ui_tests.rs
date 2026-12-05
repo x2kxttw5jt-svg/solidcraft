@@ -847,6 +847,34 @@ fn measure_spacing_option_lists_the_gaps_of_a_row_of_holes() {
 }
 
 /// Optional full-size evidence of the spacing measurement's panel and view labels.
+#[test]
+fn measure_save_as_parameter_emits_measure_feature_command() {
+    let mut h = Harness::new();
+    h.app
+        .run(
+            "solid.box",
+            json!({"length": 30, "width": 40, "height": 12, "body_name": "Box", "operation": "new"}),
+        )
+        .unwrap();
+    h.app.start("inspect.measure");
+    let dialog = h.app.dialog.as_mut().unwrap();
+    if let Kind::Measure { save_param, direction_kind, .. } = &mut dialog.kind {
+        *save_param = true;
+        *direction_kind = 3;
+    }
+    dialog.inputs[0].items = vec![
+        Sel::Vertex { body: "Box".into(), point: Vec3::ZERO },
+        Sel::Vertex { body: "Box".into(), point: Vec3::new(30., 40., 12.) },
+    ];
+    let dialog = h.app.dialog.as_ref().unwrap().clone();
+    let commands = crate::dialogs::apply_commands(&h.app, &dialog).unwrap();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].0, "inspect.measure_feature");
+    assert_eq!(commands[0].1["between"], json!("min"));
+    assert_eq!(commands[0].1["direction"], json!({"axis": "Z"}));
+    assert_eq!(commands[0].1["items"].as_array().map(Vec::len), Some(2));
+}
+
 fn spacing_evidence(h: &mut Harness, name: &str) {
     let Ok(dir) = std::env::var("SOLIDCRAFT_MEASURE_SPACING_EVIDENCE") else { return };
     let ctx = egui::Context::default();

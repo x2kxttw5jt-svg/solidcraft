@@ -123,20 +123,24 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let preview = super::measure_items(s, &json!(p.items))?;
     let doc = s.doc_mut();
+    let editing = s.pattern_edit;
+    let kept_param = editing.and_then(|id| doc.feature(id)).and_then(|f| f.param_names.first().cloned());
     let param = match p.param.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         Some(name) => {
             if let Some(why) = solidcraft_doc::Document::param_name_problem(name) {
                 return Err(bad(CMD, why));
             }
-            if doc.params.iter().any(|p| p.name == name)
-                || doc.is_driven_param(name)
-                || doc.features.iter().flat_map(|f| &f.param_names).any(|n| n == name)
+            let owned_by_edit = kept_param.as_deref() == Some(name);
+            if !owned_by_edit
+                && (doc.params.iter().any(|p| p.name == name)
+                    || doc.is_driven_param(name)
+                    || doc.features.iter().flat_map(|f| &f.param_names).any(|n| n == name))
             {
                 return Err(bad(CMD, format!("there is already a parameter `{name}`")));
             }
             name.to_string()
         }
-        None => doc.next_d_name(),
+        None => kept_param.unwrap_or_else(|| doc.next_d_name()),
     };
     let id = doc.add_feature(
         FeatureKind::Measure { items, quantity, between, direction },

@@ -4,6 +4,18 @@
     "help.inspect.measure_feature": "Adds a timeline feature that keeps your measurement picks and exposes the result as a read-only parameter other features can reference. Optionally pick a direction (edge, face normal, two points or a named axis) to measure the projected distance between two entities along that vector. Use it to drive extrudes, patterns and expressions when upstream geometry changes.",
     "ui.measure_feature.direction": "Direction",
     "ui.measure_feature.direction_hint": "Optional: measure the distance along this direction instead of the shortest gap",
+    "ui.measure_feature.direction_none": "Shortest distance",
+    "ui.measure_feature.direction_x": "Along X",
+    "ui.measure_feature.direction_y": "Along Y",
+    "ui.measure_feature.direction_z": "Along Z",
+    "ui.measure_feature.direction_pick": "Picked axis or edge",
+    "ui.measure_feature.direction_two_points": "Through two points",
+    "ui.measure_feature.direction_pick_hint": "Pick an origin or construction axis, a straight edge, or a cylindrical face",
+    "ui.measure_feature.direction_two_points_hint": "Pick two points; the measurement uses the distance projected onto the line through them",
+    "ui.measure_feature.save_as_parameter": "Save as parameter",
+    "ui.measure_feature.save": "Save",
+    "ui.measure_feature.parameter_name": "Parameter name",
+    "ui.measure_feature.along_direction": "Along direction",
     "feature_name.Measure": "Measure"
   }
 }
