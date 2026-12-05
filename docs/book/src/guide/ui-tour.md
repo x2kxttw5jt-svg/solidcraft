@@ -70,7 +70,11 @@ view.
   folders closed too, and components whatever **Components start open** says: they open with
   their arrow, **Expand All**, or **Find in Browser** on a body, face or edge in the view, which
   opens just the rows down to that body, and a pick in the view leaves the Browser as it is. Rows
-  drag into groups and other components. **Preferences ›
+  drag into groups and other components. Right-click a body, a sketch or a construction item and
+  choose **Add to New Group** to make a group and put that item in it. With several items of that
+  same folder selected, the entry puts all of them in the new group, as one undo step. **New Group**
+  on a folder, a component or the design still starts an empty group, and a folder's **Group
+  Selected** still groups the items selected there. **Preferences ›
   Interface › Bodies folders** sets when a component's bodies sit in a Bodies folder of their own:
   **Several bodies only** (the default) lists a component's body straight under it when it has
   only one and no groups, **Never** lists every component's bodies and groups straight under it
