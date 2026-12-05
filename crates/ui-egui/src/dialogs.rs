@@ -179,7 +179,7 @@ pub(crate) const SPLIT_TOOL_FACES: &str = "ui.split_body.tool_faces";
 pub(crate) const SPLIT_TOOL_BODIES: &str = "ui.split_body.tool_bodies";
 /// What an extrude's first input picks: profiles or planar faces, or curves too when thin.
 const EXTRUDE_ACCEPT: Accept = PROFILES | PLANAR_FACES | EDGES;
-const THIN_ACCEPT: Accept = PROFILES | CURVES;
+const THIN_ACCEPT: Accept = PROFILES | CURVES | EDGES;
 /// What Project picks: model geometry, planes, axes, the origin, the curves and points of other
 /// sketches, and named construction points (#12075).
 const PROJECT_GEOMETRY: Accept = EDGES
@@ -8796,6 +8796,18 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 }
                 p
             };
+            if let Some((body, edges)) = crate::dialogs_sweep::edge_path(sels(d, 0))? {
+                let mut edge_params = json!({"profile_body": body, "profile_edges": edges});
+                if *thin {
+                    edge_params["thin"] = json!(true);
+                    edge_params["thickness"] = json!(wall);
+                    edge_params["side"] = json!(WALL_SIDES.get(*wall_side).copied().unwrap_or("center"));
+                    if *wall_side == 3 {
+                        edge_params["thickness2"] = json!(wall2);
+                    }
+                }
+                return Ok(vec![("solid.extrude".to_string(), with(edge_params))]);
+            }
             if *thin {
                 // The picked curves, and the outlines (outer and holes) of picked profiles.
                 let st = crate::open_meshing::session_world(s);
@@ -8826,18 +8838,6 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     wall_params["thickness2"] = json!(wall2);
                 }
                 return Ok(vec![("solid.extrude".to_string(), with(wall_params))]);
-            }
-            if let Some((body, edges)) = crate::dialogs_sweep::edge_path(sels(d, 0))? {
-                let mut edge_params = json!({"profile_body": body, "profile_edges": edges});
-                if *thin {
-                    edge_params["thin"] = json!(true);
-                    edge_params["thickness"] = json!(wall);
-                    edge_params["side"] = json!(WALL_SIDES.get(*wall_side).copied().unwrap_or("center"));
-                    if *wall_side == 3 {
-                        edge_params["thickness2"] = json!(wall2);
-                    }
-                }
-                return Ok(vec![("solid.extrude".to_string(), with(edge_params))]);
             }
             let mut out = Vec::new();
             let (sketch, idx) = profiles();

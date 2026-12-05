@@ -198,12 +198,20 @@ fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_
     );
     s.project_construction = construction;
     let pr = pr?;
+    // Nested `sketch.project` runs skip `Session::with_created`; curve ids live on `links`.
     let curves: Vec<String> = pr
-        .get("created")
-        .and_then(|c| c.get("curves"))
+        .get("links")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-        .unwrap_or_default();
+        .into_iter()
+        .flatten()
+        .flat_map(|link| {
+            link.get("curves")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_string))
+        })
+        .collect();
     if curves.is_empty() {
         return Err(bad(cmd, "could not project the picked edges into a sketch"));
     }
