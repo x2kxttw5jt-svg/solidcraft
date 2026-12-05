@@ -2089,7 +2089,7 @@ fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str) -> Result<ThinWall
     thin_wall_from_curves(s, ss, p, curves, cmd)
 }
 
-fn thin_wall_from_curves(s: &Session, ss: &solidcraft_doc::SolvedSketch, p: &Value, mut curves: Vec<String>, cmd: &str) -> Result<ThinWall> {
+fn thin_wall_from_curves(s: &Session, ss: &solidcraft_doc::SolvedSketch, p: &Value, curves: Vec<String>, cmd: &str) -> Result<ThinWall> {
     if curves.is_empty() || curves.len() > 1000 {
         return Err(bad(cmd, "a thin extrude needs 1…1000 sketch curves (`curves`)"));
     }
