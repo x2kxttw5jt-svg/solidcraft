@@ -3316,7 +3316,11 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(bad(cmd, solidcraft_doc::SWEPT_TAKES));
     }
-    let tangent_chain = bool_(p, "tangent_chain").unwrap_or(true);
+    let edge_chain_rule = edge_chain_rule_param(p, cmd)?;
+    let edge_chain_options = edge_chain_options_param(p);
+    let tangent_chain = edge_chain_rule
+        .map(solidcraft_doc::EdgeChainRule::to_tangent_chain)
+        .unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
     if !edge_radii.is_empty()
         && (!style.is_constant() || !fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() || !turn.is_mitre() || tangent_chain)
     {
@@ -3337,6 +3341,8 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
             turn,
             tangent_chain,
             edge_radii,
+            edge_chain_rule,
+            edge_chain_options,
         },
     )?;
     // The radii the fillet used, when `fit: reduce` reduced it.
@@ -3368,6 +3374,11 @@ fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(cmd, "give `distance2` or `angle`, not both"));
     }
     let flip = bool_(p, "flip").unwrap_or(false);
+    let edge_chain_rule = edge_chain_rule_param(p, cmd)?;
+    let edge_chain_options = edge_chain_options_param(p);
+    let tangent_chain = edge_chain_rule
+        .map(solidcraft_doc::EdgeChainRule::to_tangent_chain)
+        .unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
     add_feature(
         s,
         p,
@@ -3378,7 +3389,9 @@ fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
             angle,
             flip,
             body: picks.body.map(BodyName::from),
-            tangent_chain: bool_(p, "tangent_chain").unwrap_or(true),
+            tangent_chain,
+            edge_chain_rule,
+            edge_chain_options,
         },
     )
 }
@@ -4891,6 +4904,8 @@ fn path_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
         path,
         path_body,
         path_edges,
+        path_chain_rule: edge_chain_rule_param(p, cmd)?,
+        path_chain_options: edge_chain_options_param(p),
         count,
         spacing,
         extent,
@@ -6904,6 +6919,8 @@ fn sweep(s: &mut Session, p: &Value) -> Result<Value> {
         path,
         path_body,
         path_edges,
+        path_chain_rule: edge_chain_rule_param(p, cmd)?,
+        path_chain_options: edge_chain_options_param(p),
         orientation,
         twist,
         scale,
@@ -6973,6 +6990,27 @@ fn one_sketch_path(s: &Session, p: &Value, cmd: &str) -> Result<(u64, Vec<String
         })
         .collect::<Result<Vec<_>>>()?;
     Ok((path_sketch, path, path_body, path_edges))
+}
+
+fn edge_chain_rule_param(p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::EdgeChainRule>> {
+    let name = str_(p, "edge_chain_rule").or_else(|| str_(p, "path_chain_rule"));
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    Ok(Some(match name {
+        "single" => solidcraft_doc::EdgeChainRule::Single,
+        "connected" => solidcraft_doc::EdgeChainRule::Connected,
+        "tangent" => solidcraft_doc::EdgeChainRule::Tangent,
+        "face_edges" => solidcraft_doc::EdgeChainRule::FaceEdges,
+        _ => return Err(bad(cmd, "`edge_chain_rule` must be single, connected, tangent or face_edges")),
+    }))
+}
+
+fn edge_chain_options_param(p: &Value) -> solidcraft_doc::EdgeChainOptions {
+    solidcraft_doc::EdgeChainOptions {
+        stop_at_intersection: bool_(p, "stop_at_intersection").unwrap_or(false),
+        follow_fillet: bool_(p, "follow_fillet").unwrap_or(false),
+    }
 }
 
 /// The points on the edges of a sweep's path (`path_edges`), one on each edge of the chain.
@@ -7691,6 +7729,8 @@ fn pipe(s: &mut Session, p: &Value) -> Result<Value> {
             path,
             path_body,
             path_edges,
+            path_chain_rule: edge_chain_rule_param(p, cmd)?,
+            path_chain_options: edge_chain_options_param(p),
             diameter,
             wall,
             operation: operation(p, cmd)?,
@@ -7855,6 +7895,10 @@ fn transform_face(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(test)]
 #[path = "patterns_tests.rs"]
 mod patterns_tests;
+
+#[cfg(test)]
+#[path = "edge_chain_tests.rs"]
+mod edge_chain_tests;
 
 #[cfg(test)]
 #[path = "model_axis_tests.rs"]

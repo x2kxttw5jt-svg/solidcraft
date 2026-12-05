@@ -307,6 +307,8 @@ fn local_pattern_kind(doc: &Document, before: &ModelState, components: &HashMap<
             path: _,
             path_body,
             path_edges: _,
+            path_chain_rule: _,
+            path_chain_options: _,
             count: _,
             spacing: _,
             extent: _,
@@ -468,6 +470,8 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
             path,
             path_body,
             path_edges: _,
+            path_chain_rule: _,
+            path_chain_options: _,
             orientation: _,
             twist: _,
             scale: _,
@@ -512,8 +516,10 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
             turn: _,
             tangent_chain: _,
             edge_radii: _,
+            edge_chain_rule: _,
+            edge_chain_options: _,
         }
-        | FeatureKind::Chamfer { edges: _, distance: _, distance2: _, angle: _, flip: _, body, tangent_chain: _ } => {
+        | FeatureKind::Chamfer { edges: _, distance: _, distance2: _, angle: _, flip: _, body, tangent_chain: _, edge_chain_rule: _, edge_chain_options: _ } => {
             no_face_attachments(f)
                 && match body {
                     Some(name) => body_owned_by(doc, before, &name.0, f.component),
@@ -845,7 +851,18 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
         // A pipe reads its path (the named curves of one sketch, mapped into the pipe's frame, or a
         // chain of one body's edges) and the bodies it cuts or joins: the inputs of a Sweep without
         // a profile sketch or rails.
-        FeatureKind::Pipe { path_sketch, path: _, path_body, path_edges: _, diameter: _, wall: _, operation, targets } => {
+        FeatureKind::Pipe {
+            path_sketch,
+            path: _,
+            path_body,
+            path_edges: _,
+            path_chain_rule: _,
+            path_chain_options: _,
+            diameter: _,
+            wall: _,
+            operation,
+            targets,
+        } => {
             let path_ok = match path_body {
                 Some(body) => body_owned_by(doc, before, &body.0, f.component),
                 None => own_sketch(doc, components, path_sketch.0, f.component),

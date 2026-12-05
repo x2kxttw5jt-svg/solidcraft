@@ -1145,20 +1145,33 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             if *chamfer && *ctype > 0 {
                 render(host, [Field::toggle("flip", "Flip", flip)]);
             }
-            render(
-                host,
-                [Field::section(
-                    "fillet_options",
-                    "Options",
-                    true,
-                    vec![
-                        Field::toggle("tangent_chain", "Tangent Chain", chain).with_help(tr!("ui.fillet_options_tip")),
-                        Field::toggle("preview", "Preview", &mut d.preview_enabled).with_help(tr!("ui.fillet_options_tip")),
-                        Field::toggle("color_edges", "ui.fillet_color_edges", &mut app.preferences.hover_edge_lit)
-                            .with_help(tr!("ui.fillet_color_edges_tip")),
-                    ],
-                )],
-            );
+            let mut chain_rule_ix = match d.extra.get("edge_chain_rule").and_then(Value::as_str) {
+                Some("connected") => 1,
+                Some("face_edges") => 2,
+                _ => 0,
+            };
+            const EDGE_CHAIN_RULE_LABELS: [&str; 3] = ["Tangent curves", "Connected curves", "Face edges"];
+            let mut fillet_option_fields = vec![
+                Field::toggle("tangent_chain", "Tangent Chain", chain).with_help(tr!("ui.fillet_options_tip")),
+                Field::toggle("preview", "Preview", &mut d.preview_enabled).with_help(tr!("ui.fillet_options_tip")),
+                Field::toggle("color_edges", "ui.fillet_color_edges", &mut app.preferences.hover_edge_lit)
+                    .with_help(tr!("ui.fillet_color_edges_tip")),
+            ];
+            if *chain {
+                fillet_option_fields.insert(
+                    1,
+                    Field::choice("edge_chain_rule", "Chain rule", &mut chain_rule_ix, &EDGE_CHAIN_RULE_LABELS),
+                );
+            }
+            render(host, [Field::section("fillet_options", "Options", true, fillet_option_fields)]);
+            if *chain {
+                let rule = match chain_rule_ix {
+                    1 => "connected",
+                    2 => "face_edges",
+                    _ => "tangent",
+                };
+                d.extra.insert("edge_chain_rule".into(), json!(rule));
+            }
             if !*chamfer && matches!(rtype, 2 | 4) {
                 enter |= variable_fillet_rows(host, &app.session, &mut d.extra, rtype, radius, &mut d.mode_drafts.fillet_stations);
             }
@@ -1826,6 +1839,21 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             crate::op_auto::op_row(host, "sw_op", operation, &mut d.op_auto);
             target_bodies_row(host, d, &app.session);
             targets_drawn = true;
+            if d.inputs.get(1).is_some_and(|inp| inp.chain == Some(true)) {
+                let mut rule_ix = crate::dialogs_sweep::path_chain_rule_index(d.extra.as_object().unwrap_or(&serde_json::Map::new()));
+                enter |= render(
+                    host,
+                    [Field::choice(
+                        "path_chain_rule",
+                        "Chain rule",
+                        &mut rule_ix,
+                        &crate::dialogs_sweep::PATH_CHAIN_RULE_LABELS,
+                    )],
+                );
+                if let Some(extra) = d.extra.as_object_mut() {
+                    crate::dialogs_sweep::set_path_chain_rule_index(extra, rule_ix);
+                }
+            }
             if let Kind::Sweep { opts, .. } = &mut d.kind {
                 enter |= crate::dialogs_sweep::advanced_rows(host, opts, "sw");
             }

@@ -1,0 +1,72 @@
+#![allow(clippy::unwrap_used)]
+//! Associative edge chain rules on commands and evaluation.
+
+use serde_json::json;
+use crate::Session;
+
+fn run(s: &mut Session, command: &str, params: serde_json::Value) -> serde_json::Value {
+    s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"))
+}
+
+/// A path saved as one seed and `path_chain_rule: tangent` rebuilds the same tube as listing every
+/// edge of the rounded top outline explicitly.
+#[test]
+fn associative_sweep_path_matches_explicit_edge_list() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "corner": [0, 0, 0], "body_name": "B"}));
+    for p in [[0, 0, 5], [40, 0, 5], [0, 20, 5], [40, 20, 5]] {
+        run(&mut s, "solid.fillet", json!({"edges": [p], "radius": 4, "tangent_chain": false, "body": "B"}));
+    }
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Prof"}));
+    run(&mut s, "sketch.circle", json!({"center": [0, 0], "radius": 2, "id": "c"}));
+    let explicit: Vec<[f64; 3]> = [
+        [20.0, 0.0, 10.0],
+        [40.0, 10.0, 10.0],
+        [20.0, 20.0, 10.0],
+        [0.0, 10.0, 10.0],
+        [20.0, 0.0, 10.0],
+    ]
+    .into_iter()
+    .chain([[20.0, -4.0, 10.0], [20.0, 0.0, 10.0]])
+    .collect();
+    run(
+        &mut s,
+        "solid.sweep",
+        json!({
+            "sketch": "Prof", "profiles": [0], "path_body": "B",
+            "path_edges": explicit.iter().map(|p| json!(p)).collect::<Vec<_>>(),
+            "operation": "new", "body_name": "Explicit"
+        }),
+    );
+    let v_explicit = s.model.state().body("Explicit").unwrap().body.volume_at(1e-8).unwrap();
+    run(
+        &mut s,
+        "solid.sweep",
+        json!({
+            "sketch": "Prof", "profiles": [0], "path_body": "B",
+            "path_edges": [[20.0, 0.0, 10.0]],
+            "path_chain_rule": "tangent",
+            "operation": "new", "body_name": "Associative"
+        }),
+    );
+    let v_assoc = s.model.state().body("Associative").unwrap().body.volume_at(1e-8).unwrap();
+    assert!((v_explicit - v_assoc).abs() < 1.0, "explicit {v_explicit} associative {v_assoc}");
+}
+
+#[test]
+fn fillet_edge_chain_rule_connected_expands_on_rebuild() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10}));
+    run(
+        &mut s,
+        "solid.fillet",
+        json!({
+            "edges": [[10.0, 0.0, 10.0]],
+            "edge_chain_rule": "connected",
+            "radius": 1,
+            "tangent_chain": false
+        }),
+    );
+    let id = s.doc.features.last().unwrap().id;
+    assert!(s.model.result(id).unwrap().error.is_none());
+}

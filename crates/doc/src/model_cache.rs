@@ -2045,6 +2045,8 @@ mod tests {
                 setbacks: Vec::new(),
                 turn: crate::FilletTurn::Auto,
                 tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
                 edge_radii: Vec::new(),
             },
             None,

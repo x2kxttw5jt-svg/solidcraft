@@ -165,7 +165,45 @@ pub fn grow_loft_rails(d: &mut crate::dialogs::Dialog) {
 
 /// The path picked as a chain of a body's edges: the body and a point on each edge (#2216).
 /// `None` when the path is the curves of a sketch, which is the other way a path is picked.
+/// When `chain` is on, only seed picks are stored and the rule is returned for associative replay.
 pub fn edge_path(picks: &[Sel]) -> Result<Option<(String, Vec<Value>)>, String> {
+    Ok(edge_path_with_chain(picks, None, None)?.map(|(body, points, _)| (body, points)))
+}
+
+/// Combo labels for associative path chains on a body (when Tangent Chain is on).
+pub const PATH_CHAIN_RULE_LABELS: [&str; 3] = ["Tangent curves", "Connected curves", "Face edges"];
+
+pub fn path_chain_rule_key(extra: &serde_json::Map<String, Value>) -> &'static str {
+    match extra.get("path_chain_rule").and_then(Value::as_str) {
+        Some("connected") => "connected",
+        Some("face_edges") => "face_edges",
+        _ => "tangent",
+    }
+}
+
+pub fn path_chain_rule_index(extra: &serde_json::Map<String, Value>) -> usize {
+    match extra.get("path_chain_rule").and_then(Value::as_str) {
+        Some("connected") => 1,
+        Some("face_edges") => 2,
+        _ => 0,
+    }
+}
+
+pub fn set_path_chain_rule_index(extra: &mut serde_json::Map<String, Value>, index: usize) {
+    let rule = match index {
+        1 => "connected",
+        2 => "face_edges",
+        _ => "tangent",
+    };
+    extra.insert("path_chain_rule".into(), json!(rule));
+}
+
+/// When `chain` is on, `rule` selects how seeds expand (`tangent` by default).
+pub fn edge_path_with_chain(
+    picks: &[Sel],
+    chain: Option<bool>,
+    rule: Option<&str>,
+) -> Result<Option<(String, Vec<Value>, Option<&'static str>)>, String> {
     let edges: Vec<&Sel> = picks.iter().filter(|x| matches!(x, Sel::Edge { .. })).collect();
     if edges.is_empty() {
         return Ok(None);
@@ -177,9 +215,20 @@ pub fn edge_path(picks: &[Sel]) -> Result<Option<(String, Vec<Value>)>, String> 
     if edges.iter().any(|x| !matches!(x, Sel::Edge { body: b, .. } if b == body)) {
         return Err("the path's edges must be of one body".into());
     }
+    let rule = match chain {
+        Some(true) => Some(rule.unwrap_or("tangent")),
+        Some(false) => Some("single"),
+        None => None,
+    };
+    let point_list: Vec<&Sel> = if chain == Some(true) {
+        // Seeds are the picks; expansion happens when the feature rebuilds.
+        picks.iter().collect()
+    } else {
+        edges
+    };
     let points =
-        edges.iter().filter_map(|x| if let Sel::Edge { point, .. } = x { Some(crate::selection::point_value(*point)) } else { None }).collect();
-    Ok(Some((body.clone(), points)))
+        point_list.iter().filter_map(|x| if let Sel::Edge { point, .. } = x { Some(crate::selection::point_value(*point)) } else { None }).collect();
+    Ok(Some((body.clone(), points, rule)))
 }
 
 /// The sketch a sweep's profile is in, when the profile is picked: the sketch of the

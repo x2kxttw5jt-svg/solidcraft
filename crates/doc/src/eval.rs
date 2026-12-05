@@ -12192,6 +12192,37 @@ fn edge_within_reach(b: &ModelBody, p: Vec3) -> Option<f64> {
 /// body is the only solid body), a pick with a unique nearest edge within a quarter of the body
 /// diagonal follows it with a warning. Otherwise points with no matching edge are skipped with a
 /// warning, never moved onto an unrelated edge.
+fn blend_edge_chain_rule(kind: &FeatureKind) -> (crate::EdgeChainRule, crate::EdgeChainOptions) {
+    match kind {
+        FeatureKind::Fillet { edge_chain_rule, edge_chain_options, tangent_chain, .. }
+        | FeatureKind::Chamfer { edge_chain_rule, edge_chain_options, tangent_chain, .. } => {
+            let rule = edge_chain_rule.unwrap_or_else(|| crate::EdgeChainRule::from_tangent_chain(*tangent_chain));
+            (rule, *edge_chain_options)
+        }
+        _ => (crate::EdgeChainRule::Single, crate::EdgeChainOptions::default()),
+    }
+}
+
+fn blend_propagates_tangent_chain(kind: &FeatureKind) -> bool {
+    match kind {
+        FeatureKind::Fillet { style, .. } => {
+            let (rule, _) = blend_edge_chain_rule(kind);
+            rule == crate::EdgeChainRule::Tangent && !matches!(style, crate::FilletStyle::Variable { .. } | crate::FilletStyle::Spline { .. })
+        }
+        FeatureKind::Chamfer { .. } => blend_edge_chain_rule(kind).0 == crate::EdgeChainRule::Tangent,
+        _ => false,
+    }
+}
+
+fn expand_blend_edge_picks(body: &Body, mesh: &solidcraft_geom::Mesh, seeds: &[Vec3], kind: &FeatureKind) -> Result<Vec<Vec3>> {
+    let (rule, options) = blend_edge_chain_rule(kind);
+    match rule {
+        crate::EdgeChainRule::Single => Ok(seeds.to_vec()),
+        crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(Into::into),
+        _ => crate::expand_edge_positions(body, mesh, seeds, rule, options, false).map_err(DocError::Invalid),
+    }
+}
+
 fn resolve_edges(b: &Body, pts: &[Vec3], refs: &[Option<&EdgeRef>], allow_nearest: bool, warning: &mut Option<String>) -> Result<Vec<(usize, Vec3)>> {
     let size = b.size();
     let edges = b.edges((size * 1e-3).max(1e-3))?;
@@ -17258,14 +17289,29 @@ fn feature_tools_with_constructor(
             };
             Ok(vec![roles.tool(body)])
         }
-        FeatureKind::Sweep { sketch, profiles, path_sketch, path, path_body, path_edges, orientation, twist, scale, rails, rail_fit, .. } => {
+        FeatureKind::Sweep {
+            sketch,
+            profiles,
+            path_sketch,
+            path,
+            path_body,
+            path_edges,
+            path_chain_rule,
+            path_chain_options,
+            orientation,
+            twist,
+            scale,
+            rails,
+            rail_fit,
+            ..
+        } => {
             let ss = st.sketch(sketch.0).ok_or_else(|| DocError::Unknown(format!("sketch {sketch} (it must come earlier in the timeline)")))?;
             // The path is a chain of a body's edges (#2216) or the curves of a sketch.
             if let Some(body) = path_body {
                 let regions = solidcraft_sketch::merge_regions(&select_profiles(ss, profiles)?);
                 let start = regions.first().map(|r| ss.plane.to_world(r.centroid())).unwrap_or_default();
                 let tool = |r: &Region2, body: Body| crate::lineage::ProfileRoles::swept(Some(ss), Some(r)).tool(body, None);
-                let segs = edge_path_segments(st, body, path_edges, start, Some(&ss.plane))?;
+                let segs = edge_path_segments(st, body, path_edges, start, Some(&ss.plane), *path_chain_rule, *path_chain_options)?;
                 let path_start = segs.first().map(kernel::PathSeg::start).unwrap_or(start);
                 let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
                 let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
@@ -17303,7 +17349,7 @@ fn feature_tools_with_constructor(
             }
             regions.iter().map(|r| Ok(tool(r, kernel::sweep_with(&ss.plane, r, &segs, &ctl)?))).collect()
         }
-        FeatureKind::Pipe { path_sketch, path, path_body, path_edges, diameter, wall, .. } => {
+        FeatureKind::Pipe { path_sketch, path, path_body, path_edges, path_chain_rule, path_chain_options, diameter, wall, .. } => {
             let r = val(vals, diameter, Kind::Length)? / 2.0;
             if !(r > 1e-6) {
                 return Err(DocError::Invalid("pipe diameter must be positive".into()));
@@ -17314,7 +17360,7 @@ fn feature_tools_with_constructor(
             // The path is a chain of a body's edges (#16084), in the chain's own order, or the
             // curves of a sketch.
             let segs = match path_body {
-                Some(body) => edge_path_segments(st, body, path_edges, Vec3::new(f64::NAN, f64::NAN, f64::NAN), None)?,
+                Some(body) => edge_path_segments(st, body, path_edges, Vec3::new(f64::NAN, f64::NAN, f64::NAN), None, *path_chain_rule, *path_chain_options)?,
                 None => {
                     let ps = st
                         .sketch(path_sketch.0)
@@ -17821,12 +17867,22 @@ pub(crate) fn edge_path_segments(
     edges: &[crate::Position],
     start: Vec3,
     profile: Option<&Plane>,
+    chain_rule: Option<crate::EdgeChainRule>,
+    chain_options: crate::EdgeChainOptions,
 ) -> Result<Vec<kernel::PathSeg>> {
     let Some(b) = st.body(&body.0) else { return Err(DocError::Unknown(format!("body `{body}`"))) };
-    let points: Vec<Vec3> = crate::plain(edges);
-    if points.is_empty() {
+    let seeds: Vec<Vec3> = crate::plain(edges);
+    if seeds.is_empty() {
         return Err(DocError::Invalid("the path needs at least one edge".into()));
     }
+    let rule = chain_rule.unwrap_or(crate::EdgeChainRule::Single);
+    let points = if rule.is_associative() {
+        let mesh = b.mesh();
+        crate::expand_edge_positions(&b.body, &mesh, &seeds, rule, chain_options, true)
+            .map_err(DocError::Invalid)?
+    } else {
+        seeds
+    };
     let chain = kernel::chain(&b.body, &points).map_err(|e| DocError::Invalid(format!("the path's edges: {e}")))?;
     // Each edge of the chain as its own path segments, in the chain's direction of travel.
     let mut groups: Vec<Vec<kernel::PathSeg>> = Vec::with_capacity(chain.len());
@@ -19964,6 +20020,8 @@ fn source_pattern_transforms(
             path,
             path_body,
             path_edges,
+            path_chain_rule,
+            path_chain_options,
             count: c,
             spacing,
             extent,
@@ -19983,7 +20041,7 @@ fn source_pattern_transforms(
             let (mut segs, normal) = match path_body {
                 Some(body) => {
                     let start = path_edges.first().map(|p| p.0).unwrap_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN));
-                    let segs = kernel::PathSeg::flattened(&edge_path_segments(st, body, path_edges, start, None)?);
+                    let segs = kernel::PathSeg::flattened(&edge_path_segments(st, body, path_edges, start, None, *path_chain_rule, *path_chain_options)?);
                     let normal = kernel::PathSeg::plane_normal(&segs, 1e-6);
                     if *orient && normal.is_none() {
                         return Err(DocError::Invalid("copies turn with the path only along a path in one plane".into()));
@@ -26272,13 +26330,7 @@ fn eval_feature_kind(
             // The kernel blends exactly the edges given: the feature adds each one's tangent
             // chain when it asks for it. A variable or spline round is given its picked edges
             // and takes each one's chain itself, the law along the whole chain (`law_by_law`).
-            let chain = match &f.kind {
-                FeatureKind::Fillet { tangent_chain, style, .. } => {
-                    *tangent_chain && !matches!(style, crate::FilletStyle::Variable { .. } | crate::FilletStyle::Spline { .. })
-                }
-                FeatureKind::Chamfer { tangent_chain, .. } => *tangent_chain,
-                _ => false,
-            };
+            let chain = blend_propagates_tangent_chain(&f.kind);
             let mut picks: Vec<(usize, Vec<Vec3>)> = Vec::with_capacity(groups.len());
             // Per-edge radii: each resolved edge point, on its body, keyed (exactly) to its pick and
             // radius. The smooth-edge filter below only drops picks, so the keys survive it.
@@ -26419,7 +26471,7 @@ fn eval_feature_kind(
                     .iter()
                     .all(|closed| *closed);
                 let beyond = if chain { Ok(Vec::new()) } else { chain_beyond_picks(&mb.body, picked_edges) };
-                let edges = if chain { kernel::tangent_chain(&mb.body, picked_edges)? } else { picked_edges.to_vec() };
+                let edges = expand_blend_edge_picks(&mb.body, &mb.mesh(), picked_edges, &f.kind)?;
                 let mut note = None;
                 let propagated = edges.len() > picked;
                 // This body's edges' own radii, found by their resolved points.
@@ -28975,6 +29027,8 @@ mod chain_tests {
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: true,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
                 edge_radii: Vec::new(),
             },
             None,
@@ -29052,6 +29106,8 @@ mod chain_tests {
             setbacks: Vec::new(),
             turn: Default::default(),
             tangent_chain,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
             edge_radii: Vec::new(),
         }
     }
@@ -29226,6 +29282,8 @@ mod chain_tests {
             flip: false,
             body: None,
             tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
         };
         let warning = build(socket, bevel).0.unwrap_or_default();
         assert!(warning.starts_with("2 edges that the picked edge runs on into smoothly are still sharp"), "{warning}");

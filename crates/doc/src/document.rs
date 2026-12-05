@@ -1361,6 +1361,12 @@ pub enum FeatureKind {
         /// smoothly at its ends, as far as they go), or only the picked edges.
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
         tangent_chain: bool,
+        /// How `edges` expand on each evaluation when set; absent uses [`EdgeChainRule::from_tangent_chain`]
+        /// on `tangent_chain`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edge_chain_rule: Option<crate::EdgeChainRule>,
+        #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
+        edge_chain_options: crate::EdgeChainOptions,
         /// Each picked edge's own radius, in the order of `edges`, all rounded in one blend
         /// (`radius` is then the first edge's). Empty, the default: every edge takes `radius`.
         /// A constant-radius, exact, rolling-corner, mitred fillet of the picked edges alone.
@@ -1388,6 +1394,10 @@ pub enum FeatureKind {
         /// Cut each picked edge's tangent chain with it (the default), or only the picked edges.
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
         tangent_chain: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edge_chain_rule: Option<crate::EdgeChainRule>,
+        #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
+        edge_chain_options: crate::EdgeChainOptions,
     },
     /// Chamfered vertices (#24590): each picked corner where three straight edges meet is cut
     /// off by the plane through the points `distance` along its edges from the vertex, leaving
@@ -1887,6 +1897,10 @@ pub enum FeatureKind {
         path_body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         path_edges: Vec<Position>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path_chain_rule: Option<crate::EdgeChainRule>,
+        #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
+        path_chain_options: crate::EdgeChainOptions,
         /// How the profile turns along the path (default: perpendicular to it).
         #[serde(default, skip_serializing_if = "SweepOrientation::is_perpendicular")]
         orientation: SweepOrientation,
@@ -2122,6 +2136,10 @@ pub enum FeatureKind {
         path_body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         path_edges: Vec<Position>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path_chain_rule: Option<crate::EdgeChainRule>,
+        #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
+        path_chain_options: crate::EdgeChainOptions,
         #[walk(length = "Diameter")]
         diameter: Expr,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4977,6 +4995,10 @@ pub enum PatternKind {
         path_body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         path_edges: Vec<Position>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path_chain_rule: Option<crate::EdgeChainRule>,
+        #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
+        path_chain_options: crate::EdgeChainOptions,
         #[walk(unitless = "Quantity")]
         count: Expr,
         /// Distance along the path between instances, or the whole extent when `extent`.

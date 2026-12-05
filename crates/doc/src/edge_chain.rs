@@ -1,0 +1,192 @@
+//! Associative edge and curve chain rules (NX-style selection intent): a rule plus seed picks,
+//! re-expanded on each feature evaluation instead of freezing every edge of the chain.
+
+use serde::{Deserialize, Serialize};
+use solidcore_record::Vec3;
+use solidcraft_geom::Mesh;
+
+/// How a chain of body edges is derived from seed picks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeChainRule {
+    /// Only the picked edges or points; no propagation.
+    #[default]
+    Single,
+    /// Edges that meet end to end at vertices, stopping at a branch (more than one continuation).
+    Connected,
+    /// Edges that continue smoothly as curves (paths, rails, boundaries).
+    Tangent,
+    /// Every edge of the face the seed lies on (one loop of that face).
+    FaceEdges,
+}
+
+impl EdgeChainRule {
+    /// Whether evaluation must walk the body from seeds instead of using every stored point.
+    pub fn is_associative(self) -> bool {
+        !matches!(self, EdgeChainRule::Single)
+    }
+
+    /// Legacy `tangent_chain` boolean on fillet, chamfer and shell.
+    pub fn from_tangent_chain(on: bool) -> Self {
+        if on { EdgeChainRule::Tangent } else { EdgeChainRule::Single }
+    }
+
+    pub fn to_tangent_chain(self) -> bool {
+        matches!(self, EdgeChainRule::Tangent)
+    }
+}
+
+/// Options that refine chain walking (stored with the rule).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct EdgeChainOptions {
+    /// For [`EdgeChainRule::Connected`]: stop when a vertex has more than two edges of the walk.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_at_intersection: bool,
+    /// For [`EdgeChainRule::Tangent`]: include smooth seam and fillet edges in the walk (off:
+    /// curve-style tangent chain only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_fillet: bool,
+}
+
+impl EdgeChainOptions {
+    pub fn is_default(&self) -> bool {
+        !self.stop_at_intersection && !self.follow_fillet
+    }
+}
+
+/// Expand seed points on a solid body into ordered edge reference points for stored features.
+pub fn expand_edge_positions(
+    body: &solidcraft_kernel::Body,
+    mesh: &Mesh,
+    seeds: &[Vec3],
+    rule: EdgeChainRule,
+    options: EdgeChainOptions,
+    path_style: bool,
+) -> Result<Vec<Vec3>, String> {
+    if seeds.is_empty() {
+        return Err("the chain needs at least one seed edge".into());
+    }
+    let indices = expand_edge_indices(mesh, body, seeds, rule, options, path_style)?;
+    indices
+        .into_iter()
+        .map(|e| edge_mid(mesh, body, e))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "a seed edge no longer exists".into())
+}
+
+fn edge_mid(mesh: &Mesh, body: &solidcraft_kernel::Body, index: usize) -> Option<Vec3> {
+    mesh.edges.get(index).and_then(|p| {
+        let a = *p.first()?;
+        let b = *p.last()?;
+        Some((a + b) * 0.5)
+    }).or_else(|| {
+        solidcraft_kernel::blend_edge_middles(body, &[mesh.edges.get(index).map(|ep| {
+            ep.iter().fold(Vec3::ZERO, |s, p| s + *p) / ep.len().max(1) as f64
+        })?]).ok().and_then(|v| v.into_iter().next())
+    })
+}
+
+/// Display edge indices for a chain, in walk order.
+pub fn expand_edge_indices(
+    mesh: &Mesh,
+    body: &solidcraft_kernel::Body,
+    seeds: &[Vec3],
+    rule: EdgeChainRule,
+    options: EdgeChainOptions,
+    path_style: bool,
+) -> Result<Vec<usize>, String> {
+    let seed_edges = resolve_seed_edges(body, seeds)?;
+    if seed_edges.is_empty() {
+        return Err("none of the chain seeds lie on an edge".into());
+    }
+    match rule {
+        EdgeChainRule::Single => Ok(seed_edges),
+        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges(body, &seed_edges)
+            .map_err(|e| e.to_string()),
+        EdgeChainRule::Tangent => {
+            if path_style && !options.follow_fillet {
+                solidcraft_kernel::curve_chain_of_edges(body, &seed_edges, solidcraft_geom::TANGENT_CHAIN)
+                    .map_err(|e| e.to_string())
+            } else {
+                let points: Vec<Vec3> = seed_edges
+                    .iter()
+                    .filter_map(|&e| mesh.edges.get(e).map(|ep| poly_mid(ep)))
+                    .collect();
+                solidcraft_kernel::tangent_chain_edges(body, &points).map_err(|e| e.to_string())
+            }
+        }
+        EdgeChainRule::FaceEdges => face_loop_edges(mesh, body, &seed_edges),
+    }
+}
+
+fn poly_mid(ep: &[Vec3]) -> Vec3 {
+    ep.iter().fold(Vec3::ZERO, |s, p| s + *p) / ep.len().max(1) as f64
+}
+
+fn resolve_seed_edges(body: &solidcraft_kernel::Body, seeds: &[Vec3]) -> Result<Vec<usize>, String> {
+    let size = body.size();
+    let tol = (size * 1e-3).max(1e-3);
+    let mut out = Vec::with_capacity(seeds.len());
+    for &p in seeds {
+        if !p.is_finite() {
+            return Err("a chain seed is not a finite point".into());
+        }
+        let (edge, _) = body
+            .nearest_edge(p, tol)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "no edge near a chain seed".to_string())?;
+        if !out.contains(&edge) {
+            out.push(edge);
+        }
+    }
+    Ok(out)
+}
+
+fn face_loop_edges(mesh: &Mesh, _body: &solidcraft_kernel::Body, seeds: &[usize]) -> Result<Vec<usize>, String> {
+    let face = seeds
+        .iter()
+        .find_map(|&e| mesh.edge_faces.get(e).and_then(|fs| fs.first().copied()))
+        .ok_or_else(|| "the seed edge has no face".to_string())?;
+    let loop_edges: Vec<usize> = mesh
+        .face_edges(u32::try_from(face).unwrap_or(u32::MAX))
+        .into_iter()
+        .filter(|&e| mesh.edges.get(e).is_some())
+        .collect();
+    if loop_edges.is_empty() {
+        return Err("the face has no edges".into());
+    }
+    let start = seeds.iter().copied().find(|e| loop_edges.contains(e)).unwrap_or(loop_edges[0]);
+    let mut edges = loop_edges;
+    if let Some(pos) = edges.iter().position(|&e| e == start) {
+        edges.rotate_left(pos);
+    }
+    Ok(edges)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solidcore_record::Vec3;
+    use solidcraft_kernel::{box_solid, Body};
+
+    #[test]
+    fn connected_chain_runs_along_a_box_rim() {
+        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let mesh = body.mesh(&solidcraft_kernel::MeshTolerance::display(1.0)).unwrap();
+        let mut seed = None;
+        for (i, e) in mesh.edges.iter().enumerate() {
+            if e.len() >= 2 && (e[0].z - 10.0).abs() < 1e-6 && (e[1].z - 10.0).abs() < 1e-6 {
+                seed = Some((i, poly_mid(e)));
+                break;
+            }
+        }
+        let (i, p) = seed.expect("top rim edge");
+        let connected =
+            expand_edge_indices(&mesh, &body, &[p], EdgeChainRule::Connected, EdgeChainOptions::default(), true).unwrap();
+        assert_eq!(connected, vec![i], "a box corner is a branch, so connected stops on one edge");
+        let face_loop =
+            expand_edge_indices(&mesh, &body, &[p], EdgeChainRule::FaceEdges, EdgeChainOptions::default(), true).unwrap();
+        assert!(face_loop.contains(&i));
+        assert_eq!(face_loop.len(), 4, "{face_loop:?}");
+    }
+}

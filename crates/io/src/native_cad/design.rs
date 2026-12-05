@@ -682,6 +682,8 @@ impl Builder {
                     turn: Default::default(),
                     // As the commands pick an edge: round its whole tangent chain.
                     tangent_chain: true,
+                    edge_chain_rule: None,
+                    edge_chain_options: Default::default(),
                 }
             } else {
                 let spec = g.get("spec").ok_or_else(|| format!("{name}: no size"))?;
@@ -700,6 +702,8 @@ impl Builder {
                     flip: d.get("flip_direction").and_then(Value::as_bool).unwrap_or(false),
                     body: Some(body.into()),
                     tangent_chain: true,
+                    edge_chain_rule: None,
+                    edge_chain_options: Default::default(),
                 }
             };
             let label = if groups.len() > 1 { format!("{name} {}", i + 1) } else { name.to_string() };

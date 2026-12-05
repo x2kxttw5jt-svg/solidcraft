@@ -8649,12 +8649,26 @@ fn scale_pick(s: &Session, x: &Sel) -> Option<Value> {
 
 /// A Pipe's or a Pattern on Path's path into its command's parameters (#16084): a chain of a
 /// body's edges (`path_body`, `path_edges`), or the curves of one sketch (`path_sketch`, `path`).
-fn put_path(app: &SolveApp, picks: &[Sel], p: &mut Value) -> Result<(), String> {
-    if let Some((body, edges)) = crate::dialogs_sweep::edge_path(picks)? {
+fn put_path(app: &SolveApp, input: &crate::selection::SelInput, p: &mut Value) -> Result<(), String> {
+    let chain = input.chain;
+    let picks: Vec<Sel> = if chain == Some(true) && !input.chain_seeds.is_empty() {
+        input.chain_seeds.iter().map(|(s, _)| s.clone()).collect()
+    } else {
+        input.items.clone()
+    };
+    let path_rule = app
+        .dialog
+        .as_ref()
+        .and_then(|d| d.extra.as_object())
+        .map(crate::dialogs_sweep::path_chain_rule_key);
+    if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)? {
         p["path_body"] = json!(body);
         p["path_edges"] = json!(edges);
+        if let Some(rule) = rule.filter(|r| *r != "single") {
+            p["path_chain_rule"] = json!(rule);
+        }
     } else {
-        p["path_sketch"] = json!(picks_sketch(app, picks, None).ok_or("the path curves must be in one sketch")?);
+        p["path_sketch"] = json!(picks_sketch(app, &picks, None).ok_or("the path curves must be in one sketch")?);
         p["path"] = json!(picks.curve_ids());
     }
     Ok(())
@@ -8919,8 +8933,20 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let st = crate::open_meshing::session_world(s);
             // Faces stand for all their edges. Picks on several bodies are split per body below (#12453).
             let edges: Vec<Value> = edges_by_body(s, sels(d, 0)).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
+            let seeds: Vec<Value> = if d.picked_edges.is_empty() {
+                edges.clone()
+            } else {
+                d.picked_edges
+                    .iter()
+                    .filter_map(|x| match x {
+                        Sel::Edge { point, .. } => Some(pt(*point)),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            let edge_refs = if *chain { seeds } else { edges };
             if *chamfer {
-                let mut p = with_single_body(json!({"edges": edges, "distance": radius}), sels(d, 0));
+                let mut p = with_single_body(json!({"edges": edge_refs, "distance": radius}), sels(d, 0));
                 match *ctype {
                     1 => p["distance2"] = json!(distance2),
                     2 => p["angle"] = json!(angle),
@@ -8931,19 +8957,25 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 }
                 if lone_edges {
                     p["tangent_chain"] = json!(false);
+                    p["edge_chain_rule"] = json!("single");
+                } else if *chain {
+                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
                 }
                 ("solid.chamfer", p)
             } else {
                 let style = d.extra.get("type").and_then(Value::as_str);
                 let sizes = if style == Some("two_distance") {
-                    json!({"edges": edges, "distance": radius, "distance2": distance2, "flip": flip})
+                    json!({"edges": edge_refs, "distance": radius, "distance2": distance2, "flip": flip})
                 } else {
-                    json!({"edges": edges, "radius": radius})
+                    json!({"edges": edge_refs, "radius": radius})
                 };
                 let mut p = with_single_body(sizes, sels(d, 0));
                 fillet_face_params(s, &mut p, sels(d, 0), None)?;
                 if lone_edges {
                     p["tangent_chain"] = json!(false);
+                    p["edge_chain_rule"] = json!("single");
+                } else if *chain {
+                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
                 }
                 if matches!(style, Some("variable" | "spline")) {
                     // The start radius goes at one end of the first edge (Swap Ends: the other).
@@ -9185,32 +9217,44 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 None => json!({"sketch": sketch, "profiles": idx, "operation": OPS.get(*operation).copied().unwrap_or("new")}),
             };
             // The path is a chain of a body's edges or the curves of a sketch (#2216).
-            if let Some((body, edges)) = crate::dialogs_sweep::edge_path(sels(d, 1))? {
-                p["path_body"] = json!(body);
-                p["path_edges"] = json!(edges);
-            } else {
-                // Each curve's sketch, resolved one pick at a time: the path may join the curves
-                // of several sketches (#16168), so a pick in another sketch is saved with that
-                // sketch. A pick whose sketch cannot be resolved still refuses the path. A pick
-                // whose sketch no longer holds the curve is stale (the curve was deleted or
-                // renamed there): it is left out, so the path can be picked again (#17550).
-                let st = crate::open_meshing::session_world(s);
-                let mut resolved: Vec<(String, u64)> = Vec::new();
-                for sel in sels(d, 1) {
-                    let Sel::SketchCurve { id, sketch: named } = sel else { continue };
-                    if let Some(sk) = named
-                        && !sketch_holds_curve(&st, *sk, id)
-                    {
-                        continue;
+            if let Some(inp) = d.inputs.get(1) {
+                let chain = inp.chain;
+                let picks: Vec<Sel> = if chain == Some(true) && !inp.chain_seeds.is_empty() {
+                    inp.chain_seeds.iter().map(|(s, _)| s.clone()).collect()
+                } else {
+                    inp.items.clone()
+                };
+                let path_rule = d.extra.as_object().map(crate::dialogs_sweep::path_chain_rule_key);
+                if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)? {
+                    p["path_body"] = json!(body);
+                    p["path_edges"] = json!(edges);
+                    if let Some(rule) = rule.filter(|r| *r != "single") {
+                        p["path_chain_rule"] = json!(rule);
                     }
-                    let sk = picks_sketch(app, std::slice::from_ref(sel), sketch.as_u64()).ok_or("the path curves must be in one sketch")?;
-                    resolved.push((id.clone(), sk));
+                } else if !picks.is_empty() {
+                    // Each curve's sketch, resolved one pick at a time: the path may join the curves
+                    // of several sketches (#16168), so a pick in another sketch is saved with that
+                    // sketch. A pick whose sketch cannot be resolved still refuses the path. A pick
+                    // whose sketch no longer holds the curve is stale (the curve was deleted or
+                    // renamed there): it is left out, so the path can be picked again (#17550).
+                    let st = crate::open_meshing::session_world(s);
+                    let mut resolved: Vec<(String, u64)> = Vec::new();
+                    for sel in &picks {
+                        let Sel::SketchCurve { id, sketch: named } = sel else { continue };
+                        if let Some(sk) = named
+                            && !sketch_holds_curve(&st, *sk, id)
+                        {
+                            continue;
+                        }
+                        let sk = picks_sketch(app, std::slice::from_ref(sel), sketch.as_u64()).ok_or("the path curves must be in one sketch")?;
+                        resolved.push((id.clone(), sk));
+                    }
+                    let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
+                    let path: Vec<Value> =
+                        resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
+                    p["path_sketch"] = json!(path_sketch);
+                    p["path"] = json!(path);
                 }
-                let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
-                let path: Vec<Value> =
-                    resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
-                p["path_sketch"] = json!(path_sketch);
-                p["path"] = json!(path);
             }
             crate::dialogs_sweep::params(app, opts, sels(d, 2).first(), &[sels(d, 3), sels(d, 4)], &mut p)?;
             ("solid.sweep", p)
@@ -9504,7 +9548,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             need(0, "objects")?;
             need(1, "the path")?;
             let mut p = json!({"count": count});
-            put_path(app, sels(d, 1), &mut p)?;
+            put_path(app, d.inputs.get(1).ok_or("select the path first")?, &mut p)?;
             // A saved extent stays first-to-last distance when the quantity changes.
             p[if d.extra.contains_key("distance") { "distance" } else { "spacing" }] = json!(spacing);
             if *fraction {
@@ -9518,7 +9562,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         Kind::Pipe { wall, hollow, .. } => {
             need(0, "the path")?;
             let mut p = json!({});
-            put_path(app, sels(d, 0), &mut p)?;
+            put_path(app, d.inputs.first().ok_or("select the path first")?, &mut p)?;
             if *hollow == 1 {
                 if wall.trim().is_empty() {
                     return Err("type a wall thickness for a hollow pipe".into());
