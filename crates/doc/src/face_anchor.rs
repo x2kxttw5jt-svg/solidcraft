@@ -1088,6 +1088,9 @@ mod tests {
                     extent,
                     operation: crate::Operation::NewBody,
                     targets: vec![],
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
                 },
                 None,
             )
@@ -1199,6 +1202,9 @@ mod tests {
                     extent,
                     operation: crate::Operation::NewBody,
                     targets: vec![],
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
                 },
                 Some("Boss"),
             )

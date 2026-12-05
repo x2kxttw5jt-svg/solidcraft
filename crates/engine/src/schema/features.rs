@@ -139,6 +139,17 @@ pub struct ExtrudeParams {
     /// The body whose face to use, where faces of several bodies meet at `face` (or `faces`).
     #[serde(default)]
     pub face_body: Option<String>,
+    /// The body whose edges form the extrude profile (`profile_edges`), instead of a sketch.
+    #[serde(default)]
+    pub profile_body: Option<String>,
+    /// Points on that body's edges (one per edge of the chain). Not with `face`, `faces`, `sketch` or `profiles`.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "EdgeRefs")]
+    pub profile_edges: Option<EdgeRefs>,
+    /// With an open edge chain: extrude as an uncapped surface body instead of a thin wall.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    pub surface: Option<bool>,
     /// With `face` or `faces`: start on the face's plane as a fixed plane, which won't follow later
     /// changes to the face (for a face whose history can't keep an attachment, such as a converted
     /// mesh's).

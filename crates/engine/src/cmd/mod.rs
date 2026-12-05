@@ -68,6 +68,7 @@ mod drawing_table;
 mod drawing_ui;
 mod drawing_view;
 mod edit;
+mod extrude_edges;
 mod envelopes;
 mod face;
 mod fastener_rationalize;
