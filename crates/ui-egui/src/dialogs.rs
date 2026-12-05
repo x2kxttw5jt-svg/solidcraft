@@ -3242,6 +3242,7 @@ fn edge_chain_rule_name(rule: solidcraft_engine::doc::EdgeChainRule) -> &'static
     match rule {
         solidcraft_engine::doc::EdgeChainRule::Single => "single",
         solidcraft_engine::doc::EdgeChainRule::Connected => "connected",
+        solidcraft_engine::doc::EdgeChainRule::Adjacent => "adjacent",
         solidcraft_engine::doc::EdgeChainRule::Tangent => "tangent",
         solidcraft_engine::doc::EdgeChainRule::FaceEdges => "face_edges",
     }
@@ -3305,6 +3306,7 @@ fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Ve
     };
     let rule = match rule {
         "connected" => solidcraft_engine::doc::EdgeChainRule::Connected,
+        "adjacent" => solidcraft_engine::doc::EdgeChainRule::Adjacent,
         "face_edges" => solidcraft_engine::doc::EdgeChainRule::FaceEdges,
         "tangent" => solidcraft_engine::doc::EdgeChainRule::Tangent,
         _ => return vec![sel.clone()],

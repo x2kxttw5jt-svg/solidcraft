@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use solidcore_record::Vec3;
-use solidcraft_geom::Mesh;
+use solidcraft_geom::{Mesh, Vec3Geom};
 
 /// How a chain of body edges is derived from seed picks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
@@ -14,6 +14,8 @@ pub enum EdgeChainRule {
     Single,
     /// Edges that meet end to end at vertices, stopping at a branch (more than one continuation).
     Connected,
+    /// The seed edges plus every edge that shares a vertex with a seed (one ring; not a full walk).
+    Adjacent,
     /// Edges that continue smoothly as curves (paths, rails, boundaries).
     Tangent,
     /// Every edge of the face the seed lies on (one loop of that face).
@@ -103,6 +105,7 @@ pub fn expand_edge_indices(
         EdgeChainRule::Single => Ok(seed_edges),
         EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges(body, &seed_edges)
             .map_err(|e| e.to_string()),
+        EdgeChainRule::Adjacent => adjacent_edge_indices(mesh, body, &seed_edges),
         EdgeChainRule::Tangent => {
             if path_style && !options.follow_fillet {
                 solidcraft_kernel::curve_chain_of_edges(body, &seed_edges, solidcraft_geom::TANGENT_CHAIN)
@@ -140,6 +143,37 @@ fn resolve_seed_edges(body: &solidcraft_kernel::Body, seeds: &[Vec3]) -> Result<
         }
     }
     Ok(out)
+}
+
+fn adjacent_edge_indices(mesh: &Mesh, body: &solidcraft_kernel::Body, seeds: &[usize]) -> Result<Vec<usize>, String> {
+    let tol = (body.size() * 1e-3).max(1e-3);
+    let endpoints = |index: usize| -> Option<(Vec3, Vec3)> {
+        let edge = mesh.edges.get(index)?;
+        Some((*edge.first()?, *edge.last()?))
+    };
+    let shares_vertex = |a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3| {
+        a0.dist(b0) <= tol || a0.dist(b1) <= tol || a1.dist(b0) <= tol || a1.dist(b1) <= tol
+    };
+    let mut ring = std::collections::BTreeSet::from_iter(seeds.iter().copied());
+    for &seed in seeds {
+        let Some((a, b)) = endpoints(seed) else { continue };
+        for (index, _) in mesh.edges.iter().enumerate() {
+            if ring.contains(&index) {
+                continue;
+            }
+            let Some((c, d)) = endpoints(index) else { continue };
+            if shares_vertex(a, b, c, d) {
+                ring.insert(index);
+            }
+        }
+    }
+    let mut ordered = seeds.to_vec();
+    for index in ring {
+        if !ordered.contains(&index) {
+            ordered.push(index);
+        }
+    }
+    Ok(ordered)
 }
 
 fn face_loop_edges(mesh: &Mesh, _body: &solidcraft_kernel::Body, seeds: &[usize]) -> Result<Vec<usize>, String> {
@@ -184,6 +218,10 @@ mod tests {
         let connected =
             expand_edge_indices(&mesh, &body, &[p], EdgeChainRule::Connected, EdgeChainOptions::default(), true).unwrap();
         assert_eq!(connected, vec![i], "a box corner is a branch, so connected stops on one edge");
+        let adjacent =
+            expand_edge_indices(&mesh, &body, &[p], EdgeChainRule::Adjacent, EdgeChainOptions::default(), true).unwrap();
+        assert!(adjacent.contains(&i));
+        assert_eq!(adjacent.len(), 5, "a rim edge yields its two endpoints and every other edge at each: {adjacent:?}");
         let face_loop =
             expand_edge_indices(&mesh, &body, &[p], EdgeChainRule::FaceEdges, EdgeChainOptions::default(), true).unwrap();
         assert!(face_loop.contains(&i));

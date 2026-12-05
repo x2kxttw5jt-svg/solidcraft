@@ -44,34 +44,26 @@ fn path_chain_input(d: &crate::dialogs::Dialog) -> Option<usize> {
     d.inputs.iter().position(|i| i.chain.is_some())
 }
 
-fn fillet_segment(chain: bool, extra: &Map<String, Value>) -> usize {
-    if !chain {
+fn chain_rule_segment(extra: &Map<String, Value>, edge_key: &str, path_key: &str, chain_on: bool) -> usize {
+    if !chain_on {
         return 0;
     }
-    match extra.get("edge_chain_rule").and_then(Value::as_str) {
-        Some("connected") => 1,
-        Some("face_edges") => 3,
-        _ => 2,
-    }
-}
-
-fn path_segment(inp: &crate::selection::SelInput, extra: &Map<String, Value>) -> usize {
-    if inp.chain != Some(true) {
-        return 0;
-    }
-    match extra.get("path_chain_rule").and_then(Value::as_str) {
-        Some("connected") => 1,
-        Some("face_edges") => 3,
-        _ => 2,
+    let rule = extra.get(edge_key).or_else(|| extra.get(path_key)).and_then(Value::as_str);
+    match rule {
+        Some("adjacent") => 1,
+        Some("connected") => 2,
+        Some("face_edges") => 4,
+        _ => 3,
     }
 }
 
 fn segment_to_edge_rule(index: usize) -> Option<&'static str> {
     match index {
         0 => None,
-        1 => Some("connected"),
-        2 => Some("tangent"),
-        3 => Some("face_edges"),
+        1 => Some("adjacent"),
+        2 => Some("connected"),
+        3 => Some("tangent"),
+        4 => Some("face_edges"),
         _ => None,
     }
 }
@@ -95,12 +87,9 @@ fn apply_path_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engin
         return;
     }
     d.set_input_chain(session, input, true);
-    let rule_ix = match index {
-        1 => 1,
-        3 => 2,
-        _ => 0,
-    };
-    crate::dialogs_sweep::set_path_chain_rule_index(&mut d.extra, rule_ix);
+    if let Some(rule) = segment_to_edge_rule(index) {
+        d.extra.insert("path_chain_rule".into(), json!(rule));
+    }
     if let Some(inp) = d.inputs.get_mut(input)
         && inp.chain == Some(true)
     {
@@ -108,6 +97,14 @@ fn apply_path_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engin
     }
     d.sync_input_chains(session);
 }
+
+const CHAIN_SEGMENTS: [(&str, &str, &str); 5] = [
+    ("single", "select", "ui.edge_chain_single_tip"),
+    ("adjacent", "corner_join", "ui.edge_chain_adjacent_tip"),
+    ("connected", "chain", "ui.edge_chain_connected_tip"),
+    ("tangent", "weld_tangent_chain", "ui.edge_chain_tangent_tip"),
+    ("face_edges", "select_faces_edges", "ui.edge_chain_face_edges_tip"),
+];
 
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::shell::register_panel(app, "chain:intent", None);
@@ -125,41 +122,23 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         Mode::Fillet => {
             let d = app.dialog.as_ref().expect("mode implies dialog");
             match &d.kind {
-                Kind::Fillet { chain, .. } => fillet_segment(*chain, &d.extra),
+                Kind::Fillet { chain, .. } => chain_rule_segment(&d.extra, "edge_chain_rule", "path_chain_rule", *chain),
                 _ => 0,
             }
         }
         Mode::Path { input } => {
             let d = app.dialog.as_ref().expect("mode implies dialog");
             let inp = d.inputs.get(input).expect("path input");
-            path_segment(inp, &d.extra)
+            chain_rule_segment(&d.extra, "edge_chain_rule", "path_chain_rule", inp.chain == Some(true))
         }
     };
-    let segments = [
-        ui_kit::IconSegment {
-            key: "single",
-            icon: "select",
-            tip: solidcraft_ui_text::tr("ui.edge_chain_single_tip").to_string(),
-        },
-        ui_kit::IconSegment {
-            key: "connected",
-            icon: "chain",
-            tip: solidcraft_ui_text::tr("ui.edge_chain_connected_tip").to_string(),
-        },
-        ui_kit::IconSegment {
-            key: "tangent",
-            icon: "weld_tangent_chain",
-            tip: solidcraft_ui_text::tr("ui.edge_chain_tangent_tip").to_string(),
-        },
-        ui_kit::IconSegment {
-            key: "face_edges",
-            icon: "select_faces_edges",
-            tip: solidcraft_ui_text::tr("ui.edge_chain_face_edges_tip").to_string(),
-        },
-    ];
+    let segments: Vec<ui_kit::IconSegment> = CHAIN_SEGMENTS
+        .into_iter()
+        .map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(tip).to_string() })
+        .collect();
     let mut changed = false;
     let card = Container::navigation_card(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, |ui| {
-        ui.set_max_width(free.width().min(t.form_card_width * 2.0).max(0.0));
+        ui.set_max_width(free.width().min(t.form_card_width * 2.5).max(0.0));
         ui_kit::row(ui, "chain:intent", |ui| changed = ui_kit::segmented_icons(ui, &mut segment, &segments, &[]));
     });
     if changed {

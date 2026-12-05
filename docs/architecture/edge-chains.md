@@ -9,6 +9,7 @@ the feature rebuilds. Older designs keep every edge point they were saved with.
 | Rule | Meaning |
 |------|---------|
 | `single` | Only the picked edges (no propagation). |
+| `adjacent` | Each seed plus every edge that shares a vertex with it (one ring; not a full walk). |
 | `connected` | G0 walk from each seed; stops at a branch. |
 | `tangent` | Smooth curve chain (paths/rails) or blend tangent chain (fillet/chamfer). |
 | `face_edges` | All edges of the face loop containing the seed. |
@@ -27,8 +28,9 @@ fine tuning).
 
 While a command that uses associative edge chaining is open (fillet, chamfer, sweep/pipe/path
 pattern paths, and any other input with `SelInput::chain`), a **floating chain bar** sits under the
-ribbon, centred over the viewport. It offers four rules in one control: **Single** (legacy Tangent
-Chain off), **Connected**, **Tangent**, and **Face edges**. Tooltips describe each rule; changing
+ribbon, centred over the viewport. It offers five rules in one control: **Single** (legacy Tangent
+Chain off), **Adjacent**, **Connected**, **Tangent**, and **Face edges**. Tooltips describe each
+rule; changing
 it updates the current selection immediately and writes the same `edge_chain_rule` /
 `path_chain_rule` fields as before. The fillet/chamfer dialog **Options** section no longer shows a
 separate Tangent Chain row or Chain rule combo when the bar is shown. Extrude/thin profiles from

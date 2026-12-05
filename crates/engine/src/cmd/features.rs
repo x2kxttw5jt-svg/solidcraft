@@ -7000,9 +7000,10 @@ fn edge_chain_rule_param(p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::
     Ok(Some(match name {
         "single" => solidcraft_doc::EdgeChainRule::Single,
         "connected" => solidcraft_doc::EdgeChainRule::Connected,
+        "adjacent" => solidcraft_doc::EdgeChainRule::Adjacent,
         "tangent" => solidcraft_doc::EdgeChainRule::Tangent,
         "face_edges" => solidcraft_doc::EdgeChainRule::FaceEdges,
-        _ => return Err(bad(cmd, "`edge_chain_rule` must be single, connected, tangent or face_edges")),
+        _ => return Err(bad(cmd, "`edge_chain_rule` must be single, connected, adjacent, tangent or face_edges")),
     }))
 }
 

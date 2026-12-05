@@ -176,6 +176,7 @@ pub const PATH_CHAIN_RULE_LABELS: [&str; 3] = ["Tangent curves", "Connected curv
 pub fn path_chain_rule_key(extra: &serde_json::Map<String, Value>) -> &'static str {
     match extra.get("path_chain_rule").and_then(Value::as_str) {
         Some("connected") => "connected",
+        Some("adjacent") => "adjacent",
         Some("face_edges") => "face_edges",
         _ => "tangent",
     }
@@ -234,6 +235,7 @@ pub fn edge_path_with_chain(
 fn path_chain_rule_key_str(s: &str) -> &'static str {
     match s {
         "connected" => "connected",
+        "adjacent" => "adjacent",
         "face_edges" => "face_edges",
         "single" => "single",
         _ => "tangent",

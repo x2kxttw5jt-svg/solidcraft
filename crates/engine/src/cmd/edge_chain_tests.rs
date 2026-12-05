@@ -54,6 +54,24 @@ fn associative_sweep_path_matches_explicit_edge_list() {
 }
 
 #[test]
+fn fillet_edge_chain_rule_adjacent_expands_on_rebuild() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10}));
+    run(
+        &mut s,
+        "solid.fillet",
+        json!({
+            "edges": [[10.0, 0.0, 10.0]],
+            "edge_chain_rule": "adjacent",
+            "radius": 1,
+            "tangent_chain": false
+        }),
+    );
+    let id = s.doc.features.last().unwrap().id;
+    assert!(s.model.result(id).unwrap().error.is_none());
+}
+
+#[test]
 fn fillet_edge_chain_rule_connected_expands_on_rebuild() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10}));
