@@ -6351,6 +6351,7 @@ dependencies = [
  "solidcraft-feature-fabrication",
  "solidcraft-feature-frames",
  "solidcraft-feature-holes",
+ "solidcraft-feature-measure",
  "solidcraft-feature-mesh-fit",
  "solidcraft-feature-plastic",
  "solidcraft-feature-shaft-spline",
@@ -6525,6 +6526,18 @@ dependencies = [
  "solidcraft-geom",
  "solidcraft-kernel",
  "solidcraft-math",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "solidcraft-feature-measure"
+version = "0.55.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "solidcore-record",
+ "solidcraft-geom",
+ "solidcraft-kernel",
  "thiserror 2.0.21",
 ]
 

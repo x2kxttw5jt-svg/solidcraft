@@ -3879,6 +3879,19 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         joints: Vec<CapturedJoint>,
     },
+    /// An associative measurement that exposes a read-only parameter (`inspect.measure_feature`).
+    Measure {
+        /// Entities to measure (resolved on each evaluation).
+        items: Vec<crate::construct::GeoRef>,
+        #[serde(default)]
+        quantity: crate::measure_feature::MeasureQuantity,
+        #[serde(default, skip_serializing_if = "crate::measure_feature::MeasureBetween::is_min")]
+        between: crate::measure_feature::MeasureBetween,
+        /// When set, two-item distances are the scalar separation along this direction
+        /// (construction-axis definitions, or a world/construction axis by name).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<crate::measure_feature::MeasureDirection>,
+    },
 }
 
 fn zero_translate() -> [Expr; 3] {
@@ -5281,6 +5294,7 @@ impl FeatureKind {
             FeatureKind::MeshReduce { .. } => "MeshReduceFeature",
             FeatureKind::Repair { .. } => "RepairFeature",
             FeatureKind::CapturePosition { .. } => "CapturePositionFeature",
+            FeatureKind::Measure { .. } => "MeasureFeature",
         }
     }
 
@@ -5389,6 +5403,7 @@ impl FeatureKind {
             FeatureKind::MeshImport { .. } => "mesh_import",
             FeatureKind::Repair { .. } => "repair",
             FeatureKind::CapturePosition { .. } => "capture_position",
+            FeatureKind::Measure { .. } => "measure",
         }
     }
 
@@ -5496,6 +5511,7 @@ impl FeatureKind {
             "MeshReduceFeature" => "mesh_reduce",
             "RepairFeature" => "repair",
             "CapturePositionFeature" => "capture_position",
+            "MeasureFeature" => "measure",
             _ => return None,
         })
     }
@@ -5618,6 +5634,7 @@ impl FeatureKind {
             FeatureKind::MeshReduce { .. } => DefaultFeatureKind::ReduceMesh,
             FeatureKind::Repair { .. } => DefaultFeatureKind::Repair,
             FeatureKind::CapturePosition { .. } => DefaultFeatureKind::CapturePosition,
+            FeatureKind::Measure { .. } => DefaultFeatureKind::Measure,
         }
     }
 }
@@ -5769,6 +5786,7 @@ define_default_feature_kinds!(
     ReduceMesh => ("ReduceMesh", "feature_name.ReduceMesh", Some("cmd.mesh_reduce")),
     Repair => ("Repair", "feature_name.Repair", Some("ui.feature_kind.repair")),
     CapturePosition => ("CapturePosition", "feature_name.CapturePosition", Some("cmd.component_capture_position")),
+    Measure => ("Measure", "feature_name.Measure", Some("cmd.inspect.measure_feature")),
 );
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -6964,6 +6982,7 @@ impl Document {
             let feature_inputs = d.features.iter().flat_map(|f| f.param_names.iter().map(String::as_str));
             let driven = d.features.iter().flat_map(|f| match &f.kind {
                 FeatureKind::Sketch { sketch, .. } => sketch.driven_dimension_params().into_iter().map(String::as_str).collect::<Vec<_>>(),
+                FeatureKind::Measure { .. } => f.param_names.first().filter(|n| !n.is_empty()).map(|n| n.as_str()).into_iter().collect(),
                 _ => Vec::new(),
             });
             stored.chain(feature_inputs).chain(driven).collect()

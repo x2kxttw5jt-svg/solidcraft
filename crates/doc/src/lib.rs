@@ -75,6 +75,8 @@ pub mod json_budget;
 pub mod json_layout;
 mod lineage;
 mod mesh_reconstruct;
+mod measure_feature;
+pub use measure_feature::{MeasureBetween, MeasureDirection, MeasureQuantity};
 pub mod metadata;
 pub mod midsurface;
 pub use metadata::Metadata;

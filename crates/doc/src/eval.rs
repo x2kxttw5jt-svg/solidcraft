@@ -1530,6 +1530,8 @@ pub struct ModelState {
     /// body name, bend-line endpoints `(a, b)` in the sheet's component frame, and the three
     /// orientation markers `(mid, moving_side, bend_direction)` used by Pattern and Mirror (#25429).
     pub(crate) fold_runs: BTreeMap<u64, FoldRun>,
+    /// Read-only parameter values from associative Measure features evaluated in this state.
+    measure_params: BTreeMap<String, Value>,
     /// What a Join made of each body it joined tools to alone, by the body's name: the body
     /// before and after, and the tools, so a reader can tell where the join can have put
     /// material ([`ModelState::added_since`]). An entry counts only while both bodies are
@@ -1656,6 +1658,7 @@ impl ModelState {
                 }
             }
         }
+        out.extend(self.measure_params.clone());
         out
     }
 
@@ -1690,6 +1693,7 @@ impl ModelState {
             cut_extents,
             fold_runs,
             hole_start_moved,
+            measure_params,
             dogbones,
             tab_slots,
             grown,
@@ -1720,6 +1724,7 @@ impl ModelState {
             cut_extents: cut_extents.clone(),
             fold_runs: fold_runs.clone(),
             hole_start_moved: hole_start_moved.clone(),
+            measure_params: measure_params.clone(),
             dogbones: dogbones.clone(),
             tab_slots: tab_slots.clone(),
             grown: grown.clone(),
@@ -6830,6 +6835,31 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>) -> u64
         }
         FeatureKind::Move { rotate_about: Some(about), .. } => {
             reads.geo_with_anchor(doc, f.component, st, about, &mut h, &mut has_captured_anchor);
+        }
+        FeatureKind::Measure { items, quantity, between, direction } => {
+            for item in items {
+                reads.geo_with_anchor(doc, f.component, st, item, &mut h, &mut has_captured_anchor);
+            }
+            if let Some(crate::measure_feature::MeasureDirection::Definition(def)) = direction {
+                for r in def.refs() {
+                    reads.geo_with_anchor(doc, f.component, st, &r, &mut h, &mut has_captured_anchor);
+                }
+            }
+            "measure".hash(&mut h);
+            items.len().hash(&mut h);
+            for item in items {
+                if let Ok(s) = serde_json::to_string(item) {
+                    s.hash(&mut h);
+                }
+            }
+            quantity.as_str().hash(&mut h);
+            between.is_min().hash(&mut h);
+            if let Some(dir) = direction {
+                if let Ok(s) = serde_json::to_string(dir) {
+                    s.hash(&mut h);
+                }
+            }
+            return h.finish() | 1;
         }
         FeatureKind::CapturePosition { moves, joints } => {
             "capture_position".hash(&mut h);
@@ -25098,6 +25128,18 @@ fn eval_feature_kind(
             }
             Ok(())
         }
+        FeatureKind::Measure { items, quantity, between, direction } => {
+            let Some(param) = f.param_names.first().filter(|n| !n.is_empty()) else {
+                return Err(DocError::Invalid("associative Measure needs a parameter name".into()));
+            };
+            if items.is_empty() {
+                return Err(DocError::Invalid("choose at least one item to measure".into()));
+            }
+            let value =
+                crate::measure_feature::evaluate_measure(doc, st, f.component, vals, items, quantity, *between, direction.as_ref())?;
+            st.measure_params.insert(param.clone(), value);
+            Ok(())
+        }
         FeatureKind::BodyTransfer { bodies, from, to, transform } => {
             crate::body_transfer::evaluate(doc, st, &crate::plain(bodies), *from, *to, *transform)
         }
@@ -27438,7 +27480,7 @@ fn unique_body_name(st: &ModelState, base: &str) -> String {
 /// it, other components' bodies where they are placed. In the root, every placement of a
 /// component (its pasted instances too) is there, where the design has it: the viewport shows
 /// the same, but for the copies a flexible occurrence of a linked subassembly has in a pose.
-fn construction_state<'a>(doc: &Document, st: &'a ModelState, comp: u64) -> Result<std::borrow::Cow<'a, ModelState>> {
+pub(crate) fn construction_state<'a>(doc: &Document, st: &'a ModelState, comp: u64) -> Result<std::borrow::Cow<'a, ModelState>> {
     if comp == 0 && !doc.occurrences.is_empty() {
         // Where the design has each body: what is built on it must not depend on the pose a
         // flexible subassembly stands in (`Document::placements_as_designed`).

@@ -1,0 +1,18 @@
+[package]
+include = ["**"]
+name = "solidcraft-feature-measure"
+description = "SolidCraft associative measure: geometry picked on the model, measured on exact B-rep and display meshes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+solidcore-record = { workspace = true }
+solidcraft-geom = { workspace = true }
+solidcraft-kernel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

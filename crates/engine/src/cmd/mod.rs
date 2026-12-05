@@ -248,6 +248,9 @@ mod material_properties;
 mod materials;
 mod measure_exact;
 pub(crate) mod measure_sel;
+mod measure_feature;
+#[cfg(test)]
+mod measure_feature_tests;
 mod measure_shape;
 mod mesh;
 mod metadata;
