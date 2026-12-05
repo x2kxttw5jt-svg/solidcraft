@@ -39,8 +39,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: fork-pages-${{ github.repository }}
-  cancel-in-progress: false
+  group: fork-pages-${{ github.repository }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
