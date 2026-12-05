@@ -8,6 +8,7 @@
     "feature_name.Spline": "Spline{number}",
     "help.curve.arc": "Places a circular arc through three points in the model. Use it as a sweep path, a loft rail or a guide without starting a sketch.",
     "help.curve.line": "Places a straight line between two points in the model. Use it as a sweep path, a loft rail or a guide without starting a sketch.",
-    "help.curve.spline": "Places a curve through points in the model, free to leave any one plane. Use it as a sweep path, a loft rail or a guide without starting a sketch."
+    "help.curve.spline": "Places a curve through points in the model, free to leave any one plane. Use it as a sweep path, a loft rail or a guide without starting a sketch.",
+    "dialog.model_curve_point_tip": "A point that fills X, Y and Z: click in empty space on the work plane, type coordinates here, or click a vertex, edge or face of the model, a sketch point, or the origin."
   }
 }

@@ -1548,7 +1548,16 @@ impl Dialog {
             }
             id if construct_picks(id).is_some() => {
                 let (command, title, picks) = construct_picks(id)?;
-                let inputs = picks.iter().map(|(label, accept, _, many)| SelInput::new(label, *accept, *many)).collect();
+                let inputs = picks
+                    .iter()
+                    .map(|(label, accept, _, many)| {
+                        let mut inp = SelInput::new(label, *accept, *many);
+                        if crate::model_curve_pick::is_curve_command(command) {
+                            inp.tip = Some("dialog.model_curve_point_tip");
+                        }
+                        inp
+                    })
+                    .collect();
                 let keys = picks.iter().map(|(_, _, key, _)| *key).collect();
                 let t = (command == "construct.point.along_path").then(|| "0.5".to_string());
                 Dialog::new(Kind::Construct { command, title, keys, t }, inputs)
@@ -2901,6 +2910,11 @@ impl Dialog {
         if let Kind::Primitive { cmd, at, .. } = &mut self.kind {
             let picked = self.inputs.get(self.active).and_then(|i| i.items.first());
             crate::primitive_placement::picked(s, cmd, at, &mut self.extra, picked);
+        }
+        if let Some(key) = crate::model_curve_pick::active_param_key(self)
+            && let Some(Sel::Vertex { point, .. }) = self.inputs.get(self.active).and_then(|i| i.items.last())
+        {
+            crate::model_curve_pick::picked(&s.doc, key, &mut self.extra, *point);
         }
         crate::dialogs_assembly::resolve_alignment_order(s, self, None);
     }
@@ -5120,6 +5134,12 @@ pub(crate) fn clear_input(d: &mut Dialog, i: usize) {
     crate::dialogs_assembly::clear_alignment(&mut d.kind, i);
     if let Some(key) = stored_input_reference_key(d, i) {
         d.extra.remove(key);
+    }
+    if let Kind::Construct { command, keys, .. } = &d.kind
+        && crate::model_curve_pick::is_curve_command(command)
+        && let Some(key) = keys.get(i)
+    {
+        d.extra.remove(*key);
     }
     crate::dialogs_cell_grid::input_touched(&d.kind, &mut d.extra, i);
     clear_hole_saved_targets(d, i);
@@ -9331,6 +9351,10 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 p.insert(
                     (*key).to_string(),
                     match d.extra.get(*key) {
+                        Some(saved) if crate::model_curve_pick::is_curve_command(command) => {
+                            crate::model_curve_pick::typed_point(&app.session, &d.extra, key)
+                                .unwrap_or_else(|| saved.clone())
+                        }
                         Some(saved) => saved.clone(),
                         None => construct_ref(app, sel)?,
                     },
@@ -11061,6 +11085,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
     Ok(match sel {
         Sel::Face { point, .. } => json!({"face": pt(*point)}),
         Sel::Edge { point, .. } => json!({"edge": pt(*point)}),
+        Sel::Vertex { body, point } if body.is_empty() => json!({"point": pt(*point)}),
         Sel::Vertex { body, point } if is_mesh_body(&app.session, body) => json!({"point": pt(*point)}),
         Sel::PointCloudPoint { point, .. } => json!({"point": pt(*point)}),
         Sel::Vertex { point, .. } => match crate::snap_wake::snapped(app, *point) {

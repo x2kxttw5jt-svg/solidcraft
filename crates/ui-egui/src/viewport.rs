@@ -10907,8 +10907,9 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                         dialog_pick(app, &hit, sel);
                     }
                 } else if let Some(mut dialog) = app.dialog.take() {
+                    let filled = crate::model_curve_pick::pick_empty_space(&mut dialog, app, &proj, p);
                     // A pick field clicked into says what it is for when the click is not one (#10428).
-                    if dialog.awaiting_pick {
+                    if !filled && dialog.awaiting_pick {
                         dialog.pick_refused = dialog.active_input().and_then(|i| i.tip);
                     }
                     // A sketch clicked for a pattern's or Mirror's objects: say why it is not taken (#10057).
