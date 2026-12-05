@@ -177,6 +177,7 @@ fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_
         let spec = crate::find_command(id).ok_or_else(|| bad(cmd, id))?;
         (spec.run)(s, &p)
     };
+    let sketch_name = s.doc.unique_name("Edge profile");
     let r = run(
         s,
         "sketch.create",
@@ -186,7 +187,7 @@ fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_
                 "x_dir": [plane.x.x, plane.x.y, plane.x.z],
                 "y_dir": [plane.y.x, plane.y.y, plane.y.z],
             },
-            "name": "Edge profile",
+            "name": sketch_name,
         }),
     )?;
     let sid = r.get("sketch").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "could not start a sketch on the edge plane"))?;
