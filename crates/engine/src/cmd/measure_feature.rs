@@ -84,6 +84,24 @@ fn parse_direction(s: &Session, v: &Value) -> Result<MeasureDirection> {
         .map_err(|e| bad(CMD, format!("`direction`: {e}")))
 }
 
+/// `inspect.measure` preview expects `items` in selection JSON; stored measure picks use `{vertex|face|edge: …}` or `GeoRef`.
+fn preview_measure_items(items: &[Value]) -> Vec<Value> {
+    items
+        .iter()
+        .map(|v| {
+            for (key, ty) in [("vertex", "vertex"), ("face", "face"), ("edge", "edge")] {
+                if let Some(point) = v.get(key) {
+                    return json!({"type": ty, "body": "", "point": point});
+                }
+            }
+            if let (Some(ty), Some(at)) = (v.get("type").and_then(Value::as_str), v.get("at")) {
+                return json!({"type": ty, "body": "", "point": at});
+            }
+            v.clone()
+        })
+        .collect()
+}
+
 fn parse_between(s: &str) -> Result<MeasureBetween> {
     Ok(match s {
         "min" => MeasureBetween::Min,
@@ -121,10 +139,10 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     if direction.is_some() && p.items.len() != 2 {
         return Err(bad(CMD, "a measurement direction needs exactly two items"));
     }
-    let preview = super::measure_items(s, &json!(p.items))?;
-    let doc = s.doc_mut();
+    let preview = super::measure_items(s, &json!(preview_measure_items(&p.items)))?;
     let editing = s.pattern_edit;
-    let kept_param = editing.and_then(|id| doc.feature(id)).and_then(|f| f.param_names.first().cloned());
+    let kept_param = editing.and_then(|id| s.doc.feature(id)).and_then(|f| f.param_names.first().cloned());
+    let doc = s.doc_mut();
     let param = match p.param.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         Some(name) => {
             if let Some(why) = solidcraft_doc::Document::param_name_problem(name) {

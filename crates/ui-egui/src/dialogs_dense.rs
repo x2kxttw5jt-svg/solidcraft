@@ -2010,11 +2010,16 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
         Kind::Gusset(k) => enter |= crate::dialogs_gusset::rows(app, host, k),
         Kind::FramePlate(k) => enter |= crate::dialogs_frame_plate::rows(app, host, k),
         Kind::Assembly(k) => enter |= crate::dialogs_assembly::rows(app, host, k, &mut d.inputs, &mut d.active),
-        Kind::Measure { labels, .. } => {
-            let drawn = labels.hovered_axis;
+        Kind::Measure { .. } => {
+            let drawn = match &d.kind {
+                Kind::Measure { labels, .. } => labels.hovered_axis,
+                _ => None,
+            };
             measure_rows(app, host, d);
             // The view was painted before these rows: paint it again for the new hover.
-            if labels.hovered_axis != drawn {
+            if let Kind::Measure { labels, .. } = &d.kind
+                && labels.hovered_axis != drawn
+            {
                 host.request_repaint();
             }
         }
@@ -2216,6 +2221,10 @@ fn measure_spacing_rows(app: &SolveApp, host: &mut impl ToolBody, sp: &Value, du
 /// offers centre to centre, closest and farthest), its ΔX/Y/Z and the angle between two items;
 /// for three or more round items, their spacing ([`measure_spacing_rows`]).
 fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
+    let along_mm = match &d.kind {
+        Kind::Measure { result: Some(r), .. } => crate::dialogs::measure_along_direction_mm(app, d, r),
+        _ => None,
+    };
     let Kind::Measure { result, show, dual_units, spacing, labels, save_param, param_name, direction_kind, .. } = &mut d.kind else {
         return;
     };
@@ -2240,8 +2249,9 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
         );
     }
     if *save_param || editing {
-        let direction_labels: Vec<_> = crate::dialogs::MEASURE_DIRECTION_KINDS.iter().map(|id| solidcraft_ui_text::tr_label(id)).collect();
-        let direction_refs: Vec<&str> = direction_labels.iter().map(String::as_str).collect();
+        let direction_labels: Vec<String> =
+            crate::dialogs::MEASURE_DIRECTION_KINDS.iter().map(|id| solidcraft_ui_text::tr_label(id).to_string()).collect();
+        let direction_refs: Vec<&str> = direction_labels.iter().map(|s| s.as_str()).collect();
         if editing {
             let param_label = solidcraft_ui_text::tr_label("ui.measure_feature.parameter_name");
             render(host, [Field::value("measure_param_name", param_label.as_ref(), param_name.as_str())]);
@@ -2340,10 +2350,7 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
     if let Some(angle) = r["angle_deg"].as_f64().filter(|_| r["items"].as_array().is_some_and(|items| items.len() == 2)) {
         rows.push(("angle".to_owned(), solidcraft_ui_text::tr_label("Angle").to_owned(), format!("{angle:.3}°"), None, true));
     }
-    if *direction_kind > 0
-        && let (Some(dir), Some((_, _, a, b))) = (crate::dialogs::measure_direction_unit(app, d), shown_distance(r, *show))
-    {
-        let projected = (b - a).dot(dir).abs();
+    if let Some(projected) = along_mm {
         rows.push((
             "along_direction".to_owned(),
             tr!("ui.measure_feature.along_direction").to_owned(),

@@ -5855,8 +5855,8 @@ fn measure_axis_point(app: &SolveApp, sel: &Sel) -> Option<solidcore_record::Vec
     })
 }
 
-fn measure_sel_json(sel: &Sel) -> Result<Value, String> {
-    serde_json::to_value(sel).map_err(|e| e.to_string())
+fn measure_sel_json(app: &SolveApp, sel: &Sel) -> Result<Value, String> {
+    construct_ref(app, sel)
 }
 
 fn measure_between_param(show: Option<Shown>) -> &'static str {
@@ -5864,6 +5864,17 @@ fn measure_between_param(show: Option<Shown>) -> &'static str {
 }
 
 /// Unit direction for the Measure dialog's optional axis, when it can be resolved in the view.
+/// Projected distance along the optional measure direction, when a pair result is available.
+pub(crate) fn measure_along_direction_mm(app: &SolveApp, d: &Dialog, r: &Value) -> Option<f64> {
+    let Kind::Measure { direction_kind, show, .. } = &d.kind else { return None };
+    if *direction_kind == 0 {
+        return None;
+    }
+    let dir = measure_direction_unit(app, d)?;
+    let (_, _, a, b) = shown_distance(r, *show)?;
+    Some((b - a).dot(dir).abs())
+}
+
 pub(crate) fn measure_direction_unit(app: &SolveApp, d: &Dialog) -> Option<solidcore_record::Vec3> {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return None };
     match *direction_kind {
@@ -5903,7 +5914,7 @@ fn measure_direction_param(app: &SolveApp, d: &Dialog) -> Result<Option<Value>, 
         5 => {
             let a = sels(d, 1).first().ok_or("pick the first direction point")?;
             let b = sels(d, 2).first().ok_or("pick the second direction point")?;
-            Some(json!({"a": measure_sel_json(a)?, "b": measure_sel_json(b)?}))
+            Some(json!({"a": measure_sel_json(app, a)?, "b": measure_sel_json(app, b)?}))
         }
         _ => None,
     })
@@ -5919,7 +5930,7 @@ pub(crate) fn measure_feature_params(app: &SolveApp, d: &Dialog) -> Result<Value
     if *spacing {
         return Err("spacing measurements cannot be saved as a parameter".into());
     }
-    let items: Vec<Value> = sels(d, 0).iter().map(measure_sel_json).collect::<Result<_, _>>()?;
+    let items: Vec<Value> = sels(d, 0).iter().map(|sel| measure_sel_json(app, sel)).collect::<Result<_, _>>()?;
     if items.is_empty() {
         return Err("pick at least one item to measure".into());
     }
@@ -6017,9 +6028,7 @@ fn refill_measure_direction(
             }
             other => {
                 *direction_kind = 4;
-                if let Ok(v) = serde_json::to_value(other)
-                    && let Some(input) = d.inputs.get_mut(1)
-                {
+                if let Ok(v) = serde_json::to_value(other) {
                     d.extra.insert("measure_direction_def".into(), v);
                 }
             }
@@ -6442,7 +6451,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let heading = if d.editing.is_some() { tr!("dialog.edit_title", title = translated_title) } else { translated_title.to_string() };
     let frame = crate::ui_kit::Panel::feature_frame(ctx, app.ui.layout, side);
     // OK is offered once the inputs make a feature.
-    let has_ok = !matches!(d.kind, Kind::Sketch) && (!matches!(d.kind, Kind::Measure { .. }) || measure_saves(d));
+    let has_ok = !matches!(d.kind, Kind::Sketch) && (!matches!(d.kind, Kind::Measure { .. }) || measure_saves(&d));
     let valid = match &d.kind {
         Kind::Sketch => false,
         // Nothing picked is an answer too: OK adds no pill.
