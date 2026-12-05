@@ -85,6 +85,8 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
     let (sketch, curve_ids) = sketch_with_projected_edges(s, body, &plane, &points, cmd)?;
     let surface = want_surface || (open && !want_thin);
     let thin = if want_thin || (open && !surface) {
+        // The profile sketch sits at the history marker; refresh so thin extrude can read it.
+        s.refresh();
         Some(super::features::thin_wall_param(s, p, sketch, &curve_ids, cmd)?)
     } else {
         None
