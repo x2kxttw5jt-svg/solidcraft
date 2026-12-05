@@ -723,7 +723,35 @@ pub struct Extent {
     /// they keep the bodies they were built with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub to_snapped_face: bool,
+    /// Extrude along this direction instead of the profile normal. Absent: the normal, as every
+    /// extrude saved before this field. The distance is measured along the direction. A picked
+    /// edge, round face, sketch line or construction axis is found again on each rebuild.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<ExtrudeAlong>,
 }
+
+/// Which way an extrude runs when it is not along the profile normal.
+///
+/// A vector keeps the sense it was given. A reference is oriented with its largest component
+/// positive, the same way a revolve axis is, so an edge rebuilt the other way does not flip the
+/// solid. `direction` positive, negative or symmetric then chooses the side.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ExtrudeAlong {
+    /// A direction in the feature's frame. Each component is a unitless expression, so it
+    /// follows parameters. Normalized when evaluated.
+    Vector {
+        #[serde(with = "point_expr")]
+        #[walk(direction)]
+        dir: DirExpr,
+    },
+    /// An edge, a round face, a sketch line, a construction axis or a component origin axis,
+    /// found again on each evaluation.
+    Model { geo: GeoRef },
+}
+
+/// What an extrude says when its direction lies in the profile plane.
+pub const EXTRUDE_ALONG_PARALLEL: &str = "the direction is parallel to the profile plane, so the extrusion would have no thickness";
 
 /// A To / From Object that is a construction plane or point, not a body face: see
 /// [`Extent::to_ref`].

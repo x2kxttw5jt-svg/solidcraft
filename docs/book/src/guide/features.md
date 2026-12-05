@@ -199,6 +199,17 @@ second, which takes the taper when `taper2` is left out. A taper of 6 deg with `
 makes one slope through the profile. A thin wall on two sides or symmetric, and a symmetric
 extrude with Symmetric Offset, are not tapered yet and say so.
 
+**Along** (`along` on `solid.extrude`, the Along row in its dialog) extrudes along a chosen
+direction instead of the profile normal. The direction is an edge, an origin or construction
+axis, the axis of a round face, a straight sketch line, or `[x, y, z]` (numbers or unitless
+expressions). The distance is the length of the travel along that direction. The end face stays
+parallel to the profile, and the walls lean with the direction. Leave `along` out and the
+extrusion follows the normal, as before. A direction that lies in the profile plane is refused.
+A taper is built along the normal, so it is refused unless the direction is the normal (either
+way). Through All, To Object, From Object and symmetric offset also stay on the positive normal.
+A start offset still moves the profile along the normal; the travel then follows the direction.
+One Side, Two Sides, Symmetric, cut, join and a thin wall all use the same direction.
+
 **Thin Extrude** (`thin: true` on `solid.extrude`, the Thin Extrude box in its dialog) builds a
 wall of constant thickness along sketch curves instead of filling profiles: open chains (a single
 wall) and closed loops (a ring), lines, arcs, circles, ellipses and splines. In the dialog, a
