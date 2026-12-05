@@ -8656,12 +8656,9 @@ fn put_path(app: &SolveApp, input: &crate::selection::SelInput, p: &mut Value) -
     } else {
         input.items.clone()
     };
-    let path_rule = app
-        .dialog
-        .as_ref()
-        .and_then(|d| d.extra.as_object())
-        .map(crate::dialogs_sweep::path_chain_rule_key);
-    if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)? {
+    let path_rule = app.dialog.as_ref().map(|d| crate::dialogs_sweep::path_chain_rule_key(&d.extra));
+    if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)?
+    {
         p["path_body"] = json!(body);
         p["path_edges"] = json!(edges);
         if let Some(rule) = rule.filter(|r| *r != "single") {
@@ -9224,8 +9221,8 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 } else {
                     inp.items.clone()
                 };
-                let path_rule = d.extra.as_object().map(crate::dialogs_sweep::path_chain_rule_key);
-                if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)? {
+                let path_rule = crate::dialogs_sweep::path_chain_rule_key(&d.extra);
+                if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, Some(path_rule))? {
                     p["path_body"] = json!(body);
                     p["path_edges"] = json!(edges);
                     if let Some(rule) = rule.filter(|r| *r != "single") {

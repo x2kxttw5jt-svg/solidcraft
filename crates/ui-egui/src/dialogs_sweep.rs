@@ -215,8 +215,8 @@ pub fn edge_path_with_chain(
     if edges.iter().any(|x| !matches!(x, Sel::Edge { body: b, .. } if b == body)) {
         return Err("the path's edges must be of one body".into());
     }
-    let rule = match chain {
-        Some(true) => Some(rule.unwrap_or("tangent")),
+    let chain_rule = match chain {
+        Some(true) => Some(path_chain_rule_key_str(rule.unwrap_or("tangent"))),
         Some(false) => Some("single"),
         None => None,
     };
@@ -228,7 +228,16 @@ pub fn edge_path_with_chain(
     };
     let points =
         point_list.iter().filter_map(|x| if let Sel::Edge { point, .. } = x { Some(crate::selection::point_value(*point)) } else { None }).collect();
-    Ok(Some((body.clone(), points, rule)))
+    Ok(Some((body.clone(), points, chain_rule)))
+}
+
+fn path_chain_rule_key_str(s: &str) -> &'static str {
+    match s {
+        "connected" => "connected",
+        "face_edges" => "face_edges",
+        "single" => "single",
+        _ => "tangent",
+    }
 }
 
 /// The sketch a sweep's profile is in, when the profile is picked: the sketch of the
