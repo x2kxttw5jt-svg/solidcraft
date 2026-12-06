@@ -26526,8 +26526,7 @@ fn eval_feature_kind(
             if items.is_empty() {
                 return Err(DocError::Invalid("choose at least one item to measure".into()));
             }
-            let value =
-                crate::measure_feature::evaluate_measure(doc, st, f.component, vals, items, quantity, *between, direction.as_ref())?;
+            let value = crate::measure_feature::evaluate_measure(doc, st, f.component, vals, items, quantity, *between, direction.as_ref())?;
             st.measure_params.insert(param.clone(), value);
             Ok(())
         }

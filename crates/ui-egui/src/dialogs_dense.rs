@@ -2276,10 +2276,8 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
         ],
     );
     if !*spacing {
-        let direction_labels: Vec<String> = crate::dialogs::MEASURE_DIRECTION_KINDS
-            .iter()
-            .map(|id| solidcraft_ui_text::tr_label(id).to_string())
-            .collect();
+        let direction_labels: Vec<String> =
+            crate::dialogs::MEASURE_DIRECTION_KINDS.iter().map(|id| solidcraft_ui_text::tr_label(id).to_string()).collect();
         let direction_refs: Vec<&str> = direction_labels.iter().map(|s| s.as_str()).collect();
         render(
             host,
@@ -2295,11 +2293,7 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
         }
     }
     if !*spacing && !editing {
-        render(
-            host,
-            [Field::toggle("measure_save_param", tr!("ui.measure_feature.save_as_parameter"), save_param)
-                .target("measure:save_param")],
-        );
+        render(host, [Field::toggle("measure_save_param", tr!("ui.measure_feature.save_as_parameter"), save_param).target("measure:save_param")]);
     }
     if (*save_param || editing) && !*spacing {
         if editing {
@@ -2310,11 +2304,7 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
                 host,
                 [Field::accessory(
                     "measure_param_name",
-                    crate::tool_form::Accessory::InitialFocus {
-                        label: "ui.measure_feature.parameter_name",
-                        text: param_name,
-                        expression: false,
-                    },
+                    crate::tool_form::Accessory::InitialFocus { label: "ui.measure_feature.parameter_name", text: param_name, expression: false },
                 )],
             );
         }
@@ -2386,13 +2376,7 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
         rows.push(("angle".to_owned(), solidcraft_ui_text::tr_label("Angle").to_owned(), format!("{angle:.3}°"), None, true));
     }
     if let (Some(projected), Some(name)) = (along_mm, along_label) {
-        rows.push((
-            "along_direction".to_owned(),
-            name,
-            crate::prefs::show_measure(app, projected, 1, *dual_units),
-            None,
-            true,
-        ));
+        rows.push(("along_direction".to_owned(), name, crate::prefs::show_measure(app, projected, 1, *dual_units), None, true));
     }
     if rows.is_empty() {
         return;

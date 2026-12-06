@@ -1,11 +1,11 @@
 //! Associative Measure timeline features: read-only parameters driven by model geometry.
 
 use serde::{Deserialize, Serialize};
-use solidcraft_derive::Walk;
 use serde_json::{Value, json};
 use solidcore_record::Vec3;
-use solidcraft_geom::prelude::*;
+use solidcraft_derive::Walk;
 use solidcraft_feature_measure::{MeasureBody, MeasureHost, measure_items, measure_quantity_from_reply};
+use solidcraft_geom::prelude::*;
 
 use std::collections::BTreeMap;
 
@@ -20,7 +20,9 @@ use crate::{DocError, Document};
 pub enum MeasureDirection {
     Definition(AxisDef),
     /// World `X`/`Y`/`Z` or a construction axis feature name.
-    Named { axis: String },
+    Named {
+        axis: String,
+    },
 }
 
 /// What an associative Measure feature records.
@@ -125,13 +127,8 @@ pub(crate) fn evaluate_measure(
         return Err(DocError::Invalid("a measurement direction needs exactly two items".into()));
     }
     let (v, is_angle) = if let Some(dir) = along {
-        solidcraft_feature_measure::measure_quantity_along_direction(
-            &reply,
-            quantity.as_str(),
-            matches!(between, MeasureBetween::Center),
-            dir,
-        )
-        .map_err(|e| DocError::Invalid(e.0))?
+        solidcraft_feature_measure::measure_quantity_along_direction(&reply, quantity.as_str(), matches!(between, MeasureBetween::Center), dir)
+            .map_err(|e| DocError::Invalid(e.0))?
     } else {
         solidcraft_feature_measure::measure_quantity_from_reply(&reply, quantity.as_str(), matches!(between, MeasureBetween::Center))
             .map_err(|e| DocError::Invalid(e.0))?
@@ -157,11 +154,7 @@ fn geo_ref_to_json(host: &EvalMeasureHost<'_>, r: &GeoRef) -> std::result::Resul
         GeoRef::Plane { plane } => match plane {
             crate::PlaneRef::Origin { name } => Ok(json!({"type": "plane", "name": name})),
             crate::PlaneRef::Construction { feature, .. } => {
-                let name = host
-                    .doc
-                    .feature(feature.0)
-                    .map(|f| f.name.clone())
-                    .unwrap_or_else(|| "XY".into());
+                let name = host.doc.feature(feature.0).map(|f| f.name.clone()).unwrap_or_else(|| "XY".into());
                 Ok(json!({"type": "plane", "name": name}))
             }
             _ => Err(DocError::Invalid("only origin or construction planes are supported as measure picks".into())),
@@ -201,15 +194,10 @@ impl MeasureHost for EvalMeasureHost<'_> {
             "XY" => Some((Vec3::ZERO, Vec3::Z)),
             "XZ" => Some((Vec3::ZERO, Vec3::Y)),
             "YZ" => Some((Vec3::ZERO, Vec3::X)),
-            _ => self
-                .st
-                .construct
-                .iter()
-                .find(|c| c.name == name)
-                .and_then(|c| match c.geom {
-                    crate::construct::ConstructGeom::Plane(p) => Some((p.origin, p.x.cross(p.y))),
-                    _ => None,
-                }),
+            _ => self.st.construct.iter().find(|c| c.name == name).and_then(|c| match c.geom {
+                crate::construct::ConstructGeom::Plane(p) => Some((p.origin, p.x.cross(p.y))),
+                _ => None,
+            }),
         }
     }
 

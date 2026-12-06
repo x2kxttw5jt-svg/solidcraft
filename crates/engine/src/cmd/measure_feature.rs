@@ -79,9 +79,7 @@ fn parse_direction(s: &Session, v: &Value) -> Result<MeasureDirection> {
             b: super::construct::geo(s, Some(b), CMD, "direction.b")?,
         }));
     }
-    serde_json::from_value(v.clone())
-        .map(MeasureDirection::Definition)
-        .map_err(|e| bad(CMD, format!("`direction`: {e}")))
+    serde_json::from_value(v.clone()).map(MeasureDirection::Definition).map_err(|e| bad(CMD, format!("`direction`: {e}")))
 }
 
 /// `inspect.measure` preview expects `items` in selection JSON; stored measure picks use `{vertex|face|edge: …}` or `GeoRef`.
@@ -118,12 +116,7 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     if p.items.len() > MEASURE_MAX_ITEMS {
         return Err(bad(CMD, MEASURE_TOO_MANY));
     }
-    let items: Vec<_> = p
-        .items
-        .iter()
-        .enumerate()
-        .map(|(i, item)| geo(s, Some(item), CMD, &format!("items[{i}]")))
-        .collect::<Result<_>>()?;
+    let items: Vec<_> = p.items.iter().enumerate().map(|(i, item)| geo(s, Some(item), CMD, &format!("items[{i}]"))).collect::<Result<_>>()?;
     let quantity = match p.quantity.as_deref() {
         None | Some("auto") => MeasureQuantity::Auto,
         Some(s) => parse_quantity(s)?,
@@ -160,10 +153,8 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => kept_param.unwrap_or_else(|| doc.next_d_name()),
     };
-    let id = doc.add_feature(
-        FeatureKind::Measure { items, quantity, between, direction },
-        p.feature.as_deref().map(str::trim).filter(|n| !n.is_empty()),
-    )?;
+    let id =
+        doc.add_feature(FeatureKind::Measure { items, quantity, between, direction }, p.feature.as_deref().map(str::trim).filter(|n| !n.is_empty()))?;
     doc.feature_mut(id).map(|f| f.param_names = vec![param.clone()]);
     Ok(json!({ "feature": id, "param": param, "preview": preview }))
 }

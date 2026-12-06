@@ -6395,11 +6395,7 @@ fn measure_item_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) 
     }
 }
 
-fn refill_measure_direction(
-    s: &Session,
-    d: &mut Dialog,
-    direction: Option<&solidcraft_engine::doc::MeasureDirection>,
-) {
+fn refill_measure_direction(s: &Session, d: &mut Dialog, direction: Option<&solidcraft_engine::doc::MeasureDirection>) {
     let Kind::Measure { direction_kind, .. } = &mut d.kind else { return };
     *direction_kind = 0;
     if let Some(input) = d.inputs.get_mut(1) {

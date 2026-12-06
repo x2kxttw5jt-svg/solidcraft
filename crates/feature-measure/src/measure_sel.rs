@@ -94,11 +94,7 @@ fn resolve_face_edge(host: &dyn MeasureHost, face: bool, value: &Value) -> Resul
     let point = match (point, index) {
         (Some(p), _) => p,
         (None, Some(i)) if face => face_tris(m, i).first().map(|t| t[0]).ok_or_else(|| bad(format!("'{body}' has no face {i}")))?,
-        (None, Some(i)) => m
-            .edges
-            .get(i)
-            .and_then(|e| e.get(e.len() / 2).copied())
-            .ok_or_else(|| bad(format!("'{body}' has no edge {i}")))?,
+        (None, Some(i)) => m.edges.get(i).and_then(|e| e.get(e.len() / 2).copied()).ok_or_else(|| bad(format!("'{body}' has no edge {i}")))?,
         (None, None) => return Err(bad("give a `point` on the item or its `index`")),
     };
     if face {
@@ -110,9 +106,7 @@ fn resolve_face_edge(host: &dyn MeasureHost, face: bool, value: &Value) -> Resul
         return Ok(json!({"type": "face", "body": body, "index": index, "point": point}));
     }
     let resolved = edge_index(m, index, point)
-        .filter(|&i| {
-            index.is_some() || m.edges.get(i).is_some_and(|e| polyline_dist(e, point) <= host.edge_pick_tolerance(&body))
-        })
+        .filter(|&i| index.is_some() || m.edges.get(i).is_some_and(|e| polyline_dist(e, point) <= host.edge_pick_tolerance(&body)))
         .or(index)
         .ok_or_else(|| bad(format!("no edge of '{body}' at the picked point")))?;
     let index = m.circular_rim(resolved).first().copied().unwrap_or(resolved);
@@ -189,13 +183,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
                 json["volume_mm3"] = json!(v);
             }
             let tris: Vec<_> = m.triangles.iter().filter_map(|t| m.tri(t)).collect();
-            Ok(Item {
-                geo: Geo::Tris(tris),
-                dir: None,
-                json,
-                shape: Shape::Other,
-                exact: None,
-            })
+            Ok(Item { geo: Geo::Tris(tris), dir: None, json, shape: Shape::Other, exact: None })
         }
         "edge" => {
             let pick: Pick = serde_json::from_value(value.clone()).map_err(|e| bad(e.to_string()))?;
@@ -209,13 +197,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let shape = if straight.is_some() { Shape::Line { a, b: z } } else { Shape::Other };
             let mut json = json!({"type": "edge", "length_mm": polyline_len(pts)});
             add_round(&mut json, &shape);
-            Ok(Item {
-                geo: Geo::Points(densify(pts)),
-                dir: straight,
-                json,
-                shape,
-                exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }),
-            })
+            Ok(Item { geo: Geo::Points(densify(pts)), dir: straight, json, shape, exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }) })
         }
         "face" => {
             let pick: Pick = serde_json::from_value(value.clone()).map_err(|e| bad(e.to_string()))?;
@@ -237,13 +219,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             if let Some(n) = normal {
                 json["normal"] = json!(n);
             }
-            Ok(Item {
-                geo: Geo::Tris(tris),
-                dir: normal,
-                json,
-                shape: Shape::Other,
-                exact: Some(Exact::Faces { body: pick.body, faces: patch }),
-            })
+            Ok(Item { geo: Geo::Tris(tris), dir: normal, json, shape: Shape::Other, exact: Some(Exact::Faces { body: pick.body, faces: patch }) })
         }
         _ => Err(bad("unsupported item type for measurement")),
     }
@@ -298,7 +274,7 @@ pub fn measure_items(host: &dyn MeasureHost, items: &[Value]) -> Result<Value> {
         normalized.push(value);
     }
     let described: Vec<Item> = normalized.iter().map(|v| describe(host, v)).collect::<Result<_>>()?;
-  let item_json: Vec<Map<String, Value>> = described.iter().map(|d| d.json.as_object().cloned().unwrap_or_default()).collect();
+    let item_json: Vec<Map<String, Value>> = described.iter().map(|d| d.json.as_object().cloned().unwrap_or_default()).collect();
     let mut out = Map::new();
     out.insert("items".into(), Value::Array(item_json.into_iter().map(Value::Object).collect()));
     if let [one] = described.as_slice() {

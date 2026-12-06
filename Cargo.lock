@@ -6531,7 +6531,7 @@ dependencies = [
 
 [[package]]
 name = "solidcraft-feature-measure"
-version = "0.55.0"
+version = "0.57.0"
 dependencies = [
  "serde",
  "serde_json",

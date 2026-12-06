@@ -1,9 +1,9 @@
 //! Host context for measurement: bodies, meshes, and named construction geometry.
 
 use solidcore_record::Vec3;
-use std::sync::Arc;
 use solidcraft_geom::Mesh;
 use solidcraft_kernel::Body;
+use std::sync::Arc;
 
 /// One body as the current model state holds it for display and exact queries.
 pub struct MeasureBody<'a> {
@@ -32,11 +32,7 @@ pub trait MeasureHost {
     fn construction_point(&self, name: &str) -> Option<Vec3>;
 
     /// Sketch curve length and endpoints when measuring sketch geometry.
-    fn sketch_curve(
-        &self,
-        sketch: u64,
-        id: &str,
-    ) -> Option<(Vec3, Vec3, f64, Option<(Vec3, Vec3, f64)>)>;
+    fn sketch_curve(&self, sketch: u64, id: &str) -> Option<(Vec3, Vec3, f64, Option<(Vec3, Vec3, f64)>)>;
 
     /// A closed sketch profile's area when measuring a profile pick.
     fn sketch_profile_area(&self, sketch: u64, index: usize) -> Option<f64>;
