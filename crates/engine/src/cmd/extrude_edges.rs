@@ -3,7 +3,6 @@
 
 use serde_json::{Value, json};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
-use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
@@ -63,8 +62,8 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
     let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
     let chain = solidcraft_kernel::chain(&mb.body, &points).map_err(|e| bad(cmd, e.to_string()))?;
     let closed = solidcraft_kernel::chain_closes(&mb.body, &chain);
-    let plane = support_plane(&mb.body, &chain, &points, cmd)?;
-    let planar = chain_is_planar(&mb.body, &chain, &plane)?;
+    let plane = support_plane(&mb.body, &chain, cmd)?;
+    let planar = edges_lie_on_plane(&mb.body, &plane, &chain);
     let want_thin = p.get("thin").and_then(Value::as_bool) == Some(true);
     let want_surface = p.get("surface").and_then(Value::as_bool) == Some(true);
     let open = !closed;
@@ -103,67 +102,31 @@ fn edge_faces(body: &solidcraft_kernel::Body, edge: usize) -> Vec<usize> {
     body.record().edges.get(edge).map_or(Vec::new(), |e| e.uses.iter().map(|u| u.face as usize).collect())
 }
 
-fn chain_is_planar(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], plane: &Plane) -> Result<bool> {
-    let n = plane.normal();
-    let o = plane.origin;
-    let tol = body.planar_edges_tolerance();
-    for (e, _) in chain {
-        if let Ok(Some(mid)) = solidcraft_kernel::edge_middle(body, *e) {
-            if ((mid - o).dot(n)).abs() > tol {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+fn edge_indices(chain: &[(usize, bool)]) -> Vec<usize> {
+    chain.iter().map(|(e, _)| *e).collect()
 }
 
-fn plane_from_normal(origin: Vec3, normal: Vec3) -> Plane {
-    let n = normal.normalized().unwrap_or(Vec3::Z);
-    let x = if n.cross(Vec3::X).len() > 1e-6 { n.cross(Vec3::X).normalized().unwrap_or(Vec3::X) } else { Vec3::Y };
-    let y = n.cross(x).normalized().unwrap_or(Vec3::Y);
-    Plane { origin, x, y }
+fn edges_lie_on_plane(body: &solidcraft_kernel::Body, plane: &Plane, chain: &[(usize, bool)]) -> bool {
+    body.planar_edges(plane, &edge_indices(chain)).into_iter().all(|pieces| pieces.is_some())
 }
 
-fn support_plane(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], picks: &[Vec3], cmd: &str) -> Result<Plane> {
+fn support_plane(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], cmd: &str) -> Result<Plane> {
     let mut face_votes: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
     for (e, _) in chain {
         for f in edge_faces(body, *e) {
             *face_votes.entry(f).or_default() += 1;
         }
     }
-    if let Some((fi, _)) = face_votes.iter().max_by_key(|(_, c)| *c) {
-        if let Some(p) = body.planar_face(*fi) {
-            let n = p.normal();
-            let o = p.origin;
-            let tol = body.planar_edges_tolerance();
-            if picks.iter().all(|pt| ((*pt - o).dot(n)).abs() <= tol) {
-                return Ok(p);
-            }
-        }
-    }
-    let Some(&first) = picks.first() else { return Err(bad(cmd, "no edges")) };
-    let mut others: Vec<Vec3> = picks.iter().copied().skip(1).filter(|p| p.dist(first) > 1e-9).collect();
-    if others.is_empty() {
-        for (e, _) in chain {
-            if let Ok(Some(mid)) = solidcraft_kernel::edge_middle(body, *e) {
-                if mid.dist(first) > 1e-9 {
-                    others.push(mid);
-                }
-            }
-        }
-    }
-    let Some(a) = others.first().copied() else {
-        return Err(bad(cmd, "the picked edges do not define a plane; pick more edges or use Thin Extrude"));
+    let Some((fi, _)) = face_votes.into_iter().max_by_key(|(_, votes)| *votes) else {
+        return Err(bad(cmd, "the picked edges do not lie on one planar face"));
     };
-    let Some(b) = others.iter().find(|p| ((**p - first).cross(a - first).len()) > 1e-9).copied() else {
-        return Err(bad(cmd, "the picked edges are collinear; pick edges that span a plane"));
+    let Some(plane) = body.planar_face(fi) else {
+        return Err(bad(cmd, "the picked edges do not lie on one planar face"));
     };
-    let n = (a - first).cross(b - first).normalized().ok_or_else(|| bad(cmd, "the picked edges do not define a plane"))?;
-    let tol = body.planar_edges_tolerance();
-    if picks.iter().any(|p| ((*p - first).dot(n)).abs() > tol) {
-        return Err(bad(cmd, "the picked edges do not lie in one plane; use `thin: true` or `surface: true` for a non-planar chain"));
+    if edges_lie_on_plane(body, &plane, chain) {
+        return Ok(plane);
     }
-    Ok(plane_from_normal(first, n))
+    Err(bad(cmd, "the picked edges do not lie on one planar face; use `thin: true` or `surface: true` for a non-planar chain"))
 }
 
 fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_points: &[Vec3], cmd: &str) -> Result<(u64, Vec<String>)> {
