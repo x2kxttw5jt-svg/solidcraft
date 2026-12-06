@@ -1792,6 +1792,7 @@ mod tests {
                 body: Some(crate::BodyName("Support".into())),
                 heal: false,
                 grow: false,
+                face_chain_rule: None,
             },
             None,
         )

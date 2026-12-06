@@ -16,6 +16,8 @@ use solidcraft_ui_egui::scenario::Harness;
 mod assistant_render;
 #[path = "browser_search.rs"]
 mod browser_search;
+#[path = "chain_between_render.rs"]
+mod chain_between_render;
 #[path = "coincident_circles.rs"]
 mod coincident_circles;
 #[path = "coincident_lines.rs"]
