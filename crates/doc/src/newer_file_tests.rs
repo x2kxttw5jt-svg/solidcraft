@@ -25,6 +25,9 @@ fn extrude(sketch: u64) -> FeatureKind {
         extent: serde_json::from_value(json!({"distance": "depth"})).unwrap(),
         operation: crate::Operation::NewBody,
         targets: vec![],
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
     }
 }
 

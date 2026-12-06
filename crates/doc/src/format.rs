@@ -2548,6 +2548,9 @@ mod tests {
                     },
                     operation: Operation::NewBody,
                     targets: vec![],
+                    profile_body: None,
+                    profile_edges: vec![],
+                    surface: false,
                 },
                 None,
             )
