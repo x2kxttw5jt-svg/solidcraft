@@ -1,5 +1,1 @@
-# associative-measure
-
-| File | Licence | Source |
-| --- | --- | --- |
-| assets/locales/pending/associative-measure.json | SolidCraft project (contributor) | English UI strings for associative Measure |
+| assets/locales/pending/associative-measure.json | SolidCraft contributors | English UI strings for associative Measure (timeline feature, optional direction, driven parameter) | MIT OR Apache-2.0 |
