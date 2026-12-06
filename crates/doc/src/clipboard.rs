@@ -507,6 +507,11 @@ impl crate::Feature {
                     checked_geo(r, 0)?;
                 }
             }
+            K::CoordinateSystem { method, .. } => {
+                for r in method.refs() {
+                    checked_geo(r, 0)?;
+                }
+            }
             K::Revolve { axis: crate::AxisRef::Model { geo }, .. }
             | K::Coil { axis_ref: Some(crate::AxisRef::Model { geo }), .. }
             | K::SurfaceRevolve { axis: crate::AxisRef::Model { geo }, .. }
@@ -632,6 +637,11 @@ impl crate::Feature {
             }
             K::ConstructionPoint { def } => {
                 for r in def.refs_mut() {
+                    remap_geo(r, ids, bodies, 0, placements)?;
+                }
+            }
+            K::CoordinateSystem { method, .. } => {
+                for r in method.refs_mut() {
                     remap_geo(r, ids, bodies, 0, placements)?;
                 }
             }

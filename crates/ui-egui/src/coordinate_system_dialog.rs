@@ -1,0 +1,250 @@
+//! Coordinate System dialog: NX-style Type row and per-method picks (#14644).
+
+use crate::dialogs::tool_body::{PickLayout, ToolBody, picks_range, render};
+use crate::dialogs::{Dialog, Kind, construct_optional, construct_ref, sels};
+use crate::selection::SelInput;
+use crate::tool_form::Field;
+use crate::SolveApp;
+use serde_json::{Value, json};
+
+/// Types in PR A (core). Dynamic and Offset CSYS come in a stacked follow-up.
+pub const TYPES: [&str; 9] = [
+    "Inferred",
+    "Origin, X-Point, Y-Point",
+    "X-Axis, Y-Axis, Origin",
+    "Z-Axis, X-Axis, Origin",
+    "Z-Axis, Y-Axis, Origin",
+    "Plane + Vector",
+    "Three Planes",
+    "Object CSYS",
+    "Absolute",
+];
+pub const INFERRED: usize = 0;
+pub const ORIGIN_X_Y_POINTS: usize = 1;
+pub const X_Y_ORIGIN: usize = 2;
+pub const Z_X_ORIGIN: usize = 3;
+pub const Z_Y_ORIGIN: usize = 4;
+pub const PLANE_VECTOR: usize = 5;
+pub const THREE_PLANES: usize = 6;
+pub const OBJECT_CSYS: usize = 7;
+pub const ABSOLUTE: usize = 8;
+
+pub(crate) fn method_id(d: &Dialog) -> usize {
+    d.extra
+        .get("csys_type")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize)
+        .unwrap_or(INFERRED)
+}
+
+pub(crate) fn method_snake(id: usize) -> &'static str {
+    match id {
+        INFERRED => "inferred",
+        ORIGIN_X_Y_POINTS => "origin_x_point_y_point",
+        X_Y_ORIGIN => "x_axis_y_axis_origin",
+        Z_X_ORIGIN => "z_axis_x_axis_origin",
+        Z_Y_ORIGIN => "z_axis_y_axis_origin",
+        PLANE_VECTOR => "plane_vector",
+        THREE_PLANES => "three_planes",
+        OBJECT_CSYS => "object_csys",
+        ABSOLUTE => "absolute",
+        _ => "inferred",
+    }
+}
+
+fn picks_for(method: usize) -> Option<(&'static str, &'static str, Vec<(&'static str, u32, &'static str, bool)>)> {
+    const PLANE: u32 = crate::selection::PLANES | crate::selection::PLANAR_FACES;
+    const POINT: u32 = crate::selection::VERTICES | crate::selection::POINTS | crate::selection::CONSTRUCTION_POINTS | crate::selection::SNAP_POINTS;
+    const LINE: u32 = crate::selection::EDGES | crate::selection::AXES;
+    const FACES: u32 = crate::selection::FACES | PLANE;
+    let rows = match method {
+        INFERRED => vec![("Selection", POINT | LINE | FACES, "selection", true)],
+        ORIGIN_X_Y_POINTS => vec![
+            ("Origin", POINT | FACES, "origin", false),
+            ("X point", POINT, "x_point", false),
+            ("Y point", POINT, "y_point", false),
+        ],
+        X_Y_ORIGIN => vec![
+            ("Origin", POINT | FACES, "origin", false),
+            ("X axis", LINE | PLANE, "x_axis", false),
+            ("Y axis", LINE | PLANE, "y_axis", false),
+        ],
+        Z_X_ORIGIN => vec![
+            ("Origin", POINT | FACES | crate::selection::EDGES | crate::selection::ORIGIN, "origin", false),
+            ("Z direction", LINE | PLANE | FACES, "z", false),
+            ("X direction", LINE | PLANE | FACES, "x", false),
+        ],
+        Z_Y_ORIGIN => vec![
+            ("Origin", POINT | FACES, "origin", false),
+            ("Z direction", LINE | PLANE | FACES, "z", false),
+            ("Y direction", LINE | PLANE | FACES, "y", false),
+        ],
+        PLANE_VECTOR => vec![
+            ("Plane", PLANE, "plane", false),
+            ("Vector", LINE | PLANE, "vector", false),
+            ("Origin (optional)", POINT, "origin", false),
+        ],
+        THREE_PLANES => vec![
+            ("X plane", PLANE, "x_plane", false),
+            ("Y plane", PLANE, "y_plane", false),
+            ("Z plane", PLANE, "z_plane", false),
+        ],
+        OBJECT_CSYS => vec![("Object", FACES | crate::selection::FEATURES, "object", false)],
+        ABSOLUTE => Vec::new(),
+        _ => return None,
+    };
+    Some((
+        "construct.coordinate_system",
+        "cmd.construct.coordinate_system",
+        rows,
+    ))
+}
+
+pub fn start(method: usize) -> Dialog {
+    let mut d = Dialog::new(rebuild_kind(method), Vec::new());
+    d.extra.insert("csys_type".into(), json!(method));
+    rebuild(&mut d, method);
+    d
+}
+
+fn rebuild_kind(method: usize) -> Kind {
+    let Some((command, title, picks)) = picks_for(method) else {
+        return Kind::Construct { command: "construct.coordinate_system", title: "cmd.construct.coordinate_system", keys: vec![], t: None, chain: None };
+    };
+    let keys = picks.iter().map(|(_, _, key, _)| *key).collect();
+    Kind::Construct { command, title, keys, t: None, chain: None }
+}
+
+fn rebuild(d: &mut Dialog, method: usize) {
+    let Some((command, title, picks)) = picks_for(method) else { return };
+    let inputs = picks.iter().map(|(label, accept, _, many)| SelInput::new(label, *accept, *many)).collect();
+    let keys = picks.iter().map(|(_, _, key, _)| *key).collect();
+    d.kind = Kind::Construct { command, title, keys, t: None, chain: None };
+    d.inputs = inputs;
+    d.active = 0;
+}
+
+pub fn type_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
+    if !matches!(&d.kind, Kind::Construct { command: "construct.coordinate_system", .. }) {
+        return;
+    }
+    let current = method_id(d);
+    let mut ty = current.min(TYPES.len() - 1);
+    render(host, [Field::choice("csys_type", "Type", &mut ty, &TYPES)]);
+    if ty != current {
+        d.extra.insert("csys_type".into(), json!(ty));
+        rebuild(d, ty);
+        d.error = None;
+        let _ = app;
+    }
+    if ty == Z_X_ORIGIN {
+        if let Kind::Construct { keys, .. } = &mut d.kind {
+            for (i, key) in keys.iter().enumerate() {
+                if matches!(*key, "z" | "x") && d.inputs.get_mut(i).is_some() {
+                    d.inputs[i].tip = Some("ui.csys_optional_axis_tip");
+                }
+            }
+        }
+    }
+}
+
+pub fn render_picks(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody, session: &solidcraft_engine::Session) {
+    if !matches!(&d.kind, Kind::Construct { command: "construct.coordinate_system", .. }) {
+        return;
+    }
+    type_row(app, d, host);
+    flip_toggles(d, host, method_id(d));
+    let n = d.inputs.len();
+    if n > 0 {
+        picks_range(host, d, session, 0..n, PickLayout::Inline);
+    }
+}
+
+fn flip_toggles(d: &mut Dialog, host: &mut impl ToolBody, method: usize) {
+    const DIR: [&str; 2] = ["Forward", "Reverse"];
+    let mut z_flip = d.extra.get("z_flip").and_then(Value::as_bool).unwrap_or(false);
+    let mut x_flip = d.extra.get("x_flip").and_then(Value::as_bool).unwrap_or(false);
+    let mut y_flip = d.extra.get("y_flip").and_then(Value::as_bool).unwrap_or(false);
+    let mut vf = d.extra.get("vector_flip").and_then(Value::as_bool).unwrap_or(false);
+    match method {
+        Z_X_ORIGIN => {
+            let mut z = usize::from(z_flip);
+            let mut x = usize::from(x_flip);
+            render(host, [Field::choice("z_flip", "Z direction", &mut z, &DIR), Field::choice("x_flip", "X direction", &mut x, &DIR)]);
+            d.extra.insert("z_flip".into(), json!(z == 1));
+            d.extra.insert("x_flip".into(), json!(x == 1));
+        }
+        Z_Y_ORIGIN => {
+            let mut z = usize::from(z_flip);
+            let mut y = usize::from(y_flip);
+            render(host, [Field::choice("z_flip", "Z direction", &mut z, &DIR), Field::choice("y_flip", "Y direction", &mut y, &DIR)]);
+            d.extra.insert("z_flip".into(), json!(z == 1));
+            d.extra.insert("y_flip".into(), json!(y == 1));
+        }
+        X_Y_ORIGIN => {
+            let mut x = usize::from(x_flip);
+            let mut y = usize::from(y_flip);
+            render(host, [Field::choice("x_flip", "X direction", &mut x, &DIR), Field::choice("y_flip", "Y direction", &mut y, &DIR)]);
+            d.extra.insert("x_flip".into(), json!(x == 1));
+            d.extra.insert("y_flip".into(), json!(y == 1));
+        }
+        PLANE_VECTOR => {
+            let mut v = usize::from(vf);
+            render(host, [Field::choice("vector_flip", "Vector", &mut v, &DIR)]);
+            d.extra.insert("vector_flip".into(), json!(v == 1));
+        }
+        _ => {}
+    }
+}
+
+pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
+    let method = method_id(d);
+    let mut p = serde_json::Map::new();
+    p.insert("method".into(), json!(method_snake(method)));
+    if let Kind::Construct { command, keys, .. } = &d.kind {
+        if *command != "construct.coordinate_system" {
+            return Err("not a coordinate system dialog".into());
+        }
+        for (i, key) in keys.iter().enumerate() {
+            if sels(d, i).is_empty() && d.extra.get(*key).is_none() && (construct_optional(command, key) || *key == "origin" && method == PLANE_VECTOR) {
+                continue;
+            }
+            if d.inputs.get(i).is_some_and(|inp| inp.multi) {
+                let picked = sels(d, i);
+                if picked.is_empty() && method == INFERRED {
+                    return Err("pick geometry to infer a coordinate system".into());
+                }
+                let refs = picked.iter().map(|sel| construct_ref(app, sel)).collect::<Result<Vec<_>, _>>()?;
+                p.insert((*key).to_string(), Value::Array(refs));
+                continue;
+            }
+            if method == ABSOLUTE {
+                continue;
+            }
+            let input = d.inputs.get(i).map_or("", |inp| inp.label);
+            let sel = sels(d, i).first();
+            if sel.is_none() && d.extra.get(*key).is_none() {
+                if *key == "origin" && method == PLANE_VECTOR {
+                    continue;
+                }
+                if construct_optional(command, key) {
+                    continue;
+                }
+                return Err(format!("pick the {}", input.to_lowercase()));
+            }
+            p.insert(
+                (*key).to_string(),
+                match d.extra.get(*key) {
+                    Some(saved) => saved.clone(),
+                    None => construct_ref(app, sel.ok_or_else(|| format!("pick the {}", input.to_lowercase()))?)?,
+                },
+            );
+        }
+    }
+    for key in ["z_flip", "x_flip", "y_flip", "vector_flip"] {
+        if let Some(v) = d.extra.get(key) {
+            p.insert((*key).into(), v.clone());
+        }
+    }
+    Ok(Value::Object(p))
+}

@@ -274,7 +274,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "chord?: mm, 0.001 to 1000 (instead of quality: the farthest a facet may stand off a curved face, the same for every body; coarser gives fewer triangles); ",
             "lay_on_print_faces?: bool (default false: as file.export); ",
             "ascii?: bool (default false: true writes ASCII STL); ",
-            "solids?: body|face (default body; face, with ascii: true only: one named solid per B-rep face, as file.export) → {path, bytes, format, print_faces?, skipped?, warnings?}: STL (binary unless ascii), whatever the path's extension",
+            "solids?: body|face (default body; face, with ascii: true only: one named solid per B-rep face, as file.export) → {path, bytes, format, print_faces?, skipped?, warnings?}: STL (binary unless ascii), whatever the path's extension; frame?: a coordinate system (#14644) by name or datum key: the bodies are written in its frame, not the world's",
         )),
     CommandSpec::new("file.export_3mf", "Export 3MF", crate::checked!("file.export_3mf", export_3mf))
         .icon("mesh_export")
@@ -287,7 +287,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "quality?: standard|fine|finest (default standard); ",
             "chord?: mm, 0.001 to 1000 (instead of quality: the farthest a facet may stand off a curved face, the same for every body; coarser gives fewer triangles); ",
             "objects?: body|component (as file.export); ",
-            "lay_on_print_faces?: bool (default false: as file.export) → {path, bytes, format, print_faces?, skipped?, warnings?}: 3MF, whatever the path's extension",
+            "lay_on_print_faces?: bool (default false: as file.export) → {path, bytes, format, print_faces?, skipped?, warnings?}: 3MF, whatever the path's extension; frame?: a coordinate system (#14644) by name or datum key: the bodies are written in its frame, not the world's",
         )),
     CommandSpec::new("file.export_obj", "Export OBJ", crate::checked!("file.export_obj", export_obj_cmd))
         .icon("export")
@@ -379,7 +379,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "single_instance?: bool (default true; see file.send_to_slicer); ",
             "quality?: standard|fine|finest (STL, OBJ and 3MF: how closely the mesh follows curved faces, a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size; default standard); ",
             "objects?: body|component (3MF only: one object per body, the default, or one object for each placed component with two or more bodies, with those bodies as its parts, so a slicer loads them as one object with parts); ",
-            "lay_on_print_faces?: bool (default false: each body with a print face (body.print_face) is saved laid on it; a file sent to `slicer` is laid on them whatever this says)",
+            "lay_on_print_faces?: bool (default false: each body with a print face (body.print_face) is saved laid on it; a file sent to `slicer` is laid on them whatever this says); frame?: a coordinate system (#14644) by name or datum key: the bodies are written in its frame, not the world's (not with slicer)",
         )),
     CommandSpec::new("file.send_to_slicer", "Send to Slicer", send_to_slicer)
         .enabled(starts_programs)
@@ -4210,9 +4210,10 @@ fn export_to(
     bodies: &[String],
     parts: &[(String, Vec<String>)],
     quality: solidcraft_io::MeshQuality,
+    frame: Option<solidcraft_doc::Mat>,
     hierarchy: bool,
 ) -> Result<Value> {
-    export_to_stamped(s, cmd, path, format, bodies, parts, quality, hierarchy, false)
+    export_to_stamped(s, cmd, path, format, bodies, parts, quality, frame, hierarchy, false)
 }
 
 /// The STEP text `bytes` with the design's provenance stamp in its FILE_DESCRIPTION
@@ -4234,12 +4235,13 @@ fn export_to_stamped(
     bodies: &[String],
     parts: &[(String, Vec<String>)],
     quality: solidcraft_io::MeshQuality,
+    frame: Option<solidcraft_doc::Mat>,
     hierarchy: bool,
     stamp: bool,
 ) -> Result<Value> {
     if format == Format::Obj {
         // The colours of the bodies go in a material library beside the mesh file.
-        return export_obj(s, path, bodies, quality);
+        return export_obj(s, path, bodies, quality, frame);
     }
     if format == Format::Glb {
         return export_glb(s, cmd, path, bodies, quality, hierarchy);
@@ -4261,15 +4263,20 @@ fn export_to_stamped(
         }
         solidcraft_io::write_design(&s.design()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?
     } else if format == Format::Step && bodies.is_empty() && !s.doc.occurrences.is_empty() {
+        let (doc, st) = if let Some(m) = frame {
+            assembly_in_frame(s, &m)?
+        } else {
+            (s.doc.as_ref().clone(), s.doc.painted(&s.model.state()))
+        };
         let bytes;
-        (bytes, warnings) = solidcraft_io::step_assembly(&s.doc, &s.doc.painted(&s.model.state()), &name)?;
+        (bytes, warnings) = solidcraft_io::step_assembly(&doc, &st, &name)?;
         bytes
     } else {
         // Bodies carry the colour they are shown in (appearance, material or imported), and the
         // file the design's properties where the format has a place for them.
         let bytes;
         (bytes, warnings) = solidcraft_io::export_with_parts_noted(
-            &s.doc.painted(&*s.world_state()?),
+            &in_frame(s.doc.painted(&*s.world_state()?), frame)?,
             bodies,
             parts,
             format,
@@ -4353,6 +4360,52 @@ thread_local! {
 
 fn skipped_from_warnings(warnings: &[String]) -> Vec<String> {
     warnings.iter().filter_map(|w| w.split_once(": skipped: ").map(|(b, _)| b.to_string())).collect()
+}
+
+/// The coordinate system an export is written in (`frame`, #14644), as the matrix that takes
+/// the world into it: a coordinate system by name or datum key, where the active placement (else
+/// its component's first) shows it. `None` without `frame`: the world.
+fn export_frame(s: &Session, p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::Mat>> {
+    let Some(v) = p.get("frame").filter(|v| !v.is_null()) else { return Ok(None) };
+    let name = v.as_str().ok_or_else(|| bad(cmd, "`frame` must be a coordinate system's name"))?;
+    let datum = super::construct::datum_param(s, name, solidcraft_doc::construct::DatumItem::O, None)
+        .filter(|d| d.item == solidcraft_doc::construct::DatumItem::O);
+    let Some(solidcraft_doc::construct::DatumRef { path, source: solidcraft_doc::construct::DatumSource::Frame(id), .. }) = datum else {
+        return Err(bad(cmd, format!("no coordinate system `{name}`")));
+    };
+    let local = s.model.state().frame_of(id).ok_or_else(|| bad(cmd, format!("`{name}` has not been evaluated (it may have failed)")))?;
+    let placement = if path.is_empty() { solidcraft_doc::IDENTITY } else { s.doc.placement_frame(&path).map_err(|e| bad(cmd, e.to_string()))? };
+    let world = solidcraft_doc::mat_mul(&placement, &local);
+    solidcraft_doc::mat_inverse(&world).map(Some).ok_or_else(|| bad(cmd, format!("`{name}` is singular")))
+}
+
+/// The bodies as `frame` sees them: each moved by it (the world as it is without one).
+fn in_frame(mut st: solidcraft_doc::ModelState, frame: Option<solidcraft_doc::Mat>) -> Result<solidcraft_doc::ModelState> {
+    if let Some(m) = frame {
+        for b in &mut st.bodies {
+            b.body = solidcraft_kernel::transform_matrix(&b.body, m)?;
+        }
+    }
+    Ok(st)
+}
+
+/// A STEP assembly as `m` sees it: the design's own bodies and its top-level placements moved by
+/// it, everything below them as it is.
+fn assembly_in_frame(s: &Session, m: &solidcraft_doc::Mat) -> Result<(solidcraft_doc::Document, solidcraft_doc::ModelState)> {
+    let mut doc: solidcraft_doc::Document = (*s.doc).clone();
+    let mut st = s.doc.painted(&s.model.state());
+    for o in doc.occurrences.iter_mut().filter(|o| o.parent == 0) {
+        o.transform = solidcraft_doc::mat_mul(m, &o.transform);
+    }
+    for b in &mut st.bodies {
+        if s.doc.model_body_component(b) == 0 {
+            // A body handed to the design keeps its offset: moved after it, then the offset dropped.
+            let offset = s.doc.model_body_offset(b).copied().unwrap_or(solidcraft_doc::IDENTITY);
+            b.body = solidcraft_kernel::transform_matrix(&b.body, solidcraft_doc::mat_mul(m, &offset))?;
+            doc.body_offsets.remove(&b.name);
+        }
+    }
+    Ok((doc, st))
 }
 
 /// A picture of the part, drawn only for a format that has a place for it.
@@ -4538,6 +4591,9 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         if !string_list(cmd, p, "bodies")?.is_empty() {
             return Err(bad(cmd, "urdf exports the whole assembly; omit bodies"));
         }
+        if p.get("frame").is_some_and(|v| !v.is_null()) {
+            return Err(bad(cmd, "`frame` applies to STEP, STL, 3MF and OBJ, not URDF"));
+        }
         return export_urdf(s, cmd, path, p);
     }
     if format == Format::Mjcf {
@@ -4547,6 +4603,9 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         return export_mjcf(s, cmd, path, p);
     }
     if format == Format::Sdf {
+        if p.get("frame").is_some_and(|v| !v.is_null()) {
+            return Err(bad(cmd, "`frame` applies to STEP, STL, 3MF and OBJ, not SDF"));
+        }
         return export_sdf(s, cmd, path, p);
     }
     let quality = mesh_quality(p, cmd)?;
@@ -4565,7 +4624,11 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
     if written_by_cadmpeg(format) {
         return export_cadmpeg(s, cmd, path, &bodies, quality, format, CadmpegChoices { physics, setup, images, meshes_only });
     }
-    export_to_stamped(s, cmd, path, format, &bodies, &parts, quality, hierarchy(p, cmd, format)?, stamp)
+    let frame = export_frame(s, p, cmd)?;
+    if frame.is_some() && lay {
+        return Err(bad(cmd, "`frame` and `lay_on_print_faces` cannot be used together"));
+    }
+    export_to_stamped(s, cmd, path, format, &bodies, &parts, quality, frame, hierarchy(p, cmd, format)?, stamp)
 }
 
 /// `hierarchy` (GLB only, not read for the other formats): true, the default, writes each
@@ -4614,7 +4677,8 @@ fn export_step(s: &mut Session, p: &Value) -> Result<Value> {
             return write_export_reply(path, Format::Step, &bytes, warnings, proof_notes, stamped);
         }
     }
-    export_to_stamped(s, cmd, path, Format::Step, &bodies, &[], solidcraft_io::MeshQuality::default(), true, stamp)
+    let frame = export_frame(s, p, cmd)?;
+    export_to_stamped(s, cmd, path, Format::Step, &bodies, &[], solidcraft_io::MeshQuality::default(), frame, true, stamp)
 }
 
 fn export_stl(s: &mut Session, p: &Value) -> Result<Value> {
@@ -4626,14 +4690,21 @@ fn export_stl(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(true)) => Format::StlAscii,
         Some(_) => return Err(bad(cmd, "`ascii` must be true or false")),
     };
+    let frame = export_frame(s, p, cmd)?;
     let lay = lay_on_print_faces(p, cmd, format)?;
+    if frame.is_some() && lay {
+        return Err(bad(cmd, "a body laid on its print face has no frame of its own: give `frame` or `lay_on_print_faces`, not both"));
+    }
     if stl_solids(p, cmd, format)? {
+        if frame.is_some() {
+            return Err(bad(cmd, "`solids: face` writes the bodies where they are: give `frame` or `solids: face`, not both"));
+        }
         return export_face_solids(s, path, &bodies, quality, lay);
     }
     if lay {
         return export_laid(s, path, format, &bodies, &[], quality);
     }
-    export_to(s, cmd, path, format, &bodies, &[], quality, true)
+    export_to(s, cmd, path, format, &bodies, &[], quality, frame, true)
 }
 
 /// `solids` as the STL exports read it: `body` (the default) writes one solid for the file, `face`
@@ -4680,16 +4751,20 @@ fn export_3mf(s: &mut Session, p: &Value) -> Result<Value> {
     let path = path_arg(p, cmd)?;
     let parts = mesh_parts(s, p, cmd, Format::ThreeMf)?;
     let (bodies, quality) = (string_list(cmd, p, "bodies")?, mesh_quality(p, cmd)?);
+    let frame = export_frame(s, p, cmd)?;
     if lay_on_print_faces(p, cmd, Format::ThreeMf)? {
+        if frame.is_some() {
+            return Err(bad(cmd, "a body laid on its print face has no frame of its own: give `frame` or `lay_on_print_faces`, not both"));
+        }
         return export_laid(s, path, Format::ThreeMf, &bodies, &parts, quality);
     }
-    export_to(s, cmd, path, Format::ThreeMf, &bodies, &parts, quality, true)
+    export_to(s, cmd, path, Format::ThreeMf, &bodies, &parts, quality, frame, true)
 }
 
 fn export_obj_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_obj";
     let path = path_arg(p, cmd)?;
-    export_to(s, cmd, path, Format::Obj, &string_list(cmd, p, "bodies")?, &[], mesh_quality(p, cmd)?, true)
+    export_to(s, cmd, path, Format::Obj, &string_list(cmd, p, "bodies")?, &[], mesh_quality(p, cmd)?, export_frame(s, p, cmd)?, true)
 }
 
 fn export_urdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
@@ -4715,10 +4790,10 @@ fn export_sdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 /// The OBJ export: the mesh file and the material library beside it, with the colours of the
 /// bodies. Every path is checked before anything is written; the library goes first and the
 /// mesh file last, so a mesh file never names a library that is not there.
-fn export_obj(s: &Session, path: &str, bodies: &[String], quality: solidcraft_io::MeshQuality) -> Result<Value> {
+fn export_obj(s: &Session, path: &str, bodies: &[String], quality: solidcraft_io::MeshQuality, frame: Option<solidcraft_doc::Mat>) -> Result<Value> {
     let mtl_path = std::path::Path::new(path).with_extension("mtl");
     let mtl_name = mtl_path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| String::from("model.mtl"));
-    let files = solidcraft_io::export_obj(&s.doc.painted(&*s.world_state()?), bodies, &mtl_name, quality)?;
+    let files = solidcraft_io::export_obj(&in_frame(s.doc.painted(&*s.world_state()?), frame)?, bodies, &mtl_name, quality)?;
     let mut targets: Vec<(String, &[u8])> = Vec::new();
     if !files.mtl.is_empty() {
         targets.push((mtl_path.to_string_lossy().to_string(), files.mtl.as_bytes()));
@@ -5349,6 +5424,13 @@ fn save_mesh(s: &mut Session, p: &Value) -> Result<Value> {
     // Read before `slicer`, so a wrong value is refused there too; a file sent to a slicer is laid
     // on its print faces whatever this says.
     let lay = lay_on_print_faces(p, cmd, format)?;
+    let frame = export_frame(s, p, cmd)?;
+    if frame.is_some() && p.get("slicer").is_some_and(|v| !v.is_null()) {
+        return Err(bad(cmd, "a mesh sent to a slicer is laid on its print face: give `frame` or `slicer`, not both"));
+    }
+    if frame.is_some() && lay {
+        return Err(bad(cmd, "a body laid on its print face has no frame of its own: give `frame` or `lay_on_print_faces`, not both"));
+    }
     if let Some(spec) = str_(p, "slicer") {
         #[cfg(target_arch = "wasm32")]
         {
@@ -5378,7 +5460,7 @@ fn save_mesh(s: &mut Session, p: &Value) -> Result<Value> {
     if lay {
         return export_laid_to(s, path, format, &bodies, &parts, quality);
     }
-    export_to(s, cmd, path, format, &bodies, &parts, quality, true)
+    export_to(s, cmd, path, format, &bodies, &parts, quality, frame, true)
 }
 
 /// The browser build can't start a program.
