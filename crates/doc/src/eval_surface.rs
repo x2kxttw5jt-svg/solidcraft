@@ -325,25 +325,19 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     kernel::trim_keep(&mb.body, &kernel::SplitTool::Face { body: &tb.body, face }, keeps)?
                 }
                 (None, None, Some(c)) => {
-                    let ss = st
-                        .sketch(c.sketch.0)
-                        .ok_or_else(|| DocError::Unknown(format!("sketch {} (it must come earlier in the timeline)", c.sketch)))?;
-                    let ss = sketch_in_feature_frame(doc, ss, f.component)?;
-                    let ids: Vec<String> = if c.curves.is_empty() {
-                        ss.sketch.curves.iter().filter(|k| !k.construction).map(|k| k.id.clone()).collect()
-                    } else {
-                        c.curves.clone()
-                    };
-                    let chains = curve_chains(&ss, &ids)?;
+                    let entries = c.entries();
+                    let wire = crate::curve_wire::CurveWire::with_default_sketch_curves(c.sketch, entries, st)?;
+                    let (plane, chains) =
+                        crate::eval_curve_wire::planar_trim_chains(doc, st, &wire.entries, wire.home_sketch, f.component)?;
                     if chains.is_empty() {
-                        return Err(DocError::Invalid(format!("sketch `{}` has no curves to trim with", ss.name)));
+                        return Err(DocError::Invalid(format!("sketch `{}` has no curves to trim with", wire.home_sketch)));
                     }
                     if c.face_normal {
-                        kernel::trim_dropped_keep(&mb.body, &ss.plane, &chains, keeps)?
+                        kernel::trim_dropped_keep(&mb.body, &plane, &chains, keeps)?
                     } else {
                         kernel::trim_keep(
                             &mb.body,
-                            &kernel::SplitTool::Curves { plane: ss.plane, curves: chains, along: c.direction.map(|d| d.0) },
+                            &kernel::SplitTool::Curves { plane, curves: chains, along: c.direction.map(|d| d.0) },
                             keeps,
                         )?
                     }
@@ -1728,7 +1722,7 @@ const BLEND_STATIONS: usize = 41;
 /// The sketch curves `ids` (free-form ones exactly where they can be) grouped into chains of segments that meet end to end, each oriented
 /// to run one way. Curves are joined greedily at their free ends: where three meet, one of them
 /// starts a chain of its own.
-pub(super) fn curve_chains(ss: &SolvedSketch, ids: &[String]) -> Result<Vec<Vec<Seg2>>> {
+pub(crate) fn curve_chains(ss: &SolvedSketch, ids: &[String]) -> Result<Vec<Vec<Seg2>>> {
     if ids.len() > MAX_CHAIN_CURVES {
         return Err(DocError::Invalid(format!("at most {MAX_CHAIN_CURVES} curves")));
     }

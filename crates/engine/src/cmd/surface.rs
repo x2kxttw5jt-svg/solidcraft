@@ -508,9 +508,9 @@ fn surface_sweep(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|e| match e {
             solidcraft_doc::PathEntry::OfPathSketch(id) => Ok(id),
             solidcraft_doc::PathEntry::OfSketch { sketch, curve } if sketch.0 == path_sketch => Ok(curve),
-            solidcraft_doc::PathEntry::OfModelCurve { .. } | solidcraft_doc::PathEntry::OfSketch { .. } => {
-                Err(bad(cmd, "the surface sweep's path curves must be in one sketch"))
-            }
+            solidcraft_doc::PathEntry::OfModelCurve { .. }
+            | solidcraft_doc::PathEntry::OfModelEdge { .. }
+            | solidcraft_doc::PathEntry::OfSketch { .. } => Err(bad(cmd, "the surface sweep's path curves must be in one sketch")),
         })
         .collect::<Result<Vec<_>>>()?;
     if path_body.is_none() && (path.is_empty() || path.len() > 1000) {
@@ -1287,7 +1287,12 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
                     (Some(d), false)
                 }
             };
-            (xy(), None, None, Some(TrimCurves { sketch: SketchId(sketch), curves: ids, direction: direction.map(Dir), face_normal }))
+            (
+                xy(),
+                None,
+                None,
+                Some(TrimCurves::from_sketch_ids(SketchId(sketch), ids, direction.map(Dir), face_normal)),
+            )
         }
         (None, None) => (plane_param(s, p.get("plane"), cmd)?, None, None, None),
     };

@@ -4840,13 +4840,14 @@ fn path_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
     let (features, bodies) = pattern_sources(s, p, cmd)?;
     // The path is a chain of a body's edges (#16084) or the curves of a sketch.
     let (path_sketch, path, path_body, path_edges) = if p.get("path_body").is_some_and(|b| !b.is_null()) {
-        one_sketch_path(s, p, cmd)?
+        wire_path(s, p, cmd)?
     } else {
         let path_sketch = sketch_id(s, p.get("path_sketch").or_else(|| p.get("sketch")), cmd, "path_sketch")?;
-        let path = string_list(cmd, p, "path")?;
-        if path.is_empty() || path.len() > 1000 {
+        let ids = string_list(cmd, p, "path")?;
+        if ids.is_empty() || ids.len() > 1000 {
             return Err(bad(cmd, "`path` must list 1…1000 curve ids"));
         }
+        let path = ids.into_iter().map(solidcraft_doc::PathEntry::OfPathSketch).collect();
         (path_sketch, path, None, Vec::new())
     };
     let count = req_expr(cmd, p, "count")?;
@@ -6960,10 +6961,28 @@ pub(super) fn sweep_path(s: &Session, p: &Value, cmd: &str) -> Result<(u64, Vec<
     let path = path
         .iter()
         .map(|e| match e {
-            Value::String(id) => Ok(solidcraft_doc::PathEntry::OfPathSketch(id.clone())),
+            Value::String(id) => {
+                if let Some(feature) = s.doc.find_feature(id) {
+                    if matches!(feature.kind, FeatureKind::ModelCurve { .. }) {
+                        return Ok(solidcraft_doc::PathEntry::OfModelCurve { model_curve: feature.id });
+                    }
+                }
+                Ok(solidcraft_doc::PathEntry::OfPathSketch(id.clone()))
+            }
             Value::Object(o) => {
+                if let Some(name) = o.get("model_curve").and_then(Value::as_str) {
+                    let feature = s.doc.find_feature(name).ok_or_else(|| bad(cmd, format!("no model curve `{name}`")))?;
+                    if !matches!(feature.kind, FeatureKind::ModelCurve { .. }) {
+                        return Err(bad(cmd, format!("`{name}` is not a model curve")));
+                    }
+                    return Ok(solidcraft_doc::PathEntry::OfModelCurve { model_curve: feature.id });
+                }
+                if let (Some(body), Some(pt)) = (o.get("body").and_then(Value::as_str), o.get("point")) {
+                    let point = vec3(pt).map(Position::from).ok_or_else(|| bad(cmd, "`point` must be [x, y, z] on the edge"))?;
+                    return Ok(solidcraft_doc::PathEntry::OfModelEdge { body: BodyName::from(body), point });
+                }
                 let curve =
-                    o.get("curve").and_then(Value::as_str).ok_or_else(|| bad(cmd, "each `path` entry must be a curve id or {sketch, curve}"))?;
+                    o.get("curve").and_then(Value::as_str).ok_or_else(|| bad(cmd, "each `path` entry must be a curve id, {sketch, curve}, {model_curve} or {body, point}"))?;
                 let sketch = sketch_id(s, o.get("sketch"), cmd, "path curve's sketch")?;
                 Ok(solidcraft_doc::PathEntry::OfSketch { sketch: solidcraft_doc::SketchId(sketch), curve: curve.to_string() })
             }
@@ -6983,10 +7002,16 @@ fn one_sketch_path(s: &Session, p: &Value, cmd: &str) -> Result<(u64, Vec<String
             solidcraft_doc::PathEntry::OfPathSketch(id) => Ok(id),
             solidcraft_doc::PathEntry::OfSketch { sketch, curve } if sketch.0 == path_sketch => Ok(curve),
             solidcraft_doc::PathEntry::OfSketch { .. } => Err(bad(cmd, "the path's curves must all be in `path_sketch`")),
-            solidcraft_doc::PathEntry::OfModelCurve { .. } => Err(bad(cmd, "the path's curves must all be in `path_sketch`")),
+            solidcraft_doc::PathEntry::OfModelCurve { .. } => Err(bad(cmd, "the path's curves must all be in `path_sketch` (model curves need the full path form)")),
+            solidcraft_doc::PathEntry::OfModelEdge { .. } => Err(bad(cmd, "the path's edges belong in `path_body` and `path_edges`")),
         })
         .collect::<Result<Vec<_>>>()?;
     Ok((path_sketch, path, path_body, path_edges))
+}
+
+/// Path as [`PathEntry`] values, including model curves when listed in `path`.
+fn wire_path(s: &Session, p: &Value, cmd: &str) -> Result<(u64, Vec<solidcraft_doc::PathEntry>, Option<BodyName>, Vec<Position>)> {
+    sweep_path(s, p, cmd)
 }
 
 /// The points on the edges of a sweep's path (`path_edges`), one on each edge of the chain.
@@ -7734,7 +7759,7 @@ fn thread(s: &mut Session, p: &Value) -> Result<Value> {
 fn pipe(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "solid.pipe";
     // The path is a chain of a body's edges (#16084) or the curves of a sketch, as a sweep's.
-    let (path_sketch, path, path_body, path_edges) = one_sketch_path(s, p, cmd)?;
+    let (path_sketch, path, path_body, path_edges) = wire_path(s, p, cmd)?;
     let diameter = req_expr(cmd, p, "diameter")?;
     check_expr(s, &diameter, Kind::Length, cmd, "diameter")?;
     let wall = expr(p, "wall");

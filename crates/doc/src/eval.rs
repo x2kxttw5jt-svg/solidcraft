@@ -17322,18 +17322,15 @@ fn feature_tools_with_constructor(
                 let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
                 return regions.iter().map(|r| Ok(tool(r, kernel::sweep_with(&ss.plane, r, &segs, &ctl)?))).collect();
             }
-            // A path of model curves (lines, splines, arcs that belong to no sketch), in the
-            // feature's frame. The profile is still a sketch.
-            if path.iter().any(|entry| entry.model_id().is_some()) {
-                if path.iter().any(|entry| entry.model_id().is_none()) {
-                    return Err(DocError::Invalid("the path is model curves or sketch curves, not both".into()));
-                }
+            // Model curves and edges on the path (alone or chained with sketch curves).
+            if path.iter().any(|e| e.model_id().is_some() || e.model_edge().is_some()) {
                 let profile = sketch_in_feature_frame(doc, ss, f.component)?;
                 let ss = &profile;
                 let regions = solidcraft_sketch::merge_regions(&select_profiles(ss, profiles)?);
                 let start = regions.first().map(|r| ss.plane.to_world(r.centroid())).unwrap_or_default();
                 let tool = |r: &Region2, body: Body| crate::lineage::ProfileRoles::swept(Some(ss), Some(r)).tool(body, None);
-                let along = model_point_path(doc, st, path, f.component, start, ModelCurveChainRole::SweepPath)?;
+                let wire = crate::curve_wire::CurveWire::new(*path_sketch, path.clone());
+                let along = crate::eval_curve_wire::point_path(doc, st, &wire.entries, wire.home_sketch, f.component, start, crate::curve_wire::WireRole::SweepPath)?;
                 let path_start = along.points().first().copied().unwrap_or(start);
                 let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
                 let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
@@ -17389,7 +17386,7 @@ fn feature_tools_with_constructor(
                         .ok_or_else(|| DocError::Unknown(format!("sketch {path_sketch} (it must come earlier in the timeline)")))?;
                     let mapped = path_in_frame(doc, ps, f.component)?;
                     let ps = mapped.as_ref();
-                    if let Some(along) = path_points(&curves_in(ps, path), Vec3::new(f64::NAN, f64::NAN, f64::NAN))? {
+                    if let Some(along) = path_points(&curves_in(ps, &path_sketch_ids(path, *path_sketch)?), Vec3::new(f64::NAN, f64::NAN, f64::NAN))? {
                         let pts = along.points();
                         let (Some(a), Some(b)) = (pts.first().copied(), pts.get(1).copied()) else {
                             return Err(DocError::Invalid("empty path".into()));
@@ -17398,7 +17395,7 @@ fn feature_tools_with_constructor(
                         let plane = Plane::from_normal(a, t).ok_or_else(|| DocError::Invalid("pipe profile plane".into()))?;
                         return Ok(vec![tool(kernel::sweep_point_path_with(&plane, &region, &along, &kernel::SweepControl::default())?)]);
                     }
-                    path_segments(ps, path, Vec3::new(f64::NAN, f64::NAN, f64::NAN))?
+                    path_segments(ps, path, *path_sketch, Vec3::new(f64::NAN, f64::NAN, f64::NAN))?
                 }
             };
             let first = segs.first().ok_or_else(|| DocError::Invalid("empty path".into()))?;
@@ -17560,7 +17557,7 @@ fn centerline_segments(doc: &Document, st: &ModelState, line: &crate::SweepRail,
             (sketch, _) => Err(DocError::Invalid(format!("a loft's centerline is one sketch's curves, not sketch {sketch}'s"))),
         })
         .collect::<Result<Vec<String>>>()?;
-    let mut segs = path_segments(mapped.as_ref(), &ids, start)?;
+    let mut segs = path_segments(mapped.as_ref(), &ids.iter().map(|s| crate::PathEntry::OfPathSketch(s.clone())).collect::<Vec<_>>(), line.sketch, start)?;
     // A chain of several curves comes in the order its curves are listed: it is turned round
     // when that runs from its far end, so the loft meets its sections in their order.
     if let (Some(first), Some(last)) = (segs.first(), segs.last())
@@ -17593,7 +17590,7 @@ pub fn map_wire(wire: &mut solidcraft_sketch::Wire, matrix: &Mat) {
 /// A feature's sketch as its component sees it: a sketch of another component that is placed
 /// differently is moved through both placements (as `state_in_frame` does for sketches on faces),
 /// so the tool is built where the sketch is shown. The sketch itself when they share a frame.
-fn sketch_in_feature_frame(doc: &Document, sketch: &SolvedSketch, consumer: u64) -> Result<SolvedSketch> {
+pub(crate) fn sketch_in_feature_frame(doc: &Document, sketch: &SolvedSketch, consumer: u64) -> Result<SolvedSketch> {
     let owner = doc.feature(sketch.feature).map(|feature| feature.component).unwrap_or(0);
     if owner == consumer || doc.occurrences.is_empty() {
         return Ok(sketch.clone());
@@ -17631,18 +17628,18 @@ fn profile_in_frame(doc: &Document, sketch: &SolvedSketch, consumer: u64) -> Res
 /// when it was made (its own component as it stood then, against the common ancestor of the two
 /// components), so that the body it builds moves with its own component, or the live placement of
 /// the component the geometry is in.
-struct ReadFrames {
+pub(crate) struct ReadFrames {
     /// The captured frame and the common ancestor it was captured against.
-    captured: Option<(Mat, u64)>,
+    pub(crate) captured: Option<(Mat, u64)>,
     /// The feature's own component.
-    consumer: u64,
+    pub(crate) consumer: u64,
 }
 
 impl ReadFrames {
     /// The frames a feature reads the components it names through. The captured frame applies
     /// when every one of them shares the common ancestor it was captured against; else each is
     /// read through its live placement, as before.
-    fn of(doc: &Document, feature: &Feature, owners: &[u64], use_captured: bool) -> Self {
+    pub(crate) fn of(doc: &Document, feature: &Feature, owners: &[u64], use_captured: bool) -> Self {
         let profile_owner = owners.first().copied().unwrap_or(0);
         let ancestor = doc.common_ancestor(feature.component, profile_owner);
         let frame = if use_captured { feature.profile_frame } else { None };
@@ -17651,7 +17648,7 @@ impl ReadFrames {
     }
 
     /// The frame of `owner` in the feature's own component's frame.
-    fn relative(&self, doc: &Document, owner: u64) -> Result<Mat> {
+    pub(crate) fn relative(&self, doc: &Document, owner: u64) -> Result<Mat> {
         match self.captured {
             Some((consumer_in_lca, ancestor)) => {
                 let owner_in_lca = doc.component_transform_in(owner, ancestor);
@@ -17695,7 +17692,7 @@ fn path_in_frame<'a>(doc: &Document, sketch: &'a SolvedSketch, consumer: u64) ->
 /// A sketch's plane and its 3D wires in the frame they are read in: the relative frame of the
 /// sketch's component in the consumer's, and the consumer's own frame inverted for the wires
 /// that are in the world.
-fn path_with_frame<'a>(sketch: &'a SolvedSketch, relative: &Mat, inverse: &Mat) -> Result<std::borrow::Cow<'a, SolvedSketch>> {
+pub(crate) fn path_with_frame<'a>(sketch: &'a SolvedSketch, relative: &Mat, inverse: &Mat) -> Result<std::borrow::Cow<'a, SolvedSketch>> {
     use std::borrow::Cow;
     let mut mapped = sketch.clone();
     mapped.plane = Plane::new(
@@ -17714,8 +17711,8 @@ fn path_with_frame<'a>(sketch: &'a SolvedSketch, relative: &Mat, inverse: &Mat) 
 /// One curve of a path: the sketch it is in (already in the feature's frame) and the curve's id.
 /// A path may join the curves of several sketches (#16168); the sketches are shared, one each.
 pub(crate) struct PathCurve {
-    ss: std::rc::Rc<SolvedSketch>,
-    id: String,
+    pub(crate) ss: std::rc::Rc<SolvedSketch>,
+    pub(crate) id: String,
 }
 
 /// Every id as a curve of the one sketch `ps`, for the path helpers' callers whose path is the
@@ -17728,7 +17725,7 @@ fn curves_in(ps: &SolvedSketch, ids: &[String]) -> Vec<PathCurve> {
 /// A sweep's path curves resolved: each entry's curve in its own sketch, each sketch mapped into
 /// the feature's frame (#16168). An entry without a sketch of its own is a curve of the path's
 /// sketch, as designs before cross-sketch paths saved.
-fn path_curves(
+pub(crate) fn path_curves(
     doc: &Document,
     st: &ModelState,
     path: &[crate::PathEntry],
@@ -17791,7 +17788,7 @@ fn sweep_readers(doc: &Document, profile: u64, path: &[crate::PathEntry], path_s
 /// curve, a drawn 3D control point spline, a linked curve with
 /// [`solidcraft_sketch::Wire::exact`]) as its path segments, and a
 /// linked curve known only as points as those points. `None` when the path is all planar curves.
-fn path_points(curves: &[PathCurve], start: Vec3) -> Result<Option<kernel::PointPath>> {
+pub(crate) fn path_points(curves: &[PathCurve], start: Vec3) -> Result<Option<kernel::PointPath>> {
     if !curves.iter().any(|c| c.ss.sketch.wire_index(&c.id).is_some()) {
         return Ok(None);
     }
@@ -17839,7 +17836,7 @@ fn path_points(curves: &[PathCurve], start: Vec3) -> Result<Option<kernel::Point
 /// Pieces put end to end from the end nearest `start`, whatever order they were picked in
 /// (#16168). They must meet within a millimetre (projected curves are only that close). `None`
 /// when there are no pieces.
-fn chain_pieces(pieces: Vec<kernel::PathPiece>, start: Vec3, disconnected: &str) -> Result<Option<kernel::PointPath>> {
+pub(crate) fn chain_pieces(pieces: Vec<kernel::PathPiece>, start: Vec3, disconnected: &str) -> Result<Option<kernel::PointPath>> {
     let tol = 1e-3;
     let ends = |p: &kernel::PathPiece| {
         let pts = p.points();
@@ -18006,8 +18003,23 @@ fn model_point_path(
     chain_pieces(pieces, start, role.disconnected())?.ok_or_else(|| DocError::Invalid(format!("{} has no curves", role.label())))
 }
 
-fn path_segments(ps: &SolvedSketch, ids: &[String], start: Vec3) -> Result<Vec<kernel::PathSeg>> {
-    path_segments_at(&curves_in(ps, ids), start, None)
+fn path_segments(ps: &SolvedSketch, path: &[crate::PathEntry], path_sketch: crate::SketchId, start: Vec3) -> Result<Vec<kernel::PathSeg>> {
+    path_segments_at(&curves_in(ps, &path_sketch_ids(path, path_sketch)?), start, None)
+}
+
+pub(crate) fn path_sketch_ids(path: &[crate::PathEntry], home: crate::SketchId) -> Result<Vec<String>> {
+    path.iter()
+        .map(|e| match e {
+            crate::PathEntry::OfPathSketch(id) => Ok(id.clone()),
+            crate::PathEntry::OfSketch { sketch, curve } if *sketch == home => Ok(curve.clone()),
+            crate::PathEntry::OfSketch { sketch, .. } => {
+                Err(DocError::Invalid(format!("the path uses sketch {sketch}: save each curve with its sketch or use a unified path")))
+            }
+            crate::PathEntry::OfModelCurve { .. } | crate::PathEntry::OfModelEdge { .. } => {
+                Err(DocError::Invalid("the path uses model curves or edges: evaluate it through the curve wire resolver".into()))
+            }
+        })
+        .collect()
 }
 
 /// The path segments of a sweep's path on a body's edges (#2216): the chain the picked edges
@@ -20194,7 +20206,7 @@ fn source_pattern_transforms(
                     let ps = st.sketch(path_sketch.0).ok_or_else(|| DocError::Unknown(format!("path sketch {path_sketch}")))?;
                     let mapped = path_in_frame(doc, ps, component)?;
                     let ps = mapped.as_ref();
-                    (kernel::PathSeg::flattened(&path_segments(ps, path, Vec3::new(f64::NAN, f64::NAN, f64::NAN))?), ps.plane.normal())
+                    (kernel::PathSeg::flattened(&path_segments(ps, path, *path_sketch, Vec3::new(f64::NAN, f64::NAN, f64::NAN))?), ps.plane.normal())
                 }
             };
             if *flip {
@@ -23355,7 +23367,7 @@ mod release;
 mod shaft_spline;
 pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_surface.rs"]
-mod surface;
+pub(crate) mod surface;
 pub use surface::refined_symmetric_uses_half_walls;
 #[path = "eval_tab_slot.rs"]
 pub(crate) mod tab_slot;
