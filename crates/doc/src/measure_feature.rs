@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 use solidcraft_derive::Walk;
-use solidcraft_feature_measure::{MeasureBody, MeasureHost, measure_items, measure_quantity_from_reply};
+use solidcraft_feature_measure::{MeasureBody, MeasureHost, measure_items};
 use solidcraft_geom::prelude::*;
 
 use std::collections::BTreeMap;

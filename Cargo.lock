@@ -6338,6 +6338,7 @@ version = "0.57.0"
 name = "solidcraft-doc"
 version = "0.57.0"
 dependencies = [
+ "cad-values",
  "log",
  "serde",
  "serde_json",
@@ -6533,11 +6534,12 @@ dependencies = [
 name = "solidcraft-feature-measure"
 version = "0.57.0"
 dependencies = [
+ "cad-values",
  "serde",
  "serde_json",
- "solidcore-record",
  "solidcraft-geom",
  "solidcraft-kernel",
+ "solidcraft-math",
  "thiserror 2.0.21",
 ]
 

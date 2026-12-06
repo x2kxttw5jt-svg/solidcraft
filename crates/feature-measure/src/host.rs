@@ -1,6 +1,6 @@
 //! Host context for measurement: bodies, meshes, and named construction geometry.
 
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 use solidcraft_geom::Mesh;
 use solidcraft_kernel::Body;
 use std::sync::Arc;

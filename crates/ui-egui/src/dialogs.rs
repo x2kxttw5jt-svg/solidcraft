@@ -6246,7 +6246,7 @@ fn update_measure(app: &SolveApp, d: &mut Dialog) {
     }
 }
 
-fn measure_axis_point(app: &SolveApp, sel: &Sel) -> Option<solidcore_record::Vec3> {
+fn measure_axis_point(app: &SolveApp, sel: &Sel) -> Option<Vec3> {
     axis_of(app, sel).map(|(o, _)| o).or_else(|| match sel {
         Sel::Vertex { point, .. } => Some(*point),
         _ => None,
@@ -6293,12 +6293,12 @@ pub(crate) fn measure_along_direction_mm(app: &SolveApp, d: &Dialog, r: &Value) 
     Some((b - a).dot(dir).abs())
 }
 
-pub(crate) fn measure_direction_unit(app: &SolveApp, d: &Dialog) -> Option<solidcore_record::Vec3> {
+pub(crate) fn measure_direction_unit(app: &SolveApp, d: &Dialog) -> Option<Vec3> {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return None };
     match *direction_kind {
-        1 => Some(solidcore_record::Vec3::X),
-        2 => Some(solidcore_record::Vec3::Y),
-        3 => Some(solidcore_record::Vec3::Z),
+        1 => Some(Vec3::X),
+        2 => Some(Vec3::Y),
+        3 => Some(Vec3::Z),
         4 => {
             let sel = sels(d, 1).first()?;
             let (_, dir) = axis_of(app, sel)?;
