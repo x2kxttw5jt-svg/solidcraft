@@ -116,7 +116,7 @@ pub(super) fn local_geometry(f: &Feature, components: &HashMap<u64, u64>) -> boo
         | FeatureKind::Import { file: _, step: _, components: _, skip: _, records: _, body_index: _ }
         | FeatureKind::MeshImport { file: _, meshes: _ } => true,
         FeatureKind::Sketch { plane, sketch } => sketch.links.is_empty() && sketch.wires.is_empty() && local_plane(plane, 0),
-        FeatureKind::Extrude { sketch, profiles: _, extent, operation: Operation::NewBody, targets: _, thin: _, .. } => {
+        FeatureKind::Extrude { sketch, profiles: _, extent, operation: Operation::NewBody, .. } => {
             let crate::Extent {
                 distance: _,
                 convention: _,
@@ -400,7 +400,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
         | FeatureKind::Cone { base: _, axis: _, radius: _, top_radius: _, height: _, operation, references } => {
             no_attachments(f) && references.is_empty() && boolean_targets_local(doc, before, f, *operation, &[])
         }
-        FeatureKind::Extrude { sketch, profiles: _, extent, operation, targets, thin: _, .. } => {
+        FeatureKind::Extrude { sketch, profiles: _, extent, operation, targets, .. } => {
             let crate::Extent {
                 distance: _,
                 convention: _,
