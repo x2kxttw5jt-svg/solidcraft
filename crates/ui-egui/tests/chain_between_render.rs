@@ -75,3 +75,18 @@ fn chain_between_on_offset_face_bar_png() {
     png.save(dir.join("chain-between-offset-face-bar.png")).unwrap();
     assert!(scenario::rect_of("chain:face-intent").is_some_and(|r| r.is_positive()));
 }
+
+#[test]
+fn modify_ribbon_chamfer_label_png() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+    h.step(&json!({"click": {"handle": "ribbon:section:MODEL:MODIFY"}})).unwrap();
+    h.frames(6);
+    let mut textures = HashMap::new();
+    let out = raster::paint_at(&mut h, &mut textures, vec![], vec2(1280., 800.));
+    let png = raster::raster(&mut h, &textures, out);
+    let dir = std::path::Path::new("/opt/cursor/artifacts");
+    std::fs::create_dir_all(dir).ok();
+    png.save(dir.join("modify-ribbon-chamfer-label.png")).unwrap();
+}
