@@ -2256,6 +2256,8 @@ mod tests {
                 path: Vec::new(),
                 path_body: None,
                 path_edges: Vec::new(),
+        path_chain_rule: None,
+        path_chain_options: Default::default(),
                 count: "2".into(),
                 spacing: "10".into(),
                 extent: false,

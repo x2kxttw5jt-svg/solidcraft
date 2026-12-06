@@ -135,6 +135,23 @@ pub const CLOUD_POINTS: Accept = 262144;
 /// only those, `Dialog::candidate_on`).
 pub const AXIS_PICKS: Accept = AXES | EDGES | FACES;
 
+/// Which NX-style chain rule bars an input's selection step shows (`edge_chain_bar`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChainRuleCaps {
+    pub curve: bool,
+    pub face: bool,
+}
+
+impl ChainRuleCaps {
+    pub const CURVE: Self = Self { curve: true, face: false };
+    pub const FACE: Self = Self { curve: false, face: true };
+    pub const BOTH: Self = Self { curve: true, face: true };
+
+    pub fn active(self) -> bool {
+        self.curve || self.face
+    }
+}
+
 /// One selection input of a command dialog ("Profiles", "Edges", "Plane", ...).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelInput {
@@ -167,6 +184,8 @@ pub struct SelInput {
     pub(crate) chain_seeds: Vec<(Sel, Option<Vec<Sel>>)>,
     /// The items as the chains last wrote them: a difference is a pick or a removal to follow.
     pub(crate) chain_written: Vec<Sel>,
+    /// Curve and/or face chain rule pickers while this input is active (`chain_rules`).
+    pub chain_rules: Option<ChainRuleCaps>,
     /// The input takes geometry from outside the sketch being edited, never that sketch's own
     /// curves and points (Project and Intersect: the command refuses them, "a sketch cannot
     /// project its own geometry"). A click on one falls through to what lies under it, such as
@@ -192,9 +211,28 @@ impl SelInput {
             chain: None,
             chain_seeds: Vec::new(),
             chain_written: Vec::new(),
+            chain_rules: None,
             other_sketches: false,
             follows_control: false,
         }
+    }
+
+    /// Show the curve rule bar for edges and curves picked in this step.
+    pub fn curve_chain_rules(mut self) -> SelInput {
+        self.chain_rules = Some(ChainRuleCaps::CURVE);
+        self
+    }
+
+    /// Show the face rule bar for face picks in this step.
+    pub fn face_chain_rules(mut self) -> SelInput {
+        self.chain_rules = Some(ChainRuleCaps::FACE);
+        self
+    }
+
+    /// Show both rule bars: edges/curves use the curve rule, faces use the face rule.
+    pub fn dual_chain_rules(mut self) -> SelInput {
+        self.chain_rules = Some(ChainRuleCaps::BOTH);
+        self
     }
 
     /// This input drawn by the control that shows it (see [`SelInput::follows_control`]).
@@ -219,6 +257,9 @@ impl SelInput {
     /// This input with a Tangent Chain switch, off (see [`SelInput::chain`]).
     pub fn chains(mut self) -> SelInput {
         self.chain = Some(false);
+        if self.chain_rules.is_none() {
+            self.chain_rules = Some(ChainRuleCaps::CURVE);
+        }
         self
     }
 

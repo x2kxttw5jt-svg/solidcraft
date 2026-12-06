@@ -67,6 +67,8 @@ pub mod design_tab_prefs;
 pub mod design_view_ui;
 mod dialog_descriptor;
 mod dialog_drag_undo;
+mod chain_between_ui;
+mod edge_chain_bar;
 pub mod dialogs;
 pub mod dialogs_appearance;
 pub mod dialogs_assembly;
@@ -5992,6 +5994,9 @@ impl SolveApp {
         // actively receiving identifier-editing input (#24011).
         params_dialog::publish_if_typing(self, ui.ctx());
         self.universal_workspace_ui(ui);
+        if !render_workspace::active(self) {
+            edge_chain_bar::show(self, ui);
+        }
         semantic_content::finalize(self, ui.ctx());
         browser::editors(self, ui);
         if render_workspace::active(self) {
