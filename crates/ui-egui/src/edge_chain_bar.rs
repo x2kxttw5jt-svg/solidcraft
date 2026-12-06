@@ -182,7 +182,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             if caps.curve {
                 ui.vertical(|ui| {
                     ui.label(solidcraft_ui_text::tr("ui.curve_rule_title"));
-                    ui_kit::row(ui, scenario_curve, |ui| {
+                    ui_kit::row(ui, "", |ui| {
                         curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states)
                     });
                 });
@@ -193,7 +193,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
                 ui.vertical(|ui| {
                     ui.label(solidcraft_ui_text::tr("ui.face_rule_title"));
-                    ui_kit::row(ui, scenario_face, |ui| {
+                    ui_kit::row(ui, "", |ui| {
                         face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states)
                     });
                 });
@@ -207,6 +207,11 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             &mut chain_between_alt,
             status_hint,
         );
+        if let Some(d) = app.dialog.as_mut() {
+            if crate::chain_between_ui::segments_panel(ui, d, &app.session, caps) {
+                chain_between_changed = true;
+            }
+        }
     });
     if curve_changed || face_changed || chain_between_changed {
         let session = &app.session;

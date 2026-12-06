@@ -6868,6 +6868,7 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
             pull: Dir(pull),
             body: picked.body.clone().map(BodyName),
             face_chain_rule: face_chain_rule_param(p, cmd)?,
+            face_chain_between: face_chain_between_param(p, cmd)?,
         },
     )
 }
@@ -7912,6 +7913,7 @@ fn offset_face(s: &mut Session, p: &Value) -> Result<Value> {
             distance,
             body: picked.body.clone().map(BodyName),
             face_chain_rule: face_chain_rule_param(p, cmd)?,
+            face_chain_between: face_chain_between_param(p, cmd)?,
         },
     )
 }

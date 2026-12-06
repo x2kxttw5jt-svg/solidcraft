@@ -6702,6 +6702,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
             distance: "2".into(),
             body: Some("PlateC".into()),
             face_chain_rule: None,
+            face_chain_between: Vec::new(),
         };
     seed.evaluate(&doc);
     let offset_names = face_point_names(&doc, &seed.state(), &offset_kind, comp_c).unwrap();

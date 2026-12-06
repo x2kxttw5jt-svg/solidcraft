@@ -12197,17 +12197,28 @@ fn expand_stored_face_picks(
     picks: &[Vec3],
     rule: Option<crate::FaceChainRule>,
     tangent_chain: bool,
+    face_chain_between: &[crate::FaceChainBetween],
 ) -> Result<Vec<Vec3>> {
     let rule = rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(tangent_chain));
-    if !rule.is_associative() {
-        return Ok(picks.to_vec());
-    }
-    let chain = crate::expand_face_chain(mb, picks, rule).map_err(|e| DocError::Invalid(e))?;
     let reach = (mb.body.size() * 1e-3).max(1e-3);
-    let mut out = picks.to_vec();
-    for (_, p) in chain {
-        if !out.iter().any(|q| q.dist(p) < reach) {
-            out.push(p);
+    let mut out = if rule.is_associative() {
+        let chain = crate::expand_face_chain(mb, picks, rule).map_err(|e| DocError::Invalid(e))?;
+        let mut out = picks.to_vec();
+        for (_, p) in chain {
+            if !out.iter().any(|q| q.dist(p) < reach) {
+                out.push(p);
+            }
+        }
+        out
+    } else {
+        picks.to_vec()
+    };
+    for seg in face_chain_between {
+        let chain = crate::face_chain_between(mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+        for (_, p) in chain {
+            if !out.iter().any(|q| q.dist(p) < reach) {
+                out.push(p);
+            }
         }
     }
     Ok(out)
@@ -22633,7 +22644,7 @@ fn replay_planned(
             continue;
         }
         // An Offset Face repeats at the copied faces of the body they lie on.
-        if let FeatureKind::OffsetFace { faces, distance, body, face_chain_rule: _ } = &src.kind {
+        if let FeatureKind::OffsetFace { faces, distance, body, face_chain_rule: _, .. } = &src.kind {
             if let Some(batch) = pending.take() {
                 flush_cut_batch(doc, vals, f, st, &inputs, own, batch, &mut missed, &mut total, warning, sources)?;
             }
@@ -22748,7 +22759,7 @@ fn replay_planned(
                     *p = *q;
                 }
             }
-            if let FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule: _ } = &found.kind {
+            if let FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule: _, .. } = &found.kind {
                 let a = val(vals, angle, Kind::Angle)?;
                 let pl = doc.resolve_plane_in(vals, neutral, 0, src.component, Some(st))?;
                 let picked: Vec<Vec3> = crate::plain(faces);
@@ -25594,12 +25605,12 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule } => {
+        FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule, face_chain_between } => {
             let a = val(vals, angle, Kind::Angle)?;
             let pl = doc.resolve_plane_in(vals, neutral, 0, f.component, Some(st))?;
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false)?;
+            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
             let nb = Traced::step(kernel::draft(&mb.body, &picks, &pl, pull.0, a)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
@@ -26854,7 +26865,7 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule } => {
+        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule, face_chain_between } => {
             let d = val(vals, distance, Kind::Length)?;
             let i = body_at(st, body, &crate::plain(faces))?;
             // A distance of 0 leaves the faces where they are, as Offset Plane does; a parameter
@@ -26863,7 +26874,7 @@ fn eval_feature_kind(
                 return Ok(());
             }
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false)?;
+            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
             let nb = Traced::step(kernel::offset_faces(&mb.body, &picked, d)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
@@ -26881,7 +26892,7 @@ fn eval_feature_kind(
         FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule } => {
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false)?;
+            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, &[])?;
             let mut picked: Vec<usize> = Vec::new();
             for p in &expanded {
                 let fi = crate::appearance::face_index_at(&mb, *p)

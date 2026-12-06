@@ -546,7 +546,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                     None => modified_or_created_bodies_owned_by(doc, before, after, f.component, true),
                 }
         }
-        FeatureKind::Draft { faces: _, angle: _, neutral, pull: _, body, face_chain_rule: _ } => {
+        FeatureKind::Draft { faces: _, angle: _, neutral, pull: _, body, face_chain_rule: _, .. } => {
             no_edge_attachments(f)
                 && local_plane(neutral, 0)
                 && face_names_owned_by(doc, before, f, f.component)

@@ -11962,7 +11962,8 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::Fillet { edges, radius, body, .. } | FeatureKind::Chamfer { edges, distance: radius, body, .. } => {
+        FeatureKind::Fillet { edges, radius, body, edge_chain_between, .. }
+        | FeatureKind::Chamfer { edges, distance: radius, body, edge_chain_between, .. } => {
             let edge_pick =
                 |i: usize, p: Vec3| f.edge_names.get(i).and_then(|name| named_refill(s, body.as_deref(), name, p, true)).or_else(|| edge_sel(s, p));
             let chamfer = matches!(f.kind, FeatureKind::Chamfer { .. });
@@ -12091,6 +12092,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 inp.items = edges.iter().enumerate().filter(|(i, _)| !lost.contains(i)).filter_map(|(i, p)| edge_pick(i, p.0)).collect();
                 d.picked_edges = inp.items.clone();
             }
+            crate::chain_between_ui::store_curve_segments(&mut d.extra, edge_chain_between);
+            if !edge_chain_between.is_empty() {
+                d.extra.insert("chain_between_on".into(), json!(true));
+                crate::chain_between_ui::resync_selection_items(&mut d, s);
+            }
             // Setbacks: one distance at exactly the dialog's smooth-patch corners shows in Setback;
             // any other list (from the command) is kept as saved.
             if let FeatureKind::Fillet { setbacks, corner, .. } = &f.kind
@@ -12126,7 +12132,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d.chain_applied = false;
             d
         }
-        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, .. } => {
+        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, face_chain_between, .. } => {
             let mut d = start("solid.shell")?;
             d.kind = Kind::simple_restore(&f.kind)?;
             d.extra.insert("tangent_chain".into(), json!(tangent_chain));
@@ -12153,6 +12159,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                         .collect();
                 }
             }
+            crate::chain_between_ui::store_face_segments(&mut d.extra, face_chain_between);
+            if !face_chain_between.is_empty() {
+                d.extra.insert("chain_between_on".into(), json!(true));
+                crate::chain_between_ui::resync_selection_items(&mut d, s);
+            }
             d
         }
         FeatureKind::VertexChamfer { vertices, body, .. } => {
@@ -12178,7 +12189,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::Draft { faces, neutral, pull, face_chain_rule, .. } => {
+        FeatureKind::Draft { faces, neutral, pull, face_chain_rule, face_chain_between, .. } => {
             let mut d = start("solid.draft")?;
             d.kind = Kind::simple_restore(&f.kind)?;
             if let Some(rule) = *face_chain_rule
@@ -12199,6 +12210,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 inp.items = plane_sel(s, neutral).into_iter().collect();
             }
             d.extra.insert("pull".into(), pt3(pull.0));
+            crate::chain_between_ui::store_face_segments(&mut d.extra, face_chain_between);
+            if !face_chain_between.is_empty() {
+                d.extra.insert("chain_between_on".into(), json!(true));
+                crate::chain_between_ui::resync_selection_items(&mut d, s);
+            }
             d
         }
         // The mounting hole of press-in hardware is edited in the Hardware window, which keeps the hardware.
@@ -13234,7 +13250,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::OffsetFace { faces, body, face_chain_rule, .. } => {
+        FeatureKind::OffsetFace { faces, body, face_chain_rule, face_chain_between, .. } => {
             let mut d = start("solid.offset_face")?;
             d.kind = Kind::simple_restore(&f.kind)?;
             if let Some(inp) = d.inputs.first_mut() {
@@ -13247,6 +13263,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 && rule.is_associative()
             {
                 d.extra.insert("face_chain_rule".into(), json!(face_chain_rule_name(rule)));
+            }
+            crate::chain_between_ui::store_face_segments(&mut d.extra, face_chain_between);
+            if !face_chain_between.is_empty() {
+                d.extra.insert("chain_between_on".into(), json!(true));
+                crate::chain_between_ui::resync_selection_items(&mut d, s);
             }
             d
         }

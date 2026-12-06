@@ -25,6 +25,11 @@
     "ui.chain_between_pick_start": "Pick start",
     "ui.chain_between_pick_end": "Pick end",
     "ui.chain_between_alt": "Alternate path",
-    "ui.chain_between_alt_tip": "On a closed loop, use the longer route instead of the shorter one."
+    "ui.chain_between_alt_tip": "On a closed loop, use the longer route instead of the shorter one.",
+    "ui.chain_between_segments": "Between segments",
+    "ui.chain_between_segment_remove": "Remove",
+    "ui.chain_between_segment_alt": "alternate path",
+    "cmd.solid_chamfer": "Chamfer",
+    "cmd.solid_fillet": "Fillet"
   }
 }

@@ -1973,6 +1973,8 @@ pub enum FeatureKind {
         body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        face_chain_between: Vec<crate::FaceChainBetween>,
     },
     /// A construction plane (sketch placement, split tool).
     ConstructionPlane {
@@ -2089,6 +2091,8 @@ pub enum FeatureKind {
         body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        face_chain_between: Vec<crate::FaceChainBetween>,
     },
     /// Rotate one face's supporting surface about its pivot, then translate it and retrim its neighbours.
     TransformFace {
