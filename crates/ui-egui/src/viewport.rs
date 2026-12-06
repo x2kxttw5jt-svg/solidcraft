@@ -5240,12 +5240,12 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
 
 /// Model curves shown: (name, polyline in the world). Hidden construction geometry is left out,
 /// the same way a construction point's eye hides it.
-fn model_curve_polylines(app: &SolveApp) -> Vec<(String, Vec<Vec3>)> {
+fn model_curve_polylines(app: &SolveApp) -> Vec<(String, Vec<Vec3>, Option<[u8; 3]>)> {
     let scratch = interaction_session(app);
     solidcraft_engine::view::model_curves(scratch.as_ref().unwrap_or(&app.session))
         .into_iter()
-        .filter(|(_, name, _)| app.session.construction_visible(name))
-        .map(|(_, name, pts)| (name, pts))
+        .filter(|(_, name, _, _)| app.session.construction_visible(name))
+        .map(|(_, name, pts, color)| (name, pts, color))
         .collect()
 }
 
@@ -6161,7 +6161,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
             }
         }
     }
-    for (name, samples) in model_curve_polylines(app) {
+    for (name, samples, _) in model_curve_polylines(app) {
         let mut dd = f32::INFINITY;
         for span in samples.windows(2) {
             let (Some(a), Some(b)) = (proj.to_screen(span[0]), proj.to_screen(span[1])) else { continue };
@@ -9135,11 +9135,12 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
                 sc.line((p - d * r).to_f32(), (p + d * r).to_f32(), col, 2.0, true);
             }
         }
-        for (name, samples) in model_curve_polylines(app) {
+        for (name, samples, override_color) in model_curve_polylines(app) {
             let on = sel.iter().any(|x| matches!(x, Sel::ModelCurve { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ModelCurve { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
-            let col = c4(if on { t.sel_edge } else { t.construction_geom });
+            let base = crate::model_curve_color::color32(app, override_color);
+            let col = c4(if on { t.sel_edge } else { base });
             let w = if on { 3.0 } else { 1.8 };
             for wseg in samples.windows(2) {
                 reference_line(&mut sc, wseg[0].to_f32(), wseg[1].to_f32(), col, w, true);

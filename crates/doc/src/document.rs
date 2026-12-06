@@ -2033,6 +2033,10 @@ pub enum FeatureKind {
     ModelCurve {
         #[serde(flatten)]
         def: crate::curve::ModelCurveDef,
+        /// The colour this curve draws in, or `None` for the default model-curve colour (the theme's
+        /// construction geometry, or the preference override when set).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<[u8; 3]>,
     },
     /// Split faces (at the given points) where a tool meets them, the solid unchanged: a plane,
     /// a face of a body (`tool`, its surface extended), a sketch's curves (`sketch`, swept
@@ -5246,9 +5250,9 @@ impl FeatureKind {
             FeatureKind::SplitFace { .. } => "SplitFaceFeature",
             FeatureKind::ConstructionAxis { .. } => "ConstructionAxis",
             FeatureKind::ConstructionPoint { .. } => "ConstructionPoint",
-            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. } } => "ModelLine",
-            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. } } => "ModelSpline",
-            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. } } => "ModelArc",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. }, .. } => "ModelLine",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. }, .. } => "ModelSpline",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. }, .. } => "ModelArc",
             FeatureKind::Move { .. } => "MoveFeature",
             FeatureKind::Scale { .. } => "ScaleFeature",
             FeatureKind::OffsetFace { .. } => "OffsetFacesFeature",
@@ -5588,9 +5592,9 @@ impl FeatureKind {
             FeatureKind::SplitFace { .. } => DefaultFeatureKind::SplitFace,
             FeatureKind::ConstructionAxis { .. } => DefaultFeatureKind::Axis,
             FeatureKind::ConstructionPoint { .. } => DefaultFeatureKind::Point,
-            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. } } => DefaultFeatureKind::Line,
-            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. } } => DefaultFeatureKind::Spline,
-            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. } } => DefaultFeatureKind::Arc,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. }, .. } => DefaultFeatureKind::Line,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. }, .. } => DefaultFeatureKind::Spline,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. }, .. } => DefaultFeatureKind::Arc,
             FeatureKind::Move { .. } => DefaultFeatureKind::Move,
             FeatureKind::Scale { .. } => DefaultFeatureKind::Scale,
             FeatureKind::OffsetFace { .. } => DefaultFeatureKind::OffsetFace,

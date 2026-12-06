@@ -212,6 +212,7 @@ fn viewport_rows(app: &mut SolveApp, ui: &mut egui::Ui) {
             })
         });
     }
+    crate::model_curve_color::appearance_settings(app, ui, label_width);
     let label = tr!(app, "prefs.appearance.viewport_colours");
     ui_kit::row(ui, label, |ui| {
         let views = crate::theme::ViewportTheme::ALL;

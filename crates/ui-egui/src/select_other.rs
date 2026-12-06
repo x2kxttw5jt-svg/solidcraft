@@ -540,8 +540,8 @@ fn icon(app: &SolveApp, sel: &Sel) -> &'static str {
         Sel::Plane { .. } => "plane",
         Sel::Axis { .. } => "axis",
         Sel::ModelCurve { name } => match app.session.doc.find_feature(name).map(|f| &f.kind) {
-            Some(solidcraft_engine::doc::FeatureKind::ModelCurve { def: solidcraft_engine::doc::curve::ModelCurveDef::Spline { .. } }) => "spline",
-            Some(solidcraft_engine::doc::FeatureKind::ModelCurve { def: solidcraft_engine::doc::curve::ModelCurveDef::Arc { .. } }) => "arc3",
+            Some(solidcraft_engine::doc::FeatureKind::ModelCurve { def: solidcraft_engine::doc::curve::ModelCurveDef::Spline { .. }, .. }) => "spline",
+            Some(solidcraft_engine::doc::FeatureKind::ModelCurve { def: solidcraft_engine::doc::curve::ModelCurveDef::Arc { .. }, .. }) => "arc3",
             _ => "line",
         },
     }

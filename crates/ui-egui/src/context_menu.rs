@@ -263,6 +263,8 @@ pub struct MenuState {
     pub rename: Option<Rename>,
     /// The Custom Opacity card, asking for a percentage.
     pub(crate) opacity: Option<crate::opacity_menu::Prompt>,
+    /// The Curve Colour card for selected model curves.
+    pub(crate) curve_color: Option<crate::model_curve_color::Prompt>,
     /// A delete waiting for its confirmation (it takes or breaks other features).
     pub confirm: Option<crate::delete::Pending>,
     /// A selected part has no free joint value for the explicit assembly Move command.
@@ -1018,6 +1020,7 @@ fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
     let targets = crate::timeline::menu_targets(app, id);
     let rule = crate::timeline::menu_rule(app, id);
     let is_construction = feature.is_some_and(|f| f.kind.is_construction());
+    let is_model_curve = feature.is_some_and(|f| matches!(f.kind, FeatureKind::ModelCurve { .. }));
     let visible = feature.is_some_and(|f| !app.session.visibility.hidden_origin.contains(&f.name));
     // Suppress for every selected feature, in the single entry's place.
     let suppress = match crate::timeline::suppress_selected(app, id).filter(|_| rule.many) {
@@ -1042,6 +1045,16 @@ fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
     if is_construction {
         let name = feature.map_or("", |f| f.name.as_str());
         items.push(act("ui.originPart", "Show/Hide", "eye").key("V").with(json!({ "keys": [name], "show": !visible })));
+    }
+    if is_model_curve {
+        let curves: Vec<u64> = if rule.many {
+            targets.iter().filter(|id| app.session.doc.feature(**id).is_some_and(|f| matches!(f.kind, FeatureKind::ModelCurve { .. }))).copied().collect()
+        } else {
+            vec![id]
+        };
+        if !curves.is_empty() {
+            items.push(crate::model_curve_color::menu_item(app, &curves));
+        }
     }
     items.extend([
         suppress.on(exists),
@@ -1291,6 +1304,19 @@ fn viewport_items(app: &SolveApp) -> Vec<Item> {
         v.push(cmd(app, "inspect.measure", "Measure"));
         // What cannot act on these faces is left out.
         v.retain(|i| i.enabled || i.is_sep());
+    } else if !crate::model_curve_color::selected_curve_features(app).is_empty() {
+        let curves = crate::model_curve_color::selected_curve_features(app);
+        v.push(crate::model_curve_color::menu_item(app, &curves));
+        if curves.len() == 1 {
+            v.push(act("ui.editFeature", "Edit Feature", "edit").with(json!({ "feature": curves[0] })));
+        }
+        v.push(act("ui.delete", "Delete", "delete").key("Del"));
+        v.extend(viewport_visibility_items(app));
+        v.push(Item::sep());
+        v.push(act("ui.findBrowser", "Find in Browser", "list").with(json!({ "construction": curves[0] })));
+        if let [one] = curves.as_slice() {
+            v.push(act("ui.findTimeline", "Find in Timeline", "rollback").with(json!({ "feature": one })));
+        }
     } else if has(|s| matches!(s, Sel::Edge { .. })) {
         let body = sel.iter().find_map(|s| if let Sel::Edge { body, .. } = s { Some(body.clone()) } else { None }).unwrap_or_default();
         v.push(cmd(app, "solid.fillet", "Fillet"));
@@ -3356,6 +3382,14 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             }
         }
         "ui.customOpacity" => crate::opacity_menu::ask(app, &p),
+        "ui.curveColor" => {
+            let features: Vec<u64> = p
+                .get("features")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(Value::as_u64).collect())
+                .unwrap_or_else(|| crate::model_curve_color::selected_curve_features(app));
+            crate::model_curve_color::ask(app, features);
+        }
         "ui.newGroup" | "ui.ungroup" | "ui.groupSelected" => crate::browser::group_action(app, &item.id, &p),
         "mesh.convert" | "mesh.reduce" if item.params.is_some() => {
             if let Some(body) = p.get("body").and_then(Value::as_str)

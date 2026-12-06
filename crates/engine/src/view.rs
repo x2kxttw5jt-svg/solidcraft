@@ -1335,6 +1335,26 @@ fn build_scene(
             }
         }
     }
+    let construction_default = p.sketch_construction;
+    for c in &st.model_curves {
+        if !s.construction_visible(&c.name) {
+            continue;
+        }
+        let f = match s.doc.feature(c.feature).filter(|f| !f.suppressed) {
+            Some(f) => f,
+            None => continue,
+        };
+        let m = s.shown_component_transform(f.component);
+        let points: Vec<Vec3> = if solidcraft_doc::is_identity(&m) {
+            c.samples.clone()
+        } else {
+            c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
+        };
+        let color = model_curve_rgb(c.color, construction_default);
+        for seg in points.windows(2) {
+            sc.lines.push(SceneLine { points: seg.to_vec(), color, alpha: 1.0, width: 1.8, on_top: false, motion_slot: 0 });
+        }
+    }
     if let Some(out) = tracked_out {
         *out = tracked_ok.then_some(tracked);
     }
@@ -1839,8 +1859,8 @@ pub fn construction_axes(s: &Session) -> Vec<(u64, String, Vec3, Vec3)> {
         .collect()
 }
 
-/// Model curves, as evaluated and placed with their component: (feature id, name, polyline).
-pub fn model_curves(s: &Session) -> Vec<(u64, String, Vec<Vec3>)> {
+/// Model curves, as evaluated and placed with their component: (feature id, name, polyline, colour override).
+pub fn model_curves(s: &Session) -> Vec<(u64, String, Vec<Vec3>, Option<[u8; 3]>)> {
     let st = s.model.state();
     st.model_curves
         .iter()
@@ -1852,9 +1872,14 @@ pub fn model_curves(s: &Session) -> Vec<(u64, String, Vec<Vec3>)> {
             } else {
                 c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
             };
-            Some((c.feature, c.name.clone(), samples))
+            Some((c.feature, c.name.clone(), samples, c.color))
         })
         .collect()
+}
+
+/// The RGB a model curve draws in: its stored override, or `default`.
+pub fn model_curve_rgb(color: Option<[u8; 3]>, default: Rgb) -> Rgb {
+    color.map(|[r, g, b]| Rgb(r, g, b)).unwrap_or(default)
 }
 
 /// Construction points, as evaluated: (feature id, name, position).

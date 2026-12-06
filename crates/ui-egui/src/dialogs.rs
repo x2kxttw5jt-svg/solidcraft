@@ -9363,6 +9363,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             if let Some(t) = t {
                 p.insert("t".into(), json!(t));
             }
+            if let Some(color) = crate::model_curve_color::color_for_command(d) {
+                p.insert("color".into(), color);
+            }
             (*command, Value::Object(p))
         }
         Kind::ConstructAuto { .. } => return Err(auto::refusal(d)),
@@ -12655,6 +12658,63 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d
         }
         // Point along a path reopens with its path and position, like Plane along a path (#17154).
+        FeatureKind::ModelCurve { def, .. } => {
+            use solidcraft_engine::doc::curve::ModelCurveDef;
+            let mut d = match def {
+                ModelCurveDef::Line { start: start_ref, end: end_ref } => {
+                    let mut d = start("curve.line")?;
+                    if let Some(inp) = d.inputs.get_mut(0) {
+                        if let Some(pick) = saved_pick(s, start_ref) {
+                            inp.items = vec![pick];
+                        }
+                    }
+                    if let Some(inp) = d.inputs.get_mut(1) {
+                        if let Some(pick) = saved_pick(s, end_ref) {
+                            inp.items = vec![pick];
+                        }
+                    }
+                    if let Ok(v) = serde_json::to_value(start_ref) {
+                        d.extra.insert("start".into(), v);
+                    }
+                    if let Ok(v) = serde_json::to_value(end_ref) {
+                        d.extra.insert("end".into(), v);
+                    }
+                    d
+                }
+                ModelCurveDef::Spline { points } => {
+                    let mut d = start("curve.spline")?;
+                    if let Some(inp) = d.inputs.first_mut() {
+                        inp.items = points.iter().filter_map(|r| saved_pick(s, r)).collect();
+                    }
+                    if let Ok(v) = serde_json::to_value(points) {
+                        d.extra.insert("points".into(), v);
+                    }
+                    d
+                }
+                ModelCurveDef::Arc { start: start_ref, through, end } => {
+                    let mut d = start("curve.arc")?;
+                    for (i, reference) in [start_ref, through, end].iter().enumerate() {
+                        if let Some(inp) = d.inputs.get_mut(i)
+                            && let Some(pick) = saved_pick(s, reference)
+                        {
+                            inp.items = vec![pick];
+                        }
+                    }
+                    if let Ok(v) = serde_json::to_value(start_ref) {
+                        d.extra.insert("start".into(), v);
+                    }
+                    if let Ok(v) = serde_json::to_value(through) {
+                        d.extra.insert("through".into(), v);
+                    }
+                    if let Ok(v) = serde_json::to_value(end) {
+                        d.extra.insert("end".into(), v);
+                    }
+                    d
+                }
+            };
+            crate::model_curve_color::fill_dialog_from_feature(&mut d, &f);
+            d
+        }
         FeatureKind::ConstructionPoint { def: solidcraft_engine::doc::construct::PointDef::AlongPath { path, t } } => {
             let mut d = start("construct.point.along_path")?;
             let item = match path {

@@ -51,24 +51,24 @@ fn a_line_and_a_spline_are_model_features_and_not_sketches() {
     run(&mut s, "curve.spline", json!({"name": "Spline1", "points": [point([0.0, 0.0, 0.0]), point([0.0, 10.0, 10.0]), point([0.0, 0.0, 20.0])]}));
     assert!(s.doc.features.iter().all(|f| !matches!(f.kind, FeatureKind::Sketch { .. })));
     match &s.doc.find_feature("Line1").unwrap().kind {
-        FeatureKind::ModelCurve { def: ModelCurveDef::Line { .. } } => {}
+        FeatureKind::ModelCurve { def: ModelCurveDef::Line { .. }, .. } => {}
         other => panic!("line: {other:?}"),
     }
     match &s.doc.find_feature("Spline1").unwrap().kind {
-        FeatureKind::ModelCurve { def: ModelCurveDef::Spline { points } } => assert_eq!(points.len(), 3),
+        FeatureKind::ModelCurve { def: ModelCurveDef::Spline { points }, .. } => assert_eq!(points.len(), 3),
         other => panic!("spline: {other:?}"),
     }
     assert!(s.doc.find_feature("Line1").unwrap().kind.is_construction());
     let curves = crate::view::model_curves(&s);
-    let line = curves.iter().find(|(_, name, _)| name == "Line1").unwrap();
+    let line = curves.iter().find(|(_, name, _, _)| name == "Line1").unwrap();
     assert_eq!(line.2.len(), 2);
     assert!((line.2[0].x).abs() < 1e-9 && (line.2[0].y).abs() < 1e-9 && (line.2[0].z).abs() < 1e-9);
     assert!((line.2[1].z - 20.0).abs() < 1e-9 && (line.2[1].x).abs() < 1e-9 && (line.2[1].y).abs() < 1e-9);
-    let spline = curves.iter().find(|(_, name, _)| name == "Spline1").unwrap();
+    let spline = curves.iter().find(|(_, name, _, _)| name == "Spline1").unwrap();
     // The fit spline passes through its middle point, off the straight line between the ends.
     assert!(spline.2.iter().any(|p| (p.y - 10.0).abs() < 1e-6 && (p.z - 10.0).abs() < 1e-6), "{:?}", spline.2);
     let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
-    assert!(matches!(reopened.doc.find_feature("Spline1").unwrap().kind, FeatureKind::ModelCurve { def: ModelCurveDef::Spline { .. } }));
+    assert!(matches!(reopened.doc.find_feature("Spline1").unwrap().kind, FeatureKind::ModelCurve { def: ModelCurveDef::Spline { .. }, .. }));
 }
 
 #[test]
@@ -167,4 +167,41 @@ fn a_line_of_no_length_and_a_short_spline_are_refused() {
     let spline = fail(&mut s, "curve.spline", json!({"points": [point([0.0, 0.0, 0.0]), point([1.0, 0.0, 0.0])]}));
     assert!(spline.contains("3"), "{spline}");
     assert!(s.doc.features.is_empty());
+}
+
+#[test]
+fn model_curve_colour_round_trips_and_resets() {
+    let mut s = Session::default();
+    run(
+        &mut s,
+        "curve.line",
+        json!({"start": point([0.0, 0.0, 0.0]), "end": point([0.0, 0.0, 10.0]), "name": "Line1", "color": [200, 40, 80]}),
+    );
+    match &s.doc.find_feature("Line1").unwrap().kind {
+        FeatureKind::ModelCurve { color: Some(c), .. } => assert_eq!(*c, [200, 40, 80]),
+        other => panic!("{other:?}"),
+    }
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    match &reopened.doc.find_feature("Line1").unwrap().kind {
+        FeatureKind::ModelCurve { color: Some(c), .. } => assert_eq!(*c, [200, 40, 80]),
+        other => panic!("reopen: {other:?}"),
+    }
+    run(&mut s, "curve.set_color", json!({"feature": "Line1", "color": null}));
+    assert!(matches!(
+        &s.doc.find_feature("Line1").unwrap().kind,
+        FeatureKind::ModelCurve { color: None, .. }
+    ));
+    let after: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+    let row = after["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f.get("name") == Some(&json!("Line1")))
+        .unwrap();
+    assert!(row.get("color").is_none(), "reset colour stays omitted: {row}");
+    let mut plain = Session::default();
+    run(&mut plain, "curve.line", json!({"start": point([0.0, 0.0, 0.0]), "end": point([1.0, 0.0, 0.0]), "name": "Plain"}));
+    let legacy: Value = serde_json::from_str(&plain.doc.to_json()).unwrap();
+    let row = legacy["features"].as_array().unwrap().first().unwrap();
+    assert!(row.get("color").is_none(), "curves without an override omit colour: {row}");
 }

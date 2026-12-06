@@ -2,7 +2,7 @@
 //! sketch. Their reply is a [`super::features::FeatureResult`].
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::types::{ConstructionCommon, GeoRefParam, feature_common};
 
@@ -15,6 +15,8 @@ pub struct LineParams {
     pub start: GeoRefParam,
     /// The end, somewhere else, in the same forms as `start`.
     pub end: GeoRefParam,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
 }
@@ -28,6 +30,8 @@ pub struct SplineParams {
     /// or a fixed point `{"point": [x, y, z]}` in millimetres.
     #[schemars(length(min = 3, max = 64))]
     pub points: Vec<GeoRefParam>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
 }
@@ -42,6 +46,19 @@ pub struct ArcParams {
     pub through: GeoRefParam,
     /// The end.
     pub end: GeoRefParam,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
+}
+
+/// What `curve.set_color` returns.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CurveColorResult {
+    /// The model curves that were changed, by feature id.
+    pub features: Vec<u64>,
+    /// The colour stored on them now; null means each uses the default model-curve colour.
+    pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub param_warnings: Vec<String>,
 }

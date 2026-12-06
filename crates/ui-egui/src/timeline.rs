@@ -445,7 +445,7 @@ pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
             PointDef::AlongPath { .. } => "point_along_path",
             PointDef::Average { .. } => "c_midpoint",
         },
-        FeatureKind::ModelCurve { def } => match def {
+        FeatureKind::ModelCurve { def, .. } => match def {
             solidcraft_engine::doc::curve::ModelCurveDef::Line { .. } => "line",
             solidcraft_engine::doc::curve::ModelCurveDef::Spline { .. } => "spline",
             solidcraft_engine::doc::curve::ModelCurveDef::Arc { .. } => "arc3",

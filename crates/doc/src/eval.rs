@@ -6874,7 +6874,7 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>) -> u64
                 reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
             }
         }
-        FeatureKind::ModelCurve { def } => {
+        FeatureKind::ModelCurve { def, .. } => {
             for r in def.refs() {
                 reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
             }
@@ -25763,7 +25763,7 @@ fn eval_feature_kind(
             });
             Ok(())
         }
-        FeatureKind::ModelCurve { def } => {
+        FeatureKind::ModelCurve { def, color } => {
             let cst = construction_state(doc, st, f.component)?;
             let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
             let shape = def.resolve(&ctx)?;
@@ -25771,7 +25771,14 @@ fn eval_feature_kind(
             if samples.len() < 2 {
                 return Err(DocError::Invalid("the curve has no length".into()));
             }
-            st.model_curves.push(crate::curve::SolvedModelCurve { feature: f.id, component: f.component, name: f.name.clone(), shape, samples });
+            st.model_curves.push(crate::curve::SolvedModelCurve {
+                feature: f.id,
+                component: f.component,
+                name: f.name.clone(),
+                shape,
+                samples,
+                color: *color,
+            });
             Ok(())
         }
         FeatureKind::BoundaryFill { tools, planes, cells, operation, remove_tools } => {

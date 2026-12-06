@@ -159,6 +159,9 @@ pub struct SolvedModelCurve {
     pub shape: CurveShape,
     /// A polyline of the curve, for drawing and picking, in the same frame as `shape`.
     pub samples: Vec<Vec3>,
+    /// Per-curve colour override; `None` uses the default model-curve colour at draw time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
 }
 
 /// `p`, stored in `from`'s frame, as `to`'s frame has it.

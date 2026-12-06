@@ -38,6 +38,7 @@ impl Walk for String {}
 impl Walk for std::sync::Arc<str> {}
 impl Walk for bool {}
 impl Walk for u64 {}
+impl Walk for u8 {}
 impl Walk for i8 {}
 impl Walk for f64 {}
 impl Walk for usize {}
