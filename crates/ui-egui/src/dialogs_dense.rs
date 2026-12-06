@@ -788,6 +788,8 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         // The group switcher determines which path the pick row edits.
         crate::dialogs_frame::group_rows(host, d);
         picks_range(host, d, &app.session, 0..2, PickLayout::Inline);
+    } else if matches!(d.kind, Kind::Measure { .. }) {
+        picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Loft { .. } | Kind::Surface(crate::dialogs_surface::Surf::Loft { .. }))
         && super::targets::own_inputs_end(&d.inputs) > 5
     {
@@ -2221,10 +2223,20 @@ fn measure_spacing_rows(app: &SolveApp, host: &mut impl ToolBody, sp: &Value, du
 /// offers centre to centre, closest and farthest), its ΔX/Y/Z and the angle between two items;
 /// for three or more round items, their spacing ([`measure_spacing_rows`]).
 fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
+    crate::dialogs::sync_measure_direction_inputs(d);
     let along_mm = match &d.kind {
         Kind::Measure { result: Some(r), .. } => crate::dialogs::measure_along_direction_mm(app, d, r),
         _ => None,
     };
+    let along_label = crate::dialogs::measure_along_direction_label(app, d);
+    let direction_pick_range = match &d.kind {
+        Kind::Measure { spacing: false, direction_kind: 4, .. } => Some(1..2),
+        Kind::Measure { spacing: false, direction_kind: 5, .. } => Some(1..3),
+        _ => None,
+    };
+    if let Some(range) = direction_pick_range {
+        picks_range(host, d, &app.session, range, PickLayout::Inline);
+    }
     let Kind::Measure { result, show, dual_units, spacing, labels, save_param, param_name, direction_kind, .. } = &mut d.kind else {
         return;
     };
@@ -2241,6 +2253,25 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
             Field::toggle("spacing", tr!("measure.spacing_option"), spacing).target("measure:spacing"),
         ],
     );
+    if !*spacing {
+        let direction_labels: Vec<String> = crate::dialogs::MEASURE_DIRECTION_KINDS
+            .iter()
+            .map(|id| solidcraft_ui_text::tr_label(id).to_string())
+            .collect();
+        let direction_refs: Vec<&str> = direction_labels.iter().map(|s| s.as_str()).collect();
+        render(
+            host,
+            [Field::choice("measure_direction_kind", "ui.measure_feature.direction", direction_kind, &direction_refs)
+                .target("measure:direction_kind")],
+        );
+        if *direction_kind == 4 {
+            render(host, [Field::hint("measure_direction_pick", tr!("ui.measure_feature.direction_pick_hint"))]);
+        } else if *direction_kind == 5 {
+            render(host, [Field::hint("measure_direction_two_points", tr!("ui.measure_feature.direction_two_points_hint"))]);
+        } else if (1..4).contains(direction_kind) {
+            render(host, [Field::hint("measure_direction_axis", tr!("ui.measure_feature.direction_hint"))]);
+        }
+    }
     if !*spacing && !editing {
         render(
             host,
@@ -2248,10 +2279,7 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
                 .target("measure:save_param")],
         );
     }
-    if *save_param || editing {
-        let direction_labels: Vec<String> =
-            crate::dialogs::MEASURE_DIRECTION_KINDS.iter().map(|id| solidcraft_ui_text::tr_label(id).to_string()).collect();
-        let direction_refs: Vec<&str> = direction_labels.iter().map(|s| s.as_str()).collect();
+    if (*save_param || editing) && !*spacing {
         if editing {
             let param_label = solidcraft_ui_text::tr_label("ui.measure_feature.parameter_name");
             render(host, [Field::value("measure_param_name", param_label.as_ref(), param_name.as_str())]);
@@ -2267,21 +2295,6 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
                     },
                 )],
             );
-        }
-        render(
-            host,
-            [Field::choice("measure_direction_kind", "ui.measure_feature.direction", direction_kind, &direction_refs)
-                .target("measure:direction_kind")],
-        );
-        if *direction_kind == 4 {
-            render(host, [crate::tool_form::Field::hint("measure_direction_pick", tr!("ui.measure_feature.direction_pick_hint"))]);
-        } else if *direction_kind == 5 {
-            render(
-                host,
-                [crate::tool_form::Field::hint("measure_direction_two_points", tr!("ui.measure_feature.direction_two_points_hint"))],
-            );
-        } else if *direction_kind > 0 && *direction_kind < 4 {
-            render(host, [crate::tool_form::Field::hint("measure_direction_axis", tr!("ui.measure_feature.direction_hint"))]);
         }
     }
     let Some(r) = r else {
@@ -2350,10 +2363,10 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
     if let Some(angle) = r["angle_deg"].as_f64().filter(|_| r["items"].as_array().is_some_and(|items| items.len() == 2)) {
         rows.push(("angle".to_owned(), solidcraft_ui_text::tr_label("Angle").to_owned(), format!("{angle:.3}°"), None, true));
     }
-    if let Some(projected) = along_mm {
+    if let (Some(projected), Some(name)) = (along_mm, along_label) {
         rows.push((
             "along_direction".to_owned(),
-            tr!("ui.measure_feature.along_direction").to_owned(),
+            name,
             crate::prefs::show_measure(app, projected, 1, *dual_units),
             None,
             true,

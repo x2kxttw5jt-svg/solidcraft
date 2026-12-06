@@ -5813,9 +5813,25 @@ fn measure_dialog_inputs() -> Vec<SelInput> {
                 | selection::CLOUD_POINTS,
             true,
         ),
-        SelInput::new("ui.measure_feature.direction", AXIS_PICKS, false),
-        SelInput::new("ui.measure_feature.direction_second", points, false),
+        // Direction picks: shown inline in the measure panel, not as duplicate header rows.
+        SelInput::new("ui.measure_feature.direction_point_a", AXIS_PICKS, false),
+        SelInput::new("ui.measure_feature.direction_point_b", points, false),
     ]
+}
+
+/// Drop direction viewport picks that do not apply to the current direction mode.
+pub(crate) fn sync_measure_direction_inputs(d: &mut Dialog) {
+    let Kind::Measure { direction_kind, .. } = &d.kind else { return };
+    if let Some(inp) = d.inputs.get_mut(1) {
+        if *direction_kind == 0 || (1..=3).contains(direction_kind) {
+            inp.items.clear();
+        }
+    }
+    if let Some(inp) = d.inputs.get_mut(2) {
+        if *direction_kind != 5 {
+            inp.items.clear();
+        }
+    }
 }
 
 /// Whether OK should run `inspect.measure_feature` for this Measure dialog.
@@ -5865,6 +5881,26 @@ fn measure_between_param(show: Option<Shown>) -> &'static str {
 
 /// Unit direction for the Measure dialog's optional axis, when it can be resolved in the view.
 /// Projected distance along the optional measure direction, when a pair result is available.
+/// Full result-table label for the projected-distance row (for example `Along Z` or `Along Edge3`).
+pub(crate) fn measure_along_direction_label(app: &SolveApp, d: &Dialog) -> Option<String> {
+    let Kind::Measure { direction_kind, .. } = &d.kind else { return None };
+    if *direction_kind == 0 {
+        return None;
+    }
+    match *direction_kind {
+        1..=3 => Some(solidcraft_ui_text::tr_label(MEASURE_DIRECTION_KINDS[*direction_kind]).to_string()),
+        4 => {
+            let sel = sels(d, 1).first()?;
+            let names = app.preferences.origin_plane_names;
+            let inp = d.inputs.get(1)?;
+            let picked = selection_label(&app.session, names, d, inp, sel);
+            Some(tr!("ui.measure_feature.along_named", name = &picked))
+        }
+        5 => Some(solidcraft_ui_text::tr_label("ui.measure_feature.along_two_points_line").to_string()),
+        _ => None,
+    }
+}
+
 pub(crate) fn measure_along_direction_mm(app: &SolveApp, d: &Dialog, r: &Value) -> Option<f64> {
     let Kind::Measure { direction_kind, show, .. } = &d.kind else { return None };
     if *direction_kind == 0 {
@@ -6509,7 +6545,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             | Kind::Plastic(crate::dialogs_plastic::Pl::Rules { .. })
             | Kind::Sheet(crate::dialogs_sheet::Sm::Rules { .. })
     );
-    let fixed_width = manager && !chart_rule;
+    let fixed_width = (manager && !chart_rule) || matches!(d.kind, Kind::Measure { .. });
     let grow_key = egui::Id::unique(("sc_dialog_label_grow", raw_title));
     let label_grow = ctx.data(|data| data.get_temp::<f32>(grow_key)).unwrap_or(0.0).min((vp.width() - t.space_24 - card_width(&d)).max(0.0));
     let panel = crate::ui_kit::Panel::new(&heading, egui::Id::unique(("sc_dialog", title_of(&d))), anchor, drag_bounds, side, frame);
