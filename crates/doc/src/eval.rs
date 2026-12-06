@@ -17342,8 +17342,26 @@ fn feature_tools_with_constructor(
     let unnamed = |bodies: Vec<Body>| -> Vec<Traced> { bodies.into_iter().map(Traced::unnamed).collect() };
     match &f.kind {
         FeatureKind::Form { .. } => Ok(vec![form_tool(doc, vals, f, st)?.tool]),
-        FeatureKind::Extrude { sketch, profiles, extent, operation, targets, thin } => {
+        FeatureKind::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body: _, profile_edges: _, surface } => {
             let ss = constructor_profile_in_frame(doc, require_sketch(doc, st, sketch.0, "sketch")?, f)?;
+            if *surface && thin.is_none() {
+                if *operation != Operation::NewBody {
+                    return Err(DocError::Invalid(
+                        "not supported yet: a surface extrude from model edges with join, cut or intersect; use New Body".into(),
+                    ));
+                }
+                let curves: Vec<String> = match profiles {
+                    ProfileSel::Curves { loops, .. } => loops.iter().flatten().cloned().collect(),
+                    _ => return Err(DocError::Invalid("a surface extrude from edges needs the projected edge curves".into())),
+                };
+                let chains = surface::sheet_chains(&ss, None, &curves)?;
+                let off = extent.start_offset.as_deref().map(|e| val(vals, e, Kind::Length)).transpose()?.unwrap_or(0.0);
+                let d = val(vals, &extent.distance, Kind::Length)?;
+                let (a, b) = extent_sides(vals, extent, d, extent.direction, None, 1.0)?;
+                let body = kernel::extrude_sheet(&ss.plane, &chains, a + off, b + off)?;
+                let traced = crate::lineage::ChainRoles { sketch: &ss, chains: &chains }.tool(body);
+                return Ok(vec![traced]);
+            }
             let regions = match thin {
                 Some(thin) => thin_regions(vals, &ss, thin)?,
                 None if SLIVERS.with(|s| s.wanted.get()) => {

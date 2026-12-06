@@ -1208,6 +1208,9 @@ mod tests {
                     },
                     operation: crate::Operation::NewBody,
                     targets: vec![],
+                    profile_body: None,
+                    profile_edges: vec![],
+                    surface: false,
                 },
                 None,
             )
@@ -1483,6 +1486,9 @@ mod tests {
                     },
                     operation: crate::Operation::NewBody,
                     targets: vec![],
+                    profile_body: None,
+                    profile_edges: vec![],
+                    surface: false,
                 },
                 None,
             )

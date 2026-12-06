@@ -1667,7 +1667,7 @@ fn mutual_trim(st: &mut ModelState, i: usize, other: &str, keeps: kernel::TrimKe
 
 /// What a surface builder sweeps: the boundary loops of the picked profiles, then the picked
 /// curves chained end to end.
-fn sheet_chains(ss: &SolvedSketch, profiles: Option<&ProfileSel>, curves: &[String]) -> Result<Vec<Vec<Seg2>>> {
+pub(crate) fn sheet_chains(ss: &SolvedSketch, profiles: Option<&ProfileSel>, curves: &[String]) -> Result<Vec<Vec<Seg2>>> {
     let mut chains: Vec<Vec<Seg2>> = Vec::new();
     if let Some(sel) = profiles {
         for r in solidcraft_sketch::merge_regions(&select_profiles(ss, sel)?) {

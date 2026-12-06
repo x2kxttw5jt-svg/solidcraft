@@ -554,6 +554,9 @@ fn plate_doc() -> (Document, u64) {
             },
             operation: Operation::NewBody,
             targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
         },
         None,
     )
@@ -677,6 +680,9 @@ fn an_outline_closed_by_point_on_curve_tangent_joints_extrudes() {
             },
             operation: Operation::NewBody,
             targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
         },
         None,
     )
@@ -2391,6 +2397,9 @@ fn box_fillet_cut_timeline() {
             },
             operation: Operation::Cut,
             targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
         },
         None,
     )
@@ -3594,6 +3603,9 @@ fn a_split_of_a_body_of_two_pieces_gives_the_halves_of_both() {
             },
             operation: Operation::NewBody,
             targets: vec![],
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
         },
         None,
     )
@@ -4146,6 +4158,9 @@ fn an_extruded_ellipse_or_spline_is_one_wall_named_by_its_curve() {
         },
         operation: Operation::NewBody,
         targets: vec![],
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
     };
     for spline in [false, true] {
         let mut sk = Sketch::new();
@@ -6287,6 +6302,9 @@ fn capture_position_20644_isolation_for_to_object_mirror_pattern_plane_and_joint
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 thin: None,
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
             },
             Some("ToObj"),
         )
@@ -6645,6 +6663,9 @@ fn extrude_start_offset_caps_are_named_consistently_across_rotations() {
                     },
                     operation: Operation::NewBody,
                     targets: vec![],
+                    profile_body: None,
+                    profile_edges: vec![],
+                    surface: false,
                 },
                 Some("Plate"),
             )

@@ -6,6 +6,9 @@ body. For example, a rectangle extruded 20 mm becomes a rectangular block.
 - For a solid extrusion, finish a sketch with at least one closed region. Select
   the region you want, rather than an individual edge or point.
 - You can also select a planar face of an existing body instead of a sketch.
+- You can select edges on a body (a closed planar loop or an open chain). Closed
+  loops extrude as a solid profile; open chains need **Thin Extrude** or
+  **Surface** (uncapped sheet).
 - To add or remove material, an existing body must meet the extrusion. Choose
   **New Body** when you want an independent piece.
 - **Thin Extrude** uses sketch curves instead of filled regions; open chains are
