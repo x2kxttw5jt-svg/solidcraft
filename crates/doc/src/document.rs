@@ -3766,6 +3766,9 @@ pub enum FeatureKind {
         keep_more: Vec<Position>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         curves: Option<TrimCurves>,
+        /// Several tools applied in one trim. When non-empty, used instead of legacy single-tool fields.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tools: Vec<TrimTool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4282,6 +4285,19 @@ impl serde::Serialize for TrimCurves {
         }
         st.end()
     }
+}
+
+/// One cutting tool of [`FeatureKind::SurfaceTrim`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TrimTool {
+    Plane { plane: PlaneRef },
+    Face(FaceAt),
+    Body { body: BodyName },
+    Curves {
+        #[serde(flatten)]
+        curves: TrimCurves,
+    },
 }
 
 /// What of the tool body cuts in a Split Body by a face (#9305).

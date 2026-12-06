@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 pub(crate) use solidcore_record::Vec3;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
-use solidcraft_engine::doc::{AxisRef, Direction, ExtendTo, FaceAt, FeatureKind, Mat, PlaneRef, Position, ProfileSel, RuledCorners, RuledMode};
+use solidcraft_engine::doc::{AxisRef, Direction, ExtendTo, FaceAt, FeatureKind, Mat, PlaneRef, Position, ProfileSel, RuledCorners, RuledMode, TrimTool};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::kernel::{Construction, Continuity};
 
@@ -653,6 +653,100 @@ fn tool(app: &SolveApp, sel: Option<&Sel>) -> Result<(&'static str, Value), Stri
     }
 }
 
+/// One trim tool in the `tools` array the command accepts.
+fn trim_tool_value(app: &SolveApp, sel: &Sel) -> Result<Value, String> {
+    match sel {
+        Sel::Body { name } => Ok(json!({"kind": "body", "body": name})),
+        Sel::Plane { .. } | Sel::Face { .. } => {
+            let (key, v) = tool(app, Some(sel))?;
+            Ok(match key {
+                "plane" => json!({"kind": "plane", "plane": v}),
+                "tool" => json!({"kind": "face", "body": v["body"].clone(), "point": v["point"].clone()}),
+                _ => return Err(tr!(app, "ui.trim_one_tool").to_string()),
+            })
+        }
+        _ => Err(tr!(app, "ui.trim_one_tool").to_string()),
+    }
+}
+
+/// Sketch curves of one sketch, or each non-curve pick, as separate tools (in pick order).
+fn trim_tools_values(app: &SolveApp, picks: &[Sel], face_normal: bool, direction: Option<Vec3>) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    let mut curve_run: Vec<&Sel> = Vec::new();
+    let flush_curves = |run: &mut Vec<&Sel>, out: &mut Vec<Value>| -> Result<(), String> {
+        if run.is_empty() {
+            return Ok(());
+        }
+        let sketch = crate::dialogs::picks_sketch(app, run, None).ok_or_else(|| tr!(app, "ui.trim_curve_sketch").to_string())?;
+        let curves: Vec<String> = run.iter().filter_map(|x| if let Sel::SketchCurve { id, .. } = x { Some(id.clone()) } else { None }).collect();
+        if curves.len() != run.len() {
+            return Err(tr!(app, "ui.trim_one_tool").to_string());
+        }
+        let mut c = Map::from_iter([("kind".into(), json!("curves")), ("sketch".into(), json!(sketch)), ("curves".into(), json!(curves))]);
+        if face_normal {
+            c.insert("face_normal".into(), json!(true));
+        } else if let Some(d) = direction {
+            c.insert("direction".into(), pt(d));
+        }
+        out.push(Value::Object(c));
+        run.clear();
+        Ok(())
+    };
+    for sel in picks {
+        if let Sel::SketchCurve { sketch: sk, .. } = sel {
+            if !curve_run.is_empty() {
+                let same = crate::dialogs::picks_sketch(app, curve_run.as_slice(), None)
+                    .zip(crate::dialogs::picks_sketch(app, std::slice::from_ref(sel), None))
+                    .is_some_and(|(a, b)| a == b);
+                if !same {
+                    flush_curves(&mut curve_run, &mut out)?;
+                }
+            }
+            curve_run.push(sel);
+        } else {
+            flush_curves(&mut curve_run, &mut out)?;
+            out.push(trim_tool_value(app, sel)?);
+        }
+    }
+    flush_curves(&mut curve_run, &mut out)?;
+    Ok(out)
+}
+
+/// Picks for one stored trim tool (multi-tool trim).
+fn trim_tool_picks(app: &SolveApp, t: &TrimTool) -> Vec<Sel> {
+    match t {
+        TrimTool::Plane { plane } => tool_sel(app, plane, None).into_iter().collect(),
+        TrimTool::Face(f) => crate::dialogs::face_sel(&app.session, f.point.0).into_iter().collect(),
+        TrimTool::Body { body } => vec![Sel::Body { name: body.to_string() }],
+        TrimTool::Curves { curves: c } => {
+            let entries = c.entries();
+            if entries.is_empty() {
+                let st = crate::open_meshing::session_world(&app.session);
+                return st
+                    .sketch(c.sketch.0)
+                    .map(|ss| {
+                        ss.sketch
+                            .curves
+                            .iter()
+                            .filter(|k| !k.construction)
+                            .map(|k| crate::selection::curve_pick(&k.id, c.sketch.0, app.session.active_sketch))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            entries
+                .iter()
+                .filter_map(|e| match e {
+                    solidcraft_engine::doc::PathEntry::OfPathSketch(id) => {
+                        Some(crate::selection::curve_pick(id, c.sketch.0, app.session.active_sketch))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+}
+
 /// The sketch a splitting tool names: the sketch of the curve picked in the viewport (#17555).
 fn tool_sketch(app: &SolveApp, picks: &[Sel]) -> Option<u64> {
     picks.iter().find_map(|sel| match sel {
@@ -1167,32 +1261,37 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             } else {
                 need_trim(1, msg!("ui.trim_select_tool"))?;
                 let picks = items(inputs, 1);
-                let curves: Vec<String> =
-                    picks.iter().filter_map(|x| if let Sel::SketchCurve { id, .. } = x { Some(id.clone()) } else { None }).collect();
-                if curves.is_empty() {
-                    match picks {
-                        [Sel::Body { name }] => {
-                            p.insert("tool".into(), json!({"body": name}));
-                        }
-                        [one @ (Sel::Plane { .. } | Sel::Face { .. })] => {
-                            let (key, t) = tool(app, Some(one))?;
-                            p.insert(key.into(), t);
-                        }
-                        _ => return Err(tr!(app, "ui.trim_one_tool").to_string()),
-                    }
+                if picks.len() > 1 {
+                    let tools = trim_tools_values(app, picks, *face_normal, *direction)?;
+                    p.insert("tools".into(), json!(tools));
                 } else {
-                    if curves.len() != picks.len() {
-                        return Err(tr!(app, "ui.trim_one_tool").to_string());
+                    let curves: Vec<String> =
+                        picks.iter().filter_map(|x| if let Sel::SketchCurve { id, .. } = x { Some(id.clone()) } else { None }).collect();
+                    if curves.is_empty() {
+                        match picks {
+                            [Sel::Body { name }] => {
+                                p.insert("tool".into(), json!({"body": name}));
+                            }
+                            [one @ (Sel::Plane { .. } | Sel::Face { .. })] => {
+                                let (key, t) = tool(app, Some(one))?;
+                                p.insert(key.into(), t);
+                            }
+                            _ => return Err(tr!(app, "ui.trim_one_tool").to_string()),
+                        }
+                    } else {
+                        if curves.len() != picks.len() {
+                            return Err(tr!(app, "ui.trim_one_tool").to_string());
+                        }
+                        let sketch = crate::dialogs::picks_sketch(app, picks, None).ok_or_else(|| tr!(app, "ui.trim_curve_sketch").to_string())?;
+                        let mut c = Map::from_iter([("sketch".into(), json!(sketch)), ("curves".into(), json!(curves))]);
+                        // What the dialog does not show is kept as the feature was made (Edit Feature).
+                        if *face_normal {
+                            c.insert("direction".into(), json!("face_normal"));
+                        } else if let Some(d) = direction {
+                            c.insert("direction".into(), pt(*d));
+                        }
+                        p.insert("curves".into(), Value::Object(c));
                     }
-                    let sketch = crate::dialogs::picks_sketch(app, picks, None).ok_or_else(|| tr!(app, "ui.trim_curve_sketch").to_string())?;
-                    let mut c = Map::from_iter([("sketch".into(), json!(sketch)), ("curves".into(), json!(curves))]);
-                    // What the dialog does not show is kept as the feature was made (Edit Feature).
-                    if *face_normal {
-                        c.insert("direction".into(), json!("face_normal"));
-                    } else if let Some(d) = direction {
-                        c.insert("direction".into(), pt(*d));
-                    }
-                    p.insert("curves".into(), Value::Object(c));
                 }
             }
             ("surface.trim", Value::Object(p))
@@ -1649,11 +1748,15 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat) -> Option<(K
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceTrim { body, plane, tool, tool_body, keep, keep_more, curves, with, keep_with, stitch, extend } => {
+        FeatureKind::SurfaceTrim { body, plane, tool, tool_body, keep, keep_more, curves, tools: trim_tools, with, keep_with, stitch, extend } => {
             let faces = |pts: &mut dyn Iterator<Item = &Position>| -> Vec<Sel> { pts.filter_map(|p| crate::dialogs::face_sel(s, p.0)).collect() };
-            let tools: Vec<Sel> = match (with, curves) {
-                (Some(_), _) => Vec::new(),
-                (None, Some(c)) if c.curves.is_empty() => {
+            let tools: Vec<Sel> = if with.is_some() {
+                Vec::new()
+            } else if !trim_tools.is_empty() {
+                trim_tools.iter().flat_map(|t| trim_tool_picks(app, t)).collect()
+            } else {
+                match curves {
+                Some(c) if c.entries().is_empty() => {
                     let st = crate::open_meshing::session_world(s);
                     st.sketch(c.sketch.0)
                         .map(|ss| {
@@ -1666,18 +1769,34 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat) -> Option<(K
                         })
                         .unwrap_or_default()
                 }
-                (None, Some(c)) => c.curves.iter().map(|id| crate::selection::curve_pick(id, c.sketch.0, s.active_sketch)).collect(),
-                (None, None) => match tool_body {
+                Some(c) => c
+                    .entries()
+                    .iter()
+                    .filter_map(|e| match e {
+                        solidcraft_engine::doc::PathEntry::OfPathSketch(id) => {
+                            Some(crate::selection::curve_pick(id, c.sketch.0, s.active_sketch))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                None => match tool_body {
                     Some(body) => vec![Sel::Body { name: body.to_string() }],
                     None => tool_sel(app, plane, tool.as_ref()).into_iter().collect(),
                 },
+                }
+            };
+            let curve_opts = |c: &solidcraft_engine::doc::TrimCurves| (c.direction.map(|d| d.0), c.face_normal);
+            let (direction, face_normal) = if !trim_tools.is_empty() {
+                trim_tools.iter().find_map(|t| if let TrimTool::Curves { curves: c } = t { Some(curve_opts(c)) } else { None }).unwrap_or((None, false))
+            } else {
+                curves.as_ref().map(curve_opts).unwrap_or((None, false))
             };
             (
                 Surf::Trim {
                     extend: *extend,
                     stitch: *stitch,
-                    direction: curves.as_ref().and_then(|c| c.direction.map(|d| d.0)),
-                    face_normal: curves.as_ref().is_some_and(|c| c.face_normal),
+                    direction,
+                    face_normal,
                 },
                 vec![
                     vec![Sel::Body { name: body.to_string() }],
