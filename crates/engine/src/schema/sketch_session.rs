@@ -566,9 +566,9 @@ pub struct ConstructionParams {
 #[schemars(deny_unknown_fields, transform = curves_only)]
 pub struct CurveColourParams {
     /// The curves, by id.
-    #[serde(deserialize_with = "curves")]
-    #[schemars(with = "EntityIds")]
-    pub curves: EntityIds,
+    #[serde(default, deserialize_with = "curves", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<EntityIds>")]
+    pub curves: Option<EntityIds>,
     /// `#rrggbb`, `[r, g, b]` with values 0–255, or null to clear the colour override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,

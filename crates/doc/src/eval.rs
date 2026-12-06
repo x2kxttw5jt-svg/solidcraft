@@ -18790,7 +18790,6 @@ fn centerline_segments(doc: &Document, st: &ModelState, line: &crate::SweepRail,
     if line.curves.is_empty() {
         return Err(DocError::Invalid("a loft's centerline needs its curves".into()));
     }
-<<<<<<< HEAD
     if line.curves.iter().any(|entry| entry.model_id().is_some()) {
         if line.curves.iter().any(|entry| entry.model_id().is_none()) {
             return Err(DocError::Invalid("a loft's centerline is model curves or one sketch's curves, not both".into()));
@@ -18803,12 +18802,7 @@ fn centerline_segments(doc: &Document, st: &ModelState, line: &crate::SweepRail,
         }
         return Ok(segs);
     }
-    let cs = st
-        .sketch(line.sketch.0)
-        .ok_or_else(|| DocError::Unknown(format!("centerline sketch {} (it must come earlier in the timeline)", line.sketch)))?;
-=======
     let cs = require_sketch(doc, st, line.sketch.0, "centerline sketch")?;
->>>>>>> upstream/main
     let mapped = path_in_frame(doc, cs, consumer)?;
     // A centerline is one sketch's chain: its entries are curves of that sketch.
     let ids = line

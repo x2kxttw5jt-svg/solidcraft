@@ -5895,8 +5895,8 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
         cmd,
         CurveColourResult {
             curves: ids,
-            color: color.map(|c| c.flatten()),
-            weight: weight.map(|w| w.flatten()),
+            color,
+            weight,
             changed,
             sketch: info,
             param_warnings: Vec::new(),
@@ -6866,5 +6866,6 @@ mod symmetry_point_tests;
 #[path = "sketch_pierce_tests.rs"]
 mod pierce_tests;
 
+#[cfg(test)]
 #[path = "sketch_curve_display_tests.rs"]
 mod sketch_curve_display_tests;
