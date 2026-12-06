@@ -62,7 +62,7 @@ fn color_from_param(p: &Value, cmd: &str, key: &str) -> Result<Option<[u8; 3]>> 
 }
 
 fn model_curve_kind(def: ModelCurveDef, color: Option<[u8; 3]>) -> FeatureKind {
-    FeatureKind::ModelCurve { def, color }
+    FeatureKind::ModelCurve { def, color, start: None, end: None }
 }
 
 fn merge_color_on_create(p: &Value, cmd: &str, def: ModelCurveDef) -> Result<FeatureKind> {

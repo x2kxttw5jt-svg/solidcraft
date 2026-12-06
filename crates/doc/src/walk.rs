@@ -874,6 +874,69 @@ impl Walk for crate::curve::ModelCurveDef {
     construct_geometry!();
 }
 
+impl Walk for crate::curve_end::ModelCurveEndCondition {
+    fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
+        plane_exprs(vec![&self.anchor], f);
+    }
+    fn walk_exprs_mut<'a>(&'a mut self, f: &mut dyn FnMut(ExprItemMut<'a>)) {
+        plane_exprs_mut(vec![&mut self.anchor], f);
+    }
+    fn walk_geometry<'a>(&'a self, f: &mut dyn FnMut(GeoItem<'a>)) {
+        f(Geo::Construct(&self.anchor));
+        if let Some(r) = &self.reference {
+            walk_end_reference(r, f);
+        }
+    }
+    fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
+        f(Geo::Construct(&mut self.anchor));
+        if let Some(r) = &mut self.reference {
+            walk_end_reference_mut(r, f);
+        }
+    }
+}
+
+fn walk_end_reference(r: &crate::curve_end::ModelCurveEndReference, f: &mut dyn FnMut(GeoItem<'_>)) {
+    match r {
+        crate::curve_end::ModelCurveEndReference::Edge { at, name } => {
+            let g = GeoRef::Edge { at: *at, name: name.clone() };
+            f(Geo::Construct(&g));
+        }
+        crate::curve_end::ModelCurveEndReference::Face { at, name, .. } => {
+            let g = GeoRef::Face { at: *at, name: name.clone() };
+            f(Geo::Construct(&g));
+        }
+        crate::curve_end::ModelCurveEndReference::SketchCurve { sketch, curve } => {
+            let g = GeoRef::SketchCurve { sketch: *sketch, curve: curve.clone() };
+            f(Geo::Construct(&g));
+        }
+        crate::curve_end::ModelCurveEndReference::ModelCurve { feature: _ } => {}
+    }
+}
+
+fn walk_end_reference_mut(r: &mut crate::curve_end::ModelCurveEndReference, f: &mut dyn FnMut(GeoItemMut<'_>)) {
+    match r {
+        crate::curve_end::ModelCurveEndReference::Edge { at, name } => {
+            let mut g = GeoRef::Edge { at: *at, name: name.clone() };
+            f(Geo::Construct(&mut g));
+            *at = g.at;
+            *name = g.name;
+        }
+        crate::curve_end::ModelCurveEndReference::Face { at, name, .. } => {
+            let mut g = GeoRef::Face { at: *at, name: name.clone() };
+            f(Geo::Construct(&mut g));
+            *at = g.at;
+            *name = g.name;
+        }
+        crate::curve_end::ModelCurveEndReference::SketchCurve { sketch, curve } => {
+            let mut g = GeoRef::SketchCurve { sketch: *sketch, curve: curve.clone() };
+            f(Geo::Construct(&mut g));
+            *sketch = g.sketch;
+            *curve = g.curve;
+        }
+        crate::curve_end::ModelCurveEndReference::ModelCurve { feature: _ } => {}
+    }
+}
+
 impl Walk for PointDef {
     fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
         match self {

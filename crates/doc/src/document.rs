@@ -2061,6 +2061,12 @@ pub enum FeatureKind {
         /// construction geometry, or the preference override when set).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<[u8; 3]>,
+        /// Optional G0/G1/G2 constraint at the start (see [`crate::curve_end`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<crate::curve_end::ModelCurveEndCondition>,
+        /// Optional G0/G1/G2 constraint at the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<crate::curve_end::ModelCurveEndCondition>,
     },
     /// Split faces (at the given points) where a tool meets them, the solid unchanged: a plane,
     /// a face of a body (`tool`, its surface extended), a sketch's curves (`sketch`, swept

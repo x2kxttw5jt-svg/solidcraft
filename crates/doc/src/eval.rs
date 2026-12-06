@@ -27155,7 +27155,19 @@ fn eval_feature_kind(
             });
             Ok(())
         }
-        FeatureKind::ModelCurve { def, color } => {
+        FeatureKind::ModelCurve { def, color, start, end } => {
+            let line = matches!(def, crate::curve::ModelCurveDef::Line { .. });
+            let arc = matches!(def, crate::curve::ModelCurveDef::Arc { .. });
+            let spline = matches!(def, crate::curve::ModelCurveDef::Spline { .. });
+            for cond in [start.as_ref(), end.as_ref()].into_iter().flatten() {
+                crate::curve_end::validate_end(cond, line, arc, spline)
+                    .map_err(|m| DocError::Invalid(m.into()))?;
+                if crate::curve_end::reference_required(cond.continuity) {
+                    return Err(DocError::Invalid(
+                        "model curve G1/G2 end conditions are stored but not solved yet; the reference must stay valid for a later release".into(),
+                    ));
+                }
+            }
             let cst = construction_state(doc, st, f.component)?;
             let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
             let shape = def.resolve(&ctx)?;

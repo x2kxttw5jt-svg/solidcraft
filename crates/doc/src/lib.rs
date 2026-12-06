@@ -31,6 +31,7 @@ pub mod config;
 pub mod construct;
 pub mod csv;
 pub mod curve;
+pub mod curve_end;
 pub mod display_opacity;
 pub mod display_quality;
 pub mod display_units;

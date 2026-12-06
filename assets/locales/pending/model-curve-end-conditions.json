@@ -1,0 +1,16 @@
+{
+  "en": {
+    "ui.model_curve_end_start": "Start condition",
+    "ui.model_curve_end_end": "End condition",
+    "ui.model_curve_continuity_g0": "G0 (position)",
+    "ui.model_curve_continuity_g1": "G1 (tangent)",
+    "ui.model_curve_continuity_g2": "G2 (curvature)",
+    "ui.model_curve_end_reference": "Reference",
+    "ui.model_curve_end_flip": "Flip direction",
+    "ui.model_curve_end_reference_next": "Next",
+    "ui.model_curve_face_tangent_in_plane": "Tangent to face",
+    "ui.model_curve_face_tangent_normal": "Normal to face",
+    "ui.model_curve_g1_needs_reference": "G1 and G2 need a reference edge, curve, or face at this endpoint.",
+    "ui.model_curve_g2_face_unsupported": "G2 on a face is not supported yet."
+  }
+}
