@@ -3658,9 +3658,7 @@ fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Ve
             path_style,
         )
     } else {
-        let mesh = b.mesh();
         solidcraft_engine::doc::expand_edge_indices(
-            mesh.as_ref(),
             &b.body,
             &seeds,
             rule,

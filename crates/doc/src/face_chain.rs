@@ -1,11 +1,9 @@
 //! Associative face selection rules (NX-style face rule): seed face picks re-expand on rebuild.
 
 use serde::{Deserialize, Serialize};
-use solidcore_record::Vec3;
-use solidcraft_geom::Mesh;
+use solidcraft_kernel::api::record::Vec3;
 
 use crate::ModelBody;
-use crate::persistent_name;
 
 /// How face picks propagate from seeds on a body.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
@@ -67,23 +65,23 @@ fn single_faces(mb: &ModelBody, seeds: &[Vec3]) -> Result<Vec<(usize, Vec3)>, St
 }
 
 fn adjacent_faces(mb: &ModelBody, seeds: &[Vec3]) -> Result<Vec<(usize, Vec3)>, String> {
-    let mesh = mb.mesh();
     let seed_faces = single_faces(mb, seeds)?;
     let mut ring: std::collections::BTreeSet<usize> = seed_faces.iter().map(|(f, _)| *f).collect();
-    let seeds_in_ring: Vec<usize> = ring.iter().copied().collect();
-    for seed in seeds_in_ring {
-        for (edge_idx, edge_faces) in mesh.edge_faces.iter().enumerate() {
-            let (Some(&a), Some(&b)) = (edge_faces.first(), edge_faces.get(1)) else { continue };
-            let other = if a as usize == seed {
-                b as usize
-            } else if b as usize == seed {
-                a as usize
+    let topo = mb.body.topology();
+    for seed in ring.clone() {
+        for e in 0..topo.edge_count() {
+            let faces = topo.edge_faces(e);
+            if faces.len() != 2 {
+                continue;
+            }
+            let other = if faces[0] == seed {
+                faces[1]
+            } else if faces[1] == seed {
+                faces[0]
             } else {
                 continue;
             };
-            if mesh.edges.get(edge_idx).is_some() {
-                ring.insert(other);
-            }
+            ring.insert(other);
         }
     }
     order_faces(mb, seeds, &ring)
@@ -132,7 +130,6 @@ fn order_faces(mb: &ModelBody, seeds: &[Vec3], faces: &std::collections::BTreeSe
     Ok(out)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,15 +139,7 @@ mod tests {
     fn adjacent_face_ring_on_a_box_corner() {
         let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
         let mb = ModelBody::new("B".into(), body, 0);
-        let mesh = mb.mesh();
-        let mut seed = None;
-        for (i, e) in mesh.edges.iter().enumerate() {
-            if e.len() >= 2 && (e[0].z - 10.0).abs() < 1e-6 && (e[1].z - 10.0).abs() < 1e-6 {
-                seed = Some((i, (e[0] + e[1]) * 0.5));
-                break;
-            }
-        }
-        let (_, p) = seed.expect("rim");
+        let p = Vec3::new(5.0, 0.0, 10.0);
         let f = face_at(&mb, p).unwrap();
         let adjacent = expand_face_chain(&mb, &[p], FaceChainRule::Adjacent).unwrap();
         assert!(adjacent.iter().any(|(fi, _)| *fi == f));

@@ -13410,12 +13410,12 @@ fn blend_propagates_tangent_chain(kind: &FeatureKind) -> bool {
     }
 }
 
-fn expand_blend_edge_picks(body: &Body, mesh: &solidcraft_geom::Mesh, seeds: &[Vec3], kind: &FeatureKind) -> Result<Vec<Vec3>> {
+fn expand_blend_edge_picks(body: &Body, seeds: &[Vec3], kind: &FeatureKind) -> Result<Vec<Vec3>> {
     let (rule, options) = blend_edge_chain_rule(kind);
     let mut pts = match rule {
         crate::EdgeChainRule::Single => seeds.to_vec(),
         crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(DocError::from)?,
-        _ => crate::expand_edge_positions(body, mesh, seeds, rule, options, false).map_err(DocError::Invalid)?,
+        _ => crate::expand_edge_positions(body, seeds, rule, options, false).map_err(DocError::Invalid)?,
     };
     let between: &[crate::CurveChainBetween] = match kind {
         FeatureKind::Fillet { edge_chain_between, .. } | FeatureKind::Chamfer { edge_chain_between, .. } => {
@@ -13425,14 +13425,11 @@ fn expand_blend_edge_picks(body: &Body, mesh: &solidcraft_geom::Mesh, seeds: &[V
     };
     let reach = (body.size() * 1e-3).max(1e-3);
     for seg in between {
-        let indices = crate::edge_chain_between(mesh, body, *seg.start, *seg.end, seg.rule, seg.options, seg.side.alt_path)
+        let indices = crate::edge_chain_between(body, *seg.start, *seg.end, seg.rule, seg.options, seg.side.alt_path)
             .map_err(DocError::Invalid)?;
-        for i in indices {
-            if let Some(ep) = mesh.edges.get(i) {
-                let mid = ep.iter().fold(Vec3::ZERO, |s, p| s + *p) / ep.len().max(1) as f64;
-                if !pts.iter().any(|p| p.dist(mid) < reach) {
-                    pts.push(mid);
-                }
+        for mid in solidcraft_kernel::edge_middles(body, &indices).map_err(DocError::from)? {
+            if !pts.iter().any(|p| p.dist(mid) < reach) {
+                pts.push(mid);
             }
         }
     }
@@ -19182,9 +19179,7 @@ pub(crate) fn edge_path_segments(
     }
     let rule = chain_rule.unwrap_or(crate::EdgeChainRule::Single);
     let points = if rule.is_associative() {
-        let mesh = b.mesh();
-        crate::expand_edge_positions(&b.body, &mesh, &seeds, rule, chain_options, true)
-            .map_err(DocError::Invalid)?
+        crate::expand_edge_positions(&b.body, &seeds, rule, chain_options, true).map_err(DocError::Invalid)?
     } else {
         seeds
     };
@@ -27932,7 +27927,7 @@ fn eval_feature_kind(
                     .iter()
                     .all(|closed| *closed);
                 let beyond = if chain { Ok(Vec::new()) } else { chain_beyond_picks(&mb.body, picked_edges) };
-                let edges = expand_blend_edge_picks(&mb.body, &mb.mesh(), picked_edges, &f.kind)?;
+                let edges = expand_blend_edge_picks(&mb.body, picked_edges, &f.kind)?;
                 let mut note = None;
                 let propagated = edges.len() > picked;
                 // This body's edges' own radii, found by their resolved points.

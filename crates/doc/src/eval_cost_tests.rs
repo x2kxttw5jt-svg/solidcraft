@@ -787,6 +787,8 @@ fn a_pipe_keeps_its_result_when_a_feature_before_it_changes() {
                 path: curves,
                 path_body: None,
                 path_edges: Vec::new(),
+                path_chain_rule: None,
+                path_chain_options: Default::default(),
                 diameter: "4".into(),
                 wall: Some("1".into()),
                 operation: Operation::NewBody,
@@ -5995,6 +5997,9 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
             setbacks: Vec::new(),
             turn: Default::default(),
             tangent_chain: true,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
             edge_radii: Vec::new(),
         };
         let fillet = doc.add_feature(kind, None).unwrap();
@@ -12975,6 +12980,9 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
                     setbacks: Vec::new(),
                     turn: Default::default(),
                     tangent_chain: true,
+                    edge_chain_rule: None,
+                    edge_chain_options: Default::default(),
+                    edge_chain_between: Vec::new(),
                     edge_radii: Vec::new(),
                 },
                 Some("TooLargeFillet"),
@@ -13456,7 +13464,13 @@ fn bench_counterbore_hole_patterns_rect_6x6_and_circular_24() {
 fn a_face_feature_on_the_only_body_measures_no_box() {
     let mut doc = Document::new("one block");
     block(&mut doc, "A", Vec3::ZERO, [20.0, 20.0, 20.0]);
-    let kind = FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(10.0, 10.0, 20.0))], distance: "5".into(), body: None };
+    let kind = FeatureKind::OffsetFace {
+        faces: vec![FacePick(Vec3::new(10.0, 10.0, 20.0))],
+        distance: "5".into(),
+        body: None,
+        face_chain_rule: None,
+        face_chain_between: Vec::new(),
+    };
     let offset = doc.add_feature(kind, None).unwrap();
     let mut model = Model::new();
     let work = counted(|| model.evaluate(&doc));
@@ -13491,6 +13505,9 @@ fn filleted_plate_with_lugs(lug_centers: &[[f64; 2]]) -> Document {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: false,
+        edge_chain_rule: None,
+        edge_chain_options: Default::default(),
+        edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     doc.add_feature(fillet, Some("CornerFillets")).unwrap();

@@ -2,6 +2,7 @@
 
 use crate::dialogs::{self, Dialog, Kind};
 use crate::selection::ChainRuleCaps;
+use solidcraft_kernel::api::record::Vec3;
 use solidcraft_engine::Sel;
 use serde_json::{Map, Value, json};
 use solidcraft_engine::Session;
@@ -103,7 +104,7 @@ fn curve_pick(sel: &Sel) -> bool {
     matches!(sel, Sel::Edge { .. })
 }
 
-fn endpoints(start: &Sel, end: &Sel) -> Option<(solidcore_record::Vec3, solidcore_record::Vec3)> {
+fn endpoints(start: &Sel, end: &Sel) -> Option<(Vec3, Vec3)> {
     match (start, end) {
         (Sel::Edge { point: a, .. }, Sel::Edge { point: b, .. }) => Some((*a, *b)),
         (Sel::Face { point: a, .. }, Sel::Face { point: b, .. }) => Some((*a, *b)),
@@ -111,7 +112,7 @@ fn endpoints(start: &Sel, end: &Sel) -> Option<(solidcore_record::Vec3, solidcor
     }
 }
 
-fn point_json(p: solidcore_record::Vec3) -> Value {
+fn point_json(p: Vec3) -> Value {
     json!([p.x, p.y, p.z])
 }
 
@@ -120,11 +121,9 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
     if caps.curve && curve_pick(start) && curve_pick(end) {
         let Sel::Edge { body, .. } = edge_seed(start).or_else(|| edge_seed(end))? else { return None };
         let b = world.body(body.as_str())?;
-        let mesh = b.mesh();
         let rule = curve_rule(d);
         let (a, bpt) = endpoints(start, end)?;
         let indices = solidcraft_engine::doc::edge_chain_between(
-            mesh.as_ref(),
             &b.body,
             a,
             bpt,
@@ -133,11 +132,15 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
             alt_path(d),
         )
         .ok()?;
-        let m = b.mesh();
         return Some(
             indices
                 .into_iter()
-                .filter_map(|i| m.edges.get(i).map(|e| Sel::Edge { body: body.clone(), index: i, point: poly_mid(e) }))
+                .filter_map(|i| {
+                    solidcraft_kernel::edge_middle(&b.body, i)
+                        .ok()
+                        .flatten()
+                        .map(|point| Sel::Edge { body: body.clone(), index: i, point })
+                })
                 .collect(),
         );
     }
@@ -163,10 +166,6 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
 
 fn edge_seed(sel: &Sel) -> Option<&Sel> {
     matches!(sel, Sel::Edge { .. }).then_some(sel)
-}
-
-fn poly_mid(ep: &[solidcore_record::Vec3]) -> solidcore_record::Vec3 {
-    ep.iter().fold(solidcore_record::Vec3::ZERO, |s, p| s + *p) / ep.len().max(1) as f64
 }
 
 fn curve_rule(d: &Dialog) -> solidcraft_engine::doc::EdgeChainRule {
@@ -302,7 +301,7 @@ fn point_to_edge_sel(s: &Session, pt: &Value) -> Option<Sel> {
     crate::open_meshing::session_world(s).bodies.iter().find_map(|b| {
         let mesh = b.mesh();
         let idx = mesh.edges.iter().position(|e| {
-            let mid = e.iter().fold(solidcore_record::Vec3::ZERO, |s, p| s + *p) / e.len().max(1) as f64;
+            let mid = e.iter().fold(Vec3::ZERO, |s, p| s + *p) / e.len().max(1) as f64;
             {
                 let d = mid - p;
                 (d.x * d.x + d.y * d.y + d.z * d.z).sqrt() < 1e-3
