@@ -291,7 +291,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let bevel = |body: &kernel::Body, seams: &[Vec3]| super::chamfer_with(vals, body, seams, d, distance2, angle, *flip);
             round_seam(st, f, [a, b], *trim, *extend, &bevel)
         }
-        FeatureKind::SurfaceTrim { body, plane, tool, tool_body, keep, keep_more, curves, with, keep_with, stitch, extend } => {
+        FeatureKind::SurfaceTrim { body, plane, tool, tool_body, keep, keep_more, curves, tools, with, keep_with, stitch, extend } => {
             let i = st.bodies.iter().position(|b| &b.name == body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
             let picks: Vec<Vec3> = std::iter::once(keep.0).chain(keep_more.iter().map(|p| p.0)).collect();
@@ -306,7 +306,48 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             } else {
                 std::borrow::Cow::Borrowed(&*st)
             };
-            let trimmed = match (tool_body, tool, curves) {
+            let mut trimmed = mb.body.clone();
+            let apply_tool = |body: &kernel::Body, tool: &kernel::SplitTool| kernel::trim_keep(body, tool, keeps);
+            if !tools.is_empty() {
+                for t in tools {
+                    trimmed = match t {
+                        crate::TrimTool::Plane { plane: pr } => {
+                            apply_tool(&trimmed, &kernel::SplitTool::Plane(doc.resolve_plane_in(vals, pr, 0, f.component, Some(st))?))?
+                        }
+                        crate::TrimTool::Face(t) => {
+                            let tb = tst.body(&t.body).ok_or_else(|| DocError::Unknown(format!("body `{}`", t.body)))?;
+                            let (_, face) = tb
+                                .body
+                                .nearest_face(t.point.0)
+                                .filter(|(distance, _)| *distance <= crate::appearance::pick_tolerance(tb))
+                                .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the tool point", t.body)))?;
+                            apply_tool(&trimmed, &kernel::SplitTool::Face { body: &tb.body, face })?
+                        }
+                        crate::TrimTool::Body { body: name } => {
+                            if name == body {
+                                return Err(DocError::Invalid("the cutting sheet must be another body".into()));
+                            }
+                            let tb = tst.body(name).ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
+                            kernel::trim_sheet_keep(&trimmed, &tb.body, keeps)?
+                        }
+                        crate::TrimTool::Curves { curves: c } => {
+                            let wire =
+                                crate::curve_wire::CurveWire::with_default_sketch_curves(c.sketch, c.entries(), st)?;
+                            let (plane, chains) =
+                                crate::eval_curve_wire::planar_trim_chains(doc, st, &wire.entries, wire.home_sketch, f.component)?;
+                            if c.face_normal {
+                                kernel::trim_dropped_keep(&trimmed, &plane, &chains, keeps)?
+                            } else {
+                                apply_tool(
+                                    &trimmed,
+                                    &kernel::SplitTool::Curves { plane, curves: chains, along: c.direction.map(|d| d.0) },
+                                )?
+                            }
+                        }
+                    };
+                }
+            } else {
+                trimmed = match (tool_body, tool, curves) {
                 (Some(name), None, None) => {
                     if name == body {
                         return Err(DocError::Invalid("the cutting sheet must be another body".into()));
@@ -343,9 +384,10 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     }
                 }
                 (None, None, None) => {
-                    kernel::trim_keep(&mb.body, &kernel::SplitTool::Plane(doc.resolve_plane_in(vals, plane, 0, f.component, Some(st))?), keeps)?
+                    apply_tool(&trimmed, &kernel::SplitTool::Plane(doc.resolve_plane_in(vals, plane, 0, f.component, Some(st))?))?
                 }
-            };
+                };
+            }
             let made = Traced::step(trimmed, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(made);

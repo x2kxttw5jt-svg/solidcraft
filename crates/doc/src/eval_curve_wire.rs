@@ -2,7 +2,7 @@
 
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::{self as kernel};
-use solidcore_record::{Plane, Seg2, Vec3};
+use solidcore_record::{Seg2, Vec3};
 
 use crate::curve_wire::{PlanarLoop, WireRole};
 use crate::eval::{self, PathCurve, ReadFrames, chain_pieces, edge_path_segments, path_curves, path_points, path_segments_at, sketch_in_feature_frame};
