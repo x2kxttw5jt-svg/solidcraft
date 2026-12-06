@@ -90,6 +90,64 @@ pub fn chain(body: &Body, at: &[Vec3]) -> Result<Chain> {
 /// order), then every edge that continues one of them within `angle` radians at a shared vertex,
 /// and so on, stopping at a branch (`solidcore_ops::tangent::curve_chain_ordered`). Unlike a
 /// blend's chain ([`crate::tangent_chain_edges`]) the faces play no part.
+/// The edges of `body` that share vertices with the seed edges, walking from each seed and
+/// stopping where a vertex has more than one unused continuation (a branch).
+pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
+    body.require_brep("an edge chain")?;
+    let r = body.record();
+    let count = r.edges.len();
+    if seeds.is_empty() || seeds.len() > 10_000 || seeds.iter().any(|&e| e >= count) {
+        return Err(KernelError::Invalid("pick 1 to 10000 edges of the body".into()));
+    }
+    let mut at_vertex: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+    for (e, edge) in r.edges.iter().enumerate() {
+        for v in edge.vertices {
+            at_vertex.entry(v).or_default().push(e);
+        }
+    }
+    let mut in_chain = std::collections::BTreeSet::new();
+    let mut ordered = Vec::new();
+    let walk_from = |start_e: usize, from_v: u32, in_chain: &mut std::collections::BTreeSet<usize>, r: &solidcore_record::brep::Brep| -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut prev_e = start_e;
+        let mut v = from_v;
+        loop {
+            let Some(edges) = at_vertex.get(&v) else { break };
+            let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
+            if candidates.len() != 1 {
+                break;
+            }
+            let e = candidates[0];
+            if !in_chain.insert(e) {
+                break;
+            }
+            out.push(e);
+            prev_e = e;
+            let Some(edge) = r.edges.get(e) else { break };
+            v = if edge.vertices[0] == v { edge.vertices[1] } else { edge.vertices[0] };
+        }
+        out
+    };
+    for &seed in seeds {
+        if !in_chain.insert(seed) {
+            continue;
+        }
+        let Some(edge) = r.edges.get(seed) else { return Err(KernelError::Invalid("a seed edge reference".into())) };
+        let mut leg_backward = walk_from(seed, edge.vertices[0], &mut in_chain, r);
+        leg_backward.reverse();
+        let leg_forward = walk_from(seed, edge.vertices[1], &mut in_chain, r);
+        let mut chain = leg_backward;
+        chain.push(seed);
+        chain.extend(leg_forward);
+        for e in chain {
+            if !ordered.contains(&e) {
+                ordered.push(e);
+            }
+        }
+    }
+    Ok(ordered)
+}
+
 pub fn curve_chain_of_edges(body: &Body, edges: &[usize], angle: f64) -> Result<Vec<usize>> {
     body.require_brep("an edge chain")?;
     let count = body.record().edges.len();

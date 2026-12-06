@@ -787,6 +787,8 @@ fn a_pipe_keeps_its_result_when_a_feature_before_it_changes() {
                 path: curves,
                 path_body: None,
                 path_edges: Vec::new(),
+                path_chain_rule: None,
+                path_chain_options: Default::default(),
                 diameter: "4".into(),
                 wall: Some("1".into()),
                 operation: Operation::NewBody,
@@ -2662,6 +2664,9 @@ fn a_mirror_of_a_round_with_nothing_placed_measures_no_box() {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     let round = doc.add_feature(kind, None).unwrap();
@@ -2695,6 +2700,9 @@ fn the_first_edit_after_opening_keeps_the_features_of_other_bodies() {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     doc.add_feature(kind, None).unwrap();
@@ -6185,6 +6193,9 @@ fn round_of_every_edge(doc: &mut Document, body: &kernel::Body, radius: &str) ->
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: true,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     doc.add_feature(kind, None).unwrap()
@@ -6220,6 +6231,9 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
             setbacks: Vec::new(),
             turn: Default::default(),
             tangent_chain: true,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
             edge_radii: Vec::new(),
         };
         let fillet = doc.add_feature(kind, None).unwrap();
@@ -6284,6 +6298,9 @@ fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: true,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     let fillet = doc.add_feature(kind, None).unwrap();
@@ -6394,6 +6411,9 @@ fn a_round_refused_into_a_hollow_searches_for_the_largest_radius_that_fits() {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: true,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     let fillet = doc.add_feature(kind, None).unwrap();
@@ -7236,6 +7256,8 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
         body: Some("BlockB".into()),
         direction: String::new(),
         tangent_chain: false,
+        face_chain_rule: None,
+        face_chain_between: Vec::new(),
     };
     let mut seed = Model::new();
     seed.evaluate(&doc);
@@ -7364,7 +7386,13 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
         .unwrap();
     doc.feature_mut(pat_c).unwrap().component = comp_c;
     let offset_kind =
-        FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(140.0, 10.0, 4.0))], distance: "2".into(), body: Some("PlateC".into()) };
+        FeatureKind::OffsetFace {
+            faces: vec![FacePick(Vec3::new(140.0, 10.0, 4.0))],
+            distance: "2".into(),
+            body: Some("PlateC".into()),
+            face_chain_rule: None,
+            face_chain_between: Vec::new(),
+        };
     seed.evaluate(&doc);
     let offset_names = face_point_names(&doc, &seed.state(), &offset_kind, comp_c).unwrap();
     assert_eq!(offset_names.len(), 1);
@@ -7388,6 +7416,9 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             Some("FilletC"),
@@ -8677,6 +8708,9 @@ fn parallel_pattern_mirror_fillet_scale_move_and_cut_are_deterministic() {
             setbacks: Vec::new(),
             turn: Default::default(),
             tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
             edge_radii: Vec::new(),
         },
         None,
@@ -10198,6 +10232,9 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             Some("BaseFillet"),
@@ -10215,6 +10252,9 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 flip: false,
                 body: Some("BasePlate".into()),
                 tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
             },
             Some("BaseChamfer"),
         )
@@ -10247,6 +10287,8 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 body: Some("BaseCup".into()),
                 direction: String::new(),
                 tangent_chain: false,
+                face_chain_rule: None,
+        face_chain_between: Vec::new(),
             },
             Some("BaseCupShell"),
         )
@@ -10319,6 +10361,9 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             Some("ArmFillet"),
@@ -10336,6 +10381,9 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 flip: false,
                 body: Some("ArmBar".into()),
                 tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
             },
             Some("ArmChamfer"),
         )
@@ -10625,6 +10673,9 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
                     setbacks: Vec::new(),
                     turn: Default::default(),
                     tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                     edge_radii: Vec::new(),
                 },
                 None,
@@ -10926,6 +10977,9 @@ fn bench_placement_reuse_parametric() {
                     setbacks: Vec::new(),
                     turn: Default::default(),
                     tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                     edge_radii: Vec::new(),
                 },
                 Some(&format!("Fillet{i}")),
@@ -10943,6 +10997,9 @@ fn bench_placement_reuse_parametric() {
                     flip: false,
                     body: Some(body_name.into()),
                     tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                 },
                 Some(&format!("Chamfer{i}")),
             )
@@ -11064,6 +11121,8 @@ fn planar_sweep_path_sketch_in_moved_component_recomputes_and_matches_fresh() {
                 path: vec![PathEntry::OfPathSketch("p".into())],
                 path_body: None,
                 path_edges: Vec::new(),
+        path_chain_rule: None,
+        path_chain_options: Default::default(),
                 orientation: SweepOrientation::Perpendicular,
                 twist: None,
                 scale: None,
@@ -11106,6 +11165,8 @@ fn planar_sweep_of_sketch_path_entry_in_moved_component_recomputes_and_matches_f
                 path: vec![PathEntry::OfSketch { sketch: SketchId(c2_path), curve: "seg".into() }],
                 path_body: None,
                 path_edges: Vec::new(),
+                path_chain_rule: None,
+                path_chain_options: Default::default(),
                 orientation: SweepOrientation::Perpendicular,
                 twist: None,
                 scale: None,
@@ -11148,6 +11209,8 @@ fn planar_sweep_rail_in_moved_component_recomputes_and_matches_fresh() {
                 path: vec![PathEntry::OfPathSketch("up".into())],
                 path_body: None,
                 path_edges: Vec::new(),
+                path_chain_rule: None,
+                path_chain_options: Default::default(),
                 orientation: SweepOrientation::Perpendicular,
                 twist: None,
                 scale: None,
@@ -11370,6 +11433,8 @@ fn moving_unrelated_component_preserves_planar_sweep_cache() {
                 path: vec![PathEntry::OfPathSketch("p".into())],
                 path_body: None,
                 path_edges: Vec::new(),
+        path_chain_rule: None,
+        path_chain_options: Default::default(),
                 orientation: SweepOrientation::Perpendicular,
                 twist: None,
                 scale: None,
@@ -11411,6 +11476,8 @@ fn moving_parent_assembly_containing_both_components_preserves_cache() {
                 path: vec![PathEntry::OfPathSketch("p".into())],
                 path_body: None,
                 path_edges: Vec::new(),
+        path_chain_rule: None,
+        path_chain_options: Default::default(),
                 orientation: SweepOrientation::Perpendicular,
                 twist: None,
                 scale: None,
@@ -11448,6 +11515,8 @@ fn same_component_planar_path_sketch_has_zero_placement_digest_and_preserves_cac
                 path: vec![PathEntry::OfPathSketch("p".into())],
                 path_body: None,
                 path_edges: Vec::new(),
+        path_chain_rule: None,
+        path_chain_options: Default::default(),
                 orientation: SweepOrientation::Perpendicular,
                 twist: None,
                 scale: None,
@@ -12018,6 +12087,9 @@ fn shared_evaluation_reuses_body_transfers_and_falls_back_when_crossed() {
                     setbacks: Vec::new(),
                     turn: Default::default(),
                     tangent_chain: false,
+            edge_chain_rule: None,
+            edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                     edge_radii: Vec::new(),
                 },
                 Some("ArmFillet"),
@@ -13142,6 +13214,9 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
                     setbacks: Vec::new(),
                     turn: Default::default(),
                     tangent_chain: true,
+                    edge_chain_rule: None,
+                    edge_chain_options: Default::default(),
+                    edge_chain_between: Vec::new(),
                     edge_radii: Vec::new(),
                 },
                 Some("TooLargeFillet"),
@@ -13623,7 +13698,13 @@ fn bench_counterbore_hole_patterns_rect_6x6_and_circular_24() {
 fn a_face_feature_on_the_only_body_measures_no_box() {
     let mut doc = Document::new("one block");
     block(&mut doc, "A", Vec3::ZERO, [20.0, 20.0, 20.0]);
-    let kind = FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(10.0, 10.0, 20.0))], distance: "5".into(), body: None };
+    let kind = FeatureKind::OffsetFace {
+        faces: vec![FacePick(Vec3::new(10.0, 10.0, 20.0))],
+        distance: "5".into(),
+        body: None,
+        face_chain_rule: None,
+        face_chain_between: Vec::new(),
+    };
     let offset = doc.add_feature(kind, None).unwrap();
     let mut model = Model::new();
     let work = counted(|| model.evaluate(&doc));
@@ -13658,6 +13739,9 @@ fn filleted_plate_with_lugs(lug_centers: &[[f64; 2]]) -> Document {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: false,
+        edge_chain_rule: None,
+        edge_chain_options: Default::default(),
+        edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
     };
     doc.add_feature(fillet, Some("CornerFillets")).unwrap();
