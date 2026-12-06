@@ -33,7 +33,8 @@ env:
 
 jobs:
   build:
-    if: ${{ !github.event.repository.private }}
+    # Forks publish the browser build via .github/workflows/fork-pages.yml (no release zips, no solidcraft-app sync).
+    if: ${{ !github.event.repository.private && !github.event.repository.fork }}
     outputs:
       web-size: ${{ steps.web-size.outcome }}
     # Blacksmith, as CI: the web app's release build outgrew 60 minutes on GitHub's 4-core runner.
