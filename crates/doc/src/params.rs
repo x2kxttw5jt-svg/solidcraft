@@ -188,6 +188,7 @@ impl Document {
                 sketch.constraints.iter().any(|c| c.driven && c.driven_param.is_some())
                     || sketch.wire_constraints.iter().any(|c| c.driven && c.driven_param.is_some())
             }
+            FeatureKind::Measure { .. } => f.param_names.first().is_some_and(|n| !n.is_empty()),
             _ => false,
         })
     }
@@ -197,20 +198,37 @@ impl Document {
         let marker = self.marker.unwrap_or(usize::MAX);
         let mut out = Vec::new();
         for (feature_index, f) in self.features.iter().enumerate() {
-            let FeatureKind::Sketch { sketch, .. } = &f.kind else { continue };
             let active = feature_index < marker && !f.suppressed;
-            for (cid, name, val, is_angle) in sketch.driven_dimensions() {
-                let value = val.filter(|v| v.is_finite()).map(|v| if is_angle { Value::angle(v) } else { Value::length(v) });
-                out.push(DrivenParam {
-                    name: name.to_string(),
-                    feature_index,
-                    feature_id: f.id,
-                    feature_name: f.name.clone(),
-                    constraint_id: cid.to_string(),
-                    value,
-                    is_angle,
-                    active,
-                });
+            match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => {
+                    for (cid, name, val, is_angle) in sketch.driven_dimensions() {
+                        let value = val.filter(|v| v.is_finite()).map(|v| if is_angle { Value::angle(v) } else { Value::length(v) });
+                        out.push(DrivenParam {
+                            name: name.to_string(),
+                            feature_index,
+                            feature_id: f.id,
+                            feature_name: f.name.clone(),
+                            constraint_id: cid.to_string(),
+                            value,
+                            is_angle,
+                            active,
+                        });
+                    }
+                }
+                FeatureKind::Measure { .. } => {
+                    let Some(name) = f.param_names.first().filter(|n| !n.is_empty()) else { continue };
+                    out.push(DrivenParam {
+                        name: name.clone(),
+                        feature_index,
+                        feature_id: f.id,
+                        feature_name: f.name.clone(),
+                        constraint_id: "measure".into(),
+                        value: None,
+                        is_angle: false,
+                        active,
+                    });
+                }
+                _ => {}
             }
         }
         out
@@ -223,6 +241,7 @@ impl Document {
                 sketch.constraints.iter().any(|c| c.driven && c.driven_param.as_deref() == Some(name))
                     || sketch.wire_constraints.iter().any(|c| c.driven && c.driven_param.as_deref() == Some(name))
             }
+            FeatureKind::Measure { .. } => f.param_names.first().is_some_and(|n| n == name),
             _ => false,
         })
     }
@@ -288,10 +307,18 @@ impl Document {
     pub(crate) fn driven_timeline_violations(&self) -> (BTreeMap<String, String>, Option<String>) {
         let mut driven_owner: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
         for (i, f) in self.features.iter().enumerate() {
-            if let FeatureKind::Sketch { sketch, .. } = &f.kind {
-                for (_, name, _, _) in sketch.driven_dimensions() {
-                    driven_owner.entry(name).or_insert((i, f.name.as_str()));
+            match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => {
+                    for (_, name, _, _) in sketch.driven_dimensions() {
+                        driven_owner.entry(name).or_insert((i, f.name.as_str()));
+                    }
                 }
+                FeatureKind::Measure { .. } => {
+                    if let Some(name) = f.param_names.first().filter(|n| !n.is_empty()) {
+                        driven_owner.entry(name.as_str()).or_insert((i, f.name.as_str()));
+                    }
+                }
+                _ => {}
             }
         }
         if driven_owner.is_empty() {
@@ -432,12 +459,11 @@ impl Document {
         let driven: Vec<&str> = self
             .features
             .iter()
-            .filter_map(|f| match &f.kind {
-                FeatureKind::Sketch { sketch, .. } => Some(sketch.driven_dimension_params()),
-                _ => None,
+            .flat_map(|f| match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => sketch.driven_dimension_params().into_iter().map(|n| n.as_str()).collect::<Vec<_>>(),
+                FeatureKind::Measure { .. } => f.param_names.first().filter(|n| !n.is_empty()).map(|n| n.as_str()).into_iter().collect(),
+                _ => Vec::new(),
             })
-            .flatten()
-            .map(String::as_str)
             .collect();
         let taken = numbers_after("d", self.taken_names().chain(driven));
         (1..=u64::MAX).filter(move |n| !taken.contains(n)).map(|n| format!("d{n}"))
@@ -483,10 +509,18 @@ impl Document {
             *taken.entry(name.clone()).or_default() += 1;
         }
         for f in &self.features {
-            if let FeatureKind::Sketch { sketch, .. } = &f.kind {
-                for name in sketch.driven_dimension_params() {
-                    *taken.entry(name.clone()).or_default() += 1;
+            match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => {
+                    for name in sketch.driven_dimension_params() {
+                        *taken.entry(name.clone()).or_default() += 1;
+                    }
                 }
+                FeatureKind::Measure { .. } => {
+                    if let Some(name) = f.param_names.first().filter(|n| !n.is_empty()) {
+                        *taken.entry(name.clone()).or_default() += 1;
+                    }
+                }
+                _ => {}
             }
         }
         // `next` never goes down. Every `dN` with N below it is taken or in `freed` (the names
@@ -822,7 +856,7 @@ impl Document {
                 comment: self.param_comments.get(&d.name).cloned().unwrap_or_default(),
                 source: "driven",
                 feature: Some(d.feature_name),
-                input: Some("Driven Dimension"),
+                input: Some(if d.constraint_id == "measure" { "Measure" } else { "Driven Dimension" }),
                 favorite: self.favorites.contains(&d.name),
                 uses: Vec::new(),
                 used_by: used_by(&d.name),

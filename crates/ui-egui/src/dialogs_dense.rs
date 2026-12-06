@@ -789,6 +789,8 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         // The group switcher determines which path the pick row edits.
         crate::dialogs_frame::group_rows(host, d);
         picks_range(host, d, &app.session, 0..2, PickLayout::Inline);
+    } else if matches!(d.kind, Kind::Measure { .. }) {
+        picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Loft { .. } | Kind::Surface(crate::dialogs_surface::Surf::Loft { .. }))
         && super::targets::own_inputs_end(&d.inputs) > 5
     {
@@ -2057,11 +2059,16 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
         Kind::Gusset(k) => enter |= crate::dialogs_gusset::rows(app, host, k),
         Kind::FramePlate(k) => enter |= crate::dialogs_frame_plate::rows(app, host, k),
         Kind::Assembly(k) => enter |= crate::dialogs_assembly::rows(app, host, k, &mut d.inputs, &mut d.active),
-        Kind::Measure { result, show, dual_units, spacing, labels, .. } => {
-            let drawn = labels.hovered_axis;
-            measure_rows(app, host, result.as_ref(), show, dual_units, spacing, &mut labels.hovered_axis);
+        Kind::Measure { .. } => {
+            let drawn = match &d.kind {
+                Kind::Measure { labels, .. } => labels.hovered_axis,
+                _ => None,
+            };
+            measure_rows(app, host, d);
             // The view was painted before these rows: paint it again for the new hover.
-            if labels.hovered_axis != drawn {
+            if let Kind::Measure { labels, .. } = &d.kind
+                && labels.hovered_axis != drawn
+            {
                 host.request_repaint();
             }
         }
@@ -2258,23 +2265,71 @@ fn measure_spacing_rows(app: &SolveApp, host: &mut impl ToolBody, sp: &Value, du
 /// The measurement in the dialog: each item's size, then the distance (a pair of round items
 /// offers centre to centre, closest and farthest), its ΔX/Y/Z and the angle between two items;
 /// for three or more round items, their spacing ([`measure_spacing_rows`]).
-fn measure_rows(
-    app: &SolveApp,
-    host: &mut impl ToolBody,
-    r: Option<&Value>,
-    show: &mut Option<Shown>,
-    dual: &mut bool,
-    spacing: &mut bool,
-    hovered_axis: &mut Option<usize>,
-) {
-    *hovered_axis = None;
+fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
+    crate::dialogs::sync_measure_direction_inputs(d);
+    let along_mm = match &d.kind {
+        Kind::Measure { result: Some(r), .. } => crate::dialogs::measure_along_direction_mm(app, d, r),
+        _ => None,
+    };
+    let along_label = crate::dialogs::measure_along_direction_label(app, d);
+    let direction_pick_range = match &d.kind {
+        Kind::Measure { spacing: false, direction_kind: 4, .. } => Some(1..2),
+        Kind::Measure { spacing: false, direction_kind: 5, .. } => Some(1..3),
+        _ => None,
+    };
+    if let Some(range) = direction_pick_range {
+        picks_range(host, d, &app.session, range, PickLayout::Inline);
+    }
+    let Kind::Measure { result, show, dual_units, spacing, labels, save_param, param_name, direction_kind, .. } = &mut d.kind else {
+        return;
+    };
+    let r = result.as_ref();
+    let editing = d.editing.is_some();
+    if *spacing {
+        *save_param = false;
+    }
+    labels.hovered_axis = None;
     render(
         host,
         [
-            Field::toggle("dual_units", tr!("measure.dual_units"), dual).target("measure:dual_units"),
+            Field::toggle("dual_units", tr!("measure.dual_units"), dual_units).target("measure:dual_units"),
             Field::toggle("spacing", tr!("measure.spacing_option"), spacing).target("measure:spacing"),
         ],
     );
+    if !*spacing {
+        let direction_labels: Vec<String> =
+            crate::dialogs::MEASURE_DIRECTION_KINDS.iter().map(|id| solidcraft_ui_text::tr_label(id).to_string()).collect();
+        let direction_refs: Vec<&str> = direction_labels.iter().map(|s| s.as_str()).collect();
+        render(
+            host,
+            [Field::choice("measure_direction_kind", "ui.measure_feature.direction", direction_kind, &direction_refs)
+                .target("measure:direction_kind")],
+        );
+        if *direction_kind == 4 {
+            render(host, [Field::hint("measure_direction_pick", tr!("ui.measure_feature.direction_pick_hint"))]);
+        } else if *direction_kind == 5 {
+            render(host, [Field::hint("measure_direction_two_points", tr!("ui.measure_feature.direction_two_points_hint"))]);
+        } else if (1..4).contains(direction_kind) {
+            render(host, [Field::hint("measure_direction_axis", tr!("ui.measure_feature.direction_hint"))]);
+        }
+    }
+    if !*spacing && !editing {
+        render(host, [Field::toggle("measure_save_param", tr!("ui.measure_feature.save_as_parameter"), save_param).target("measure:save_param")]);
+    }
+    if (*save_param || editing) && !*spacing {
+        if editing {
+            let param_label = solidcraft_ui_text::tr_label("ui.measure_feature.parameter_name");
+            render(host, [Field::value("measure_param_name", param_label.as_ref(), param_name.as_str())]);
+        } else {
+            render(
+                host,
+                [Field::accessory(
+                    "measure_param_name",
+                    crate::tool_form::Accessory::InitialFocus { label: "ui.measure_feature.parameter_name", text: param_name, expression: false },
+                )],
+            );
+        }
+    }
     let Some(r) = r else {
         let hint = if *spacing { tr!("measure.spacing_hint") } else { tr("pick one or two vertices, edges or faces") };
         render(host, [crate::tool_form::Field::hint("measure", hint)]);
@@ -2288,18 +2343,18 @@ fn measure_rows(
         // Each item's diameter only: a row's own figures follow.
         for (i, it) in r["items"].as_array().into_iter().flatten().enumerate() {
             let label = tr!("measure.item", number = &(i + 1).to_string());
-            let size = crate::quick_measure::item_lines_with_units(app, it, *dual).into_iter().next().unwrap_or_default();
+            let size = crate::quick_measure::item_lines_with_units(app, it, *dual_units).into_iter().next().unwrap_or_default();
             let rows = [crate::tool_form::Report::line(&format!("measure_item_{i}_0"), format!("{label}  {size}"))];
             render(host, [Field::content(&format!("measured_item_{i}"), crate::tool_form::Content::Report(&rows))]);
         }
-        measure_spacing_rows(app, host, sp, *dual);
+        measure_spacing_rows(app, host, sp, *dual_units);
         return;
     }
-    let mm = |value: &Value| value.as_f64().map(|value| crate::prefs::show_measure(app, value, 1, *dual)).unwrap_or_default();
+    let mm = |value: &Value| value.as_f64().map(|value| crate::prefs::show_measure(app, value, 1, *dual_units)).unwrap_or_default();
     let mut rows = Vec::new();
     let mut measurements = Vec::new();
     for (i, item) in r["items"].as_array().into_iter().flatten().enumerate() {
-        for (k, line) in crate::quick_measure::item_lines_with_units(app, item, *dual).into_iter().enumerate() {
+        for (k, line) in crate::quick_measure::item_lines_with_units(app, item, *dual_units).into_iter().enumerate() {
             // Item descriptions include coordinate triples: keep the complete line wrapping
             // above the comparable results, without widening their value/action columns.
             let text = if k == 0 {
@@ -2329,17 +2384,20 @@ fn measure_rows(
             rows.push((
                 "distance".to_owned(),
                 solidcraft_ui_text::tr_label("Distance").to_owned(),
-                crate::prefs::show_measure(app, distance, 1, *dual),
+                crate::prefs::show_measure(app, distance, 1, *dual_units),
                 None,
                 true,
             ));
         }
         for (label, value) in AXIS_OFFSETS.into_iter().zip(axis_offsets(a, b)) {
-            rows.push((label.to_owned(), label.to_owned(), crate::prefs::show_measure(app, value, 1, *dual), None, true));
+            rows.push((label.to_owned(), label.to_owned(), crate::prefs::show_measure(app, value, 1, *dual_units), None, true));
         }
     }
     if let Some(angle) = r["angle_deg"].as_f64().filter(|_| r["items"].as_array().is_some_and(|items| items.len() == 2)) {
         rows.push(("angle".to_owned(), solidcraft_ui_text::tr_label("Angle").to_owned(), format!("{angle:.3}°"), None, true));
+    }
+    if let (Some(projected), Some(name)) = (along_mm, along_label) {
+        rows.push(("along_direction".to_owned(), name, crate::prefs::show_measure(app, projected, 1, *dual_units), None, true));
     }
     if rows.is_empty() {
         return;
@@ -2368,7 +2426,7 @@ fn measure_rows(
             "measure_results",
             crate::tool_form::Accessory::Readouts {
                 namespace: "measure",
-                wrapped: *dual,
+                wrapped: *dual_units,
                 rows: readouts,
                 chosen: &mut chosen,
                 hovered: &mut hovered,
@@ -2378,7 +2436,7 @@ fn measure_rows(
     if let Some((_, _, _, Some(selection), _)) = chosen.and_then(|i| rows.get(i)) {
         *show = Some(*selection);
     }
-    *hovered_axis = hovered.and_then(|i| rows.get(i)).and_then(|row| offset_axis(&row.0));
+    labels.hovered_axis = hovered.and_then(|i| rows.get(i)).and_then(|row| offset_axis(&row.0));
 }
 
 /// The rows of a pair's X, Y and Z offsets, in the Measure tool and in quick measurement.

@@ -261,6 +261,9 @@ pub mod mass_properties;
 mod material_properties;
 mod materials;
 mod measure_exact;
+mod measure_feature;
+#[cfg(test)]
+mod measure_feature_tests;
 pub(crate) mod measure_sel;
 mod measure_shape;
 mod mesh;

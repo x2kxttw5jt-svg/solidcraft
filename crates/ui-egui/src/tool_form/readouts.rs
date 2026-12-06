@@ -48,10 +48,11 @@ pub(super) fn show(
         }
         return;
     }
-    let width = rows.iter().map(|entry| ui_kit::ContentWidth::label(ui, &entry.value)).fold(ui_kit::row_height(), f32::max);
+    let name_width = rows.iter().map(|entry| ui_kit::ContentWidth::label(ui, &entry.name)).fold(ui_kit::row_height(), f32::max);
+    let value_width = rows.iter().map(|entry| ui_kit::ContentWidth::label(ui, &entry.value)).fold(ui_kit::row_height(), f32::max);
     let columns = [
-        ui_kit::Column::new(solidcraft_ui_text::tr_label("Name"), 1.0).flex(),
-        ui_kit::Column::new(solidcraft_ui_text::tr_label("Value"), 2.0).flex().min_content_width(width),
+        ui_kit::Column::new(solidcraft_ui_text::tr_label("Name"), 1.0).flex().min_content_width(name_width),
+        ui_kit::Column::new(solidcraft_ui_text::tr_label("Value"), 2.0).flex().min_content_width(value_width),
         ui_kit::Column::new("", 0.0).icon_only(),
     ];
     ui_kit::report_list(ui, id, ui_kit::table_row_height() * 10.0, &columns, "", |ui, table| {

@@ -112,6 +112,7 @@ pub const DOCUMENTED: &[&str] = &[
     "inspect.interference",
     "inspect.isocurve",
     "inspect.measure",
+    "inspect.measure_feature",
     "inspect.minimum_radius",
     "inspect.overhang",
     "inspect.section",
