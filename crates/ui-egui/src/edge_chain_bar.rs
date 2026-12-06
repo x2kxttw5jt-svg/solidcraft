@@ -1,80 +1,42 @@
 //! NX-style curve rule and face rule pickers over the viewport while a chaining command is active.
-use crate::{SolveApp, dialogs::Kind, ui_kit};
+use crate::{SolveApp, dialogs::Kind, selection::ChainRuleCaps, ui_kit};
 use egui::{Align2, Pos2, Rect};
 use serde_json::{Map, Value, json};
 use solidcraft_theme::Tokens;
 use ui_kit::Container;
 
-#[derive(Clone, Copy, Debug)]
-enum CurveMode {
-    Fillet,
-    Path { input: usize },
-}
-
-#[derive(Clone, Copy, Debug)]
-enum FaceMode {
-    Shell,
-    Draft,
-    DeleteFaces,
-    OffsetFaces,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum BarKind {
-    Curve(CurveMode),
-    Face(FaceMode),
-}
-
 pub(crate) fn hides_geometry_pick_chain(d: &crate::dialogs::Dialog, input: usize) -> bool {
-    active_bar(d).is_some_and(|bar| match bar {
-        BarKind::Curve(CurveMode::Fillet) => input == 0,
-        BarKind::Curve(CurveMode::Path { input: i }) => input == i,
-        _ => false,
-    })
+    let Some(caps) = d.inputs.get(input).and_then(|i| i.chain_rules) else {
+        return false;
+    };
+    if !caps.curve {
+        return false;
+    }
+    if d.active != input {
+        return false;
+    }
+    if let Some(inp) = d.inputs.get(input)
+        && inp.chain.is_some()
+    {
+        return true;
+    }
+    matches!(d.kind, Kind::Fillet { .. }) && input == 0
 }
 
 pub(crate) fn hides_shell_tangent_chain(d: &crate::dialogs::Dialog) -> bool {
-    matches!(active_bar(d), Some(BarKind::Face(FaceMode::Shell)))
+    active_caps(d).is_some_and(|c| c.face)
 }
 
-fn active_bar(d: &crate::dialogs::Dialog) -> Option<BarKind> {
-    if matches!(d.kind, Kind::Fillet { .. }) && d.active == 0 {
-        return Some(BarKind::Curve(CurveMode::Fillet));
-    }
-    if let Some(input) = path_chain_input(d) {
-        return Some(BarKind::Curve(CurveMode::Path { input }));
-    }
-    if matches!(d.kind, Kind::Shell { .. }) && d.active == 0 {
-        return Some(BarKind::Face(FaceMode::Shell));
-    }
-    if matches!(d.kind, Kind::Draft { .. }) && d.active == 0 {
-        return Some(BarKind::Face(FaceMode::Draft));
-    }
-    if matches!(d.kind, Kind::DeleteFaces { .. }) && d.active == 0 {
-        return Some(BarKind::Face(FaceMode::DeleteFaces));
-    }
-    if matches!(d.kind, Kind::OffsetFaces { .. }) && d.active == 0 {
-        return Some(BarKind::Face(FaceMode::OffsetFaces));
-    }
-    None
+fn active_caps(d: &crate::dialogs::Dialog) -> Option<ChainRuleCaps> {
+    d.inputs.get(d.active).and_then(|i| i.chain_rules).filter(|c| c.active())
 }
 
-fn bar(app: &SolveApp) -> Option<BarKind> {
+fn bar_caps(app: &SolveApp) -> Option<ChainRuleCaps> {
     if crate::render_workspace::active(app) {
         return None;
     }
-  let d = app.dialog.as_ref()?;
-    active_bar(d)
-}
-
-fn path_chain_input(d: &crate::dialogs::Dialog) -> Option<usize> {
-    if d.inputs.iter().enumerate().all(|(_, i)| i.chain.is_none()) {
-        return None;
-    }
-    if d.inputs.get(d.active).is_some_and(|i| i.chain.is_some()) {
-        return Some(d.active);
-    }
-    d.inputs.iter().position(|i| i.chain.is_some())
+    let d = app.dialog.as_ref()?;
+    active_caps(d)
 }
 
 const CURVE_SEGMENTS: [(&str, &str, &str, bool); 7] = [
@@ -108,45 +70,52 @@ fn face_segment_index(extra: &Map<String, Value>) -> usize {
     FACE_SEGMENTS.iter().position(|(name, ..)| *name == rule).unwrap_or(0)
 }
 
-fn apply_curve_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engine::Session, mode: CurveMode, index: usize) {
+fn curve_chain_on(d: &crate::dialogs::Dialog, input: usize) -> bool {
+    if let Some(inp) = d.inputs.get(input)
+        && inp.chain.is_some()
+    {
+        return inp.chain == Some(true);
+    }
+    matches!(d.kind, Kind::Fillet { chain: true, .. }) && input == 0
+}
+
+fn apply_curve_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engine::Session, input: usize, index: usize) {
     let name = CURVE_SEGMENTS.get(index).map(|(n, ..)| *n);
     let enabled = CURVE_SEGMENTS.get(index).is_some_and(|(_, _, _, on)| *on);
     if !enabled {
         return;
     }
-    match mode {
-        CurveMode::Fillet => {
-            let Kind::Fillet { chain, .. } = &mut d.kind else { return };
-            *chain = index != 0;
-            if index == 0 {
-                d.extra.remove("edge_chain_rule");
-            } else if let Some(rule) = name {
-                d.extra.insert("edge_chain_rule".into(), json!(rule));
-            }
-            d.extra.remove("tangent_chain");
-            d.sync_fillet_chain(session);
+    if matches!(d.kind, Kind::Fillet { .. }) && input == 0 {
+        let Kind::Fillet { chain, .. } = &mut d.kind else { return };
+        *chain = index != 0;
+        if index == 0 {
+            d.extra.remove("edge_chain_rule");
+        } else if let Some(rule) = name {
+            d.extra.insert("edge_chain_rule".into(), json!(rule));
         }
-        CurveMode::Path { input } => {
-            if index == 0 {
-                d.set_input_chain(session, input, false);
-                d.extra.remove("path_chain_rule");
-                return;
-            }
-            d.set_input_chain(session, input, true);
-            if let Some(rule) = name {
-                d.extra.insert("path_chain_rule".into(), json!(rule));
-            }
-            if let Some(inp) = d.inputs.get_mut(input)
-                && inp.chain == Some(true)
-            {
-                inp.chain_written.clear();
-            }
-            d.sync_input_chains(session);
-        }
+        d.extra.remove("tangent_chain");
+        d.sync_fillet_chain(session);
+        return;
     }
+    if index == 0 {
+        d.set_input_chain(session, input, false);
+        d.extra.remove("path_chain_rule");
+        d.sync_input_chains(session);
+        return;
+    }
+    d.set_input_chain(session, input, true);
+    if let Some(rule) = name {
+        d.extra.insert("path_chain_rule".into(), json!(rule));
+    }
+    if let Some(inp) = d.inputs.get_mut(input)
+        && inp.chain == Some(true)
+    {
+        inp.chain_written.clear();
+    }
+    d.sync_input_chains(session);
 }
 
-fn apply_face_segment(d: &mut crate::dialogs::Dialog, index: usize) {
+fn apply_face_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engine::Session, index: usize) {
     let Some((rule, ..)) = FACE_SEGMENTS.get(index) else { return };
     if *rule == "single" {
         d.extra.remove("face_chain_rule");
@@ -160,10 +129,12 @@ fn apply_face_segment(d: &mut crate::dialogs::Dialog, index: usize) {
         }
     }
     d.invalidate_face_chain_cache();
+    d.sync_fillet_chain(session);
+    d.sync_chain_pick_highlight(session);
 }
 
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
-    let Some(kind) = bar(app) else { return };
+    let Some(caps) = bar_caps(app) else { return };
     let Some(viewport) = app.viewport.rect else { return };
     let content = crate::shell::workspace_content(app, crate::shell::panel_bounds(app, viewport));
     if !content.is_positive() {
@@ -173,62 +144,82 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let anchor = ribbon_anchor(app, content);
     let free = content;
     let ctx = ui.ctx().clone();
-    let scenario_key = match kind {
-        BarKind::Curve(_) => "chain:curve-intent",
-        BarKind::Face(_) => "chain:face-intent",
-    };
-    crate::shell::register_panel(app, scenario_key, None);
-    let (title_key, mut segment, segments, states): (Option<&str>, usize, Vec<ui_kit::IconSegment>, Vec<bool>) = match kind {
-        BarKind::Curve(mode) => {
-            let d = app.dialog.as_ref().expect("bar implies dialog");
-            let seg = match mode {
-                CurveMode::Fillet => {
-                    match &d.kind {
-                        Kind::Fillet { chain, .. } => curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", *chain),
-                        _ => 0,
-                    }
-                }
-                CurveMode::Path { input } => {
-                    let inp = d.inputs.get(input).expect("path input");
-                    curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", inp.chain == Some(true))
-                }
-            };
-            let states: Vec<bool> = CURVE_SEGMENTS.iter().map(|(_, _, _, on)| !on).collect();
-            let segments: Vec<_> = CURVE_SEGMENTS
-                .iter()
-                .map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
-                .collect();
-            (Some("ui.curve_rule_title"), seg, segments, states)
-        }
-        BarKind::Face(_) => {
-            let d = app.dialog.as_ref().expect("bar implies dialog");
-            let segments: Vec<_> = FACE_SEGMENTS
-                .iter()
-                .map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
-                .collect();
-            let count = segments.len();
-            (Some("ui.face_rule_title"), face_segment_index(&d.extra), segments, vec![false; count])
-        }
-    };
-    let mut changed = false;
+    let d = app.dialog.as_ref().expect("bar implies dialog");
+    let input = d.active;
+    let mut curve_segment = curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", curve_chain_on(d, input));
+    let mut face_segment = face_segment_index(&d.extra);
+    let curve_segments: Vec<ui_kit::IconSegment> = CURVE_SEGMENTS
+        .iter()
+        .map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
+        .collect();
+    let curve_states: Vec<bool> = CURVE_SEGMENTS.iter().map(|(_, _, _, on)| !on).collect();
+    let face_segments: Vec<ui_kit::IconSegment> = FACE_SEGMENTS
+        .iter()
+        .map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
+        .collect();
+    let face_states = vec![false; face_segments.len()];
+    let dual = caps.curve && caps.face;
+    let scenario_curve = "chain:curve-intent";
+    let scenario_face = "chain:face-intent";
+    crate::shell::register_panel(app, if caps.curve { scenario_curve } else { scenario_face }, None);
+    let mut curve_changed = false;
+    let mut face_changed = false;
     let card = Container::navigation_card(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, |ui| {
-        ui.set_max_width(free.width().min(t.form_card_width * 2.8).max(0.0));
-        if let Some(title) = title_key {
-            ui.label(solidcraft_ui_text::tr(title));
-        }
-        ui_kit::row(ui, scenario_key, |ui| changed = ui_kit::segmented_icons(ui, &mut segment, &segments, &states));
+        let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
+        ui.set_max_width(max_w.max(0.0));
+        ui.horizontal(|ui| {
+            if caps.curve {
+                ui.vertical(|ui| {
+                    ui.label(solidcraft_ui_text::tr("ui.curve_rule_title"));
+                    ui_kit::row(ui, scenario_curve, |ui| {
+                        curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states)
+                    });
+                });
+            }
+            if caps.face {
+                if caps.curve {
+                    ui.add_space(t.space_4);
+                }
+                ui.vertical(|ui| {
+                    ui.label(solidcraft_ui_text::tr("ui.face_rule_title"));
+                    ui_kit::row(ui, scenario_face, |ui| {
+                        face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states)
+                    });
+                });
+            }
+        });
+        ui.add_space(t.space_2);
     });
-    if changed {
+    if curve_changed || face_changed {
         let session = &app.session;
         if let Some(d) = app.dialog.as_mut() {
-            match kind {
-                BarKind::Curve(mode) => apply_curve_segment(d, session, mode, segment),
-                BarKind::Face(_) => apply_face_segment(d, segment),
+            if curve_changed {
+                apply_curve_segment(d, session, input, curve_segment);
+            }
+            if face_changed {
+                apply_face_segment(d, session, face_segment);
             }
         }
     }
-    crate::shell::register_panel(app, scenario_key, Some(card.response.rect));
-    crate::scenario::publish_rect(scenario_key, card.response.rect);
+    let rect = card.response.rect;
+    if caps.curve {
+        let curve_rect = if dual {
+            Rect::from_min_max(rect.min, egui::pos2(rect.min.x + rect.width() * 0.55, rect.max.y))
+        } else {
+            rect
+        };
+        crate::shell::register_panel(app, scenario_curve, Some(curve_rect));
+        crate::scenario::publish_rect(scenario_curve, curve_rect);
+    }
+    if caps.face {
+        let face_rect = if dual {
+            Rect::from_min_max(egui::pos2(rect.min.x + rect.width() * 0.45, rect.min.y), rect.max)
+        } else {
+            rect
+        };
+        crate::shell::register_panel(app, scenario_face, Some(face_rect));
+        crate::scenario::publish_rect(scenario_face, face_rect);
+    }
 }
 
 fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
@@ -249,20 +240,22 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn fillet_dialog_shows_curve_rule_bar() {
+    fn fillet_dialog_shows_dual_rule_bars() {
         let mut h = Harness::new();
         h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
         h.frames(3);
         assert!(h.app.dialog.is_some());
         assert!(crate::scenario::rect_of("chain:curve-intent").is_some_and(|r| r.is_positive()));
+        assert!(crate::scenario::rect_of("chain:face-intent").is_some_and(|r| r.is_positive()));
         h.app.dialog = None;
     }
 
     #[test]
-    fn shell_dialog_shows_face_rule_bar() {
+    fn shell_dialog_shows_face_rule_bar_only() {
         let mut h = Harness::new();
         h.step(&json!({"call":"ui.start","params":{"command":"solid.shell"}})).unwrap();
         h.frames(3);
         assert!(crate::scenario::rect_of("chain:face-intent").is_some_and(|r| r.is_positive()));
+        assert!(crate::scenario::rect_of("chain:curve-intent").is_none());
     }
 }

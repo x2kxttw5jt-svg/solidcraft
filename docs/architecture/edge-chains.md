@@ -50,13 +50,16 @@ Implementation: `crates/doc/src/face_chain.rs` (`expand_face_chain`).
 ## UI
 
 While a command that uses associative chaining is open, a **floating rule bar** sits under the
-ribbon, centred over the viewport:
+ribbon, centred over the viewport. Each selection step declares what it accepts via
+[`SelInput::chain_rules`](../../crates/ui-egui/src/selection.rs): curve only, face only, or **both**
+side by side (independent rules). The bar follows the **active** step when a command has several
+inputs.
 
-- **Curve rule** on fillet/chamfer edge picks and on path inputs (sweep, pipe, path pattern) with
-  tangent chain. Segments: Single, Adjacent, Connected, Tangent, Face edges, Feature curves; sheet
-  boundary is shown disabled with a “planned” tooltip.
-- **Face rule** on shell, draft, delete face, and offset face while the faces input is active.
-  Segments: Single, Adjacent, Tangent, Feature, Body.
+- **Curve rule** — path inputs with tangent chain; edge/curve picks on dual steps (fillet, chamfer,
+  measure, thin extrude curves). Segments: Single … Feature curves; sheet boundary disabled.
+- **Face rule** — face-only steps (shell, draft, delete/offset face, extrude profiles). On dual
+  steps, face picks expand under the face rule and edge-consuming commands resolve them to edges
+  associatively. Segments: Single, Adjacent, Tangent, Feature, Body.
 
 Changing a rule updates the viewport highlight immediately and writes the same JSON fields the
 engine stores on OK. The fillet/chamfer dialog no longer duplicates chain controls when the curve

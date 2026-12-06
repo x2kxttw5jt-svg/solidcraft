@@ -1448,15 +1448,19 @@ impl Dialog {
                     wall_side: 0,
                     wall2: length_default(s, "1"),
                 },
-                vec![SelInput::new("Profiles", EXTRUDE_ACCEPT, true)],
+                vec![SelInput::new("Profiles", EXTRUDE_ACCEPT, true).face_chain_rules()],
             )
             .named(s.doc.unique_name("Extrude")),
             "solid.revolve" => Dialog::new(
                 Kind::Revolve { angle: "360 deg".into(), operation: 0, axis: None },
                 vec![SelInput::new("Profile", PROFILES | PLANAR_FACES, true), SelInput::new("Axis", AXIS_PICKS, false)],
             ),
-            "solid.fillet" => Dialog::new(fillet_kind(&fillet_radius_default(app), false), vec![SelInput::new("Edges", EDGES | FACES, true)]),
-            "solid.chamfer" => Dialog::new(fillet_kind(&length_default(s, "1"), true), vec![SelInput::new("Edges", EDGES | FACES, true)]),
+            "solid.fillet" => {
+                Dialog::new(fillet_kind(&fillet_radius_default(app), false), vec![SelInput::new("Edges", EDGES | FACES, true).dual_chain_rules()])
+            }
+            "solid.chamfer" => {
+                Dialog::new(fillet_kind(&length_default(s, "1"), true), vec![SelInput::new("Edges", EDGES | FACES, true).dual_chain_rules()])
+            }
             "solid.vertex_chamfer" => {
                 let (kind, inputs) = Kind::simple_start(id)?;
                 Dialog::new(crate::length_input::defaults(&s.doc, kind), inputs)
@@ -1472,6 +1476,7 @@ impl Dialog {
             }
             "solid.shell" => {
                 let (kind, inputs) = Kind::simple_start(id)?;
+                let inputs = inputs.into_iter().map(|i| if i.accept & FACES != 0 { i.face_chain_rules() } else { i }).collect();
                 let mut d = Dialog::new(crate::length_input::defaults(&s.doc, kind), inputs);
                 // Faces joined smoothly to the picked ones too.
                 d.extra.insert("face_chain_rule".into(), json!("tangent"));
@@ -1496,7 +1501,9 @@ impl Dialog {
                 Kind::ReplaceFace,
                 vec![SelInput::new("Faces", PLANAR_FACES, true), SelInput::new("Target", PLANES | PLANAR_FACES, false)],
             ),
-            "face.delete" => Dialog::new(Kind::DeleteFaces { heal: true }, vec![SelInput::new("Faces", FACES, true)]),
+            "face.delete" => {
+                Dialog::new(Kind::DeleteFaces { heal: true }, vec![SelInput::new("Faces", FACES, true).face_chain_rules()])
+            }
             "solid.boundary_fill" => {
                 Dialog::new(Kind::BoundaryFill { operation: 0, cells: Vec::new(), of: Vec::new() }, vec![SelInput::new("Tools", FILL_TOOLS, true)])
             }
@@ -1613,7 +1620,8 @@ impl Dialog {
                         | selection::SNAP_POINTS
                         | selection::CLOUD_POINTS,
                     true,
-                )],
+                )
+                .dual_chain_rules()],
             ),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
@@ -1763,7 +1771,7 @@ impl Dialog {
                     .or_else(|| crate::sketch_text::start(app, id))
                     .or_else(|| crate::sketch_text_move::start(app, id))
                     .or_else(|| crate::sketch_modify_ui::start(app, id))?;
-                Dialog::new(kind, inputs)
+                Dialog::new(kind, chain_rules_for_command(id, inputs))
             }
         };
         recall(app, &mut d);
@@ -1922,7 +1930,9 @@ impl Dialog {
                 }
                 // Fillets and chamfers take an edge with its tangent chain, as a pick does.
                 let picked = match (&d.kind, sel) {
-                    (Kind::Fillet { chain, .. }, _) => fillet_edges(s, sel, *chain),
+                    (Kind::Fillet { .. }, _) => {
+                        vec![sel.clone()]
+                    }
                     // One item per edge: a click selects all the pieces of an edge a seam splits,
                     // the clicked one first, and Measure takes that one.
                     (Kind::Measure { .. }, Sel::Edge { .. })
@@ -1940,6 +1950,9 @@ impl Dialog {
                     }
                 }
             }
+        }
+        if matches!(d.kind, Kind::Fillet { .. }) {
+            d.sync_fillet_chain(s);
         }
         Self::take_component_bodies(app, &mut d);
         // A primitive goes where a face or vertex is picked, standing on a planar face. The Box,
@@ -2392,24 +2405,17 @@ impl Dialog {
         }
     }
 
-    fn face_chain_commands(kind: &Kind, active: usize) -> bool {
-        match kind {
-            Kind::Shell { .. } => active == 0,
-            Kind::Draft { .. } | Kind::DeleteFaces { .. } | Kind::OffsetFaces { .. } => active == 0,
-            _ => false,
-        }
-    }
-
     /// Faces highlighted when a face chain rule is active. Inputs keep the user's seed picks.
     fn face_chain_highlight(&self, s: &Session) -> Option<std::sync::Arc<[Sel]>> {
-        if !Self::face_chain_commands(&self.kind, self.active) {
+        let caps = self.inputs.get(self.active).and_then(|i| i.chain_rules)?;
+        if !caps.face {
             return None;
         }
         let rule = face_chain_rule_key(&self.extra);
         if rule == "single" {
             return None;
         }
-        let picks = sels(self, 0);
+        let picks = sels(self, self.active);
         // A body alone is a closed hollow: no faces to chain, so the chip and highlights use the
         // body pick itself (#794). Returning an empty face list would show "0 selected".
         if picks.iter().all(|p| !matches!(p, Sel::Face { .. })) {
@@ -2459,8 +2465,27 @@ impl Dialog {
     }
 
     pub(crate) fn highlighted(&self, s: &Session) -> Vec<Sel> {
+        if let Some(items) = self.chain_pick_highlight(s) {
+            return items;
+        }
         self.face_chain_highlight(s).map_or_else(|| self.items(), |faces| faces.to_vec())
     }
+
+    /// Expanded curve/face picks for tools that keep seeds in `items` (Measure, Extrude).
+    fn chain_pick_highlight(&self, s: &Session) -> Option<Vec<Sel>> {
+        if matches!(self.kind, Kind::Fillet { .. }) {
+            return None;
+        }
+        let caps = self.inputs.get(self.active).and_then(|i| i.chain_rules)?;
+        let items = sels(self, self.active);
+        if items.is_empty() {
+            return None;
+        }
+        Some(expand_chain_highlight(s, &items, caps, &self.extra))
+    }
+
+    /// Rebuild fillet/chamfer edge highlights after a face or curve rule change.
+    pub(crate) fn sync_chain_pick_highlight(&mut self, _s: &Session) {}
 
     pub fn highlight_key(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -3024,12 +3049,7 @@ impl Dialog {
             }
             if is_fillet {
                 if !self.picked_edges.iter().any(|y| selection::same_item(y, &x)) {
-                    self.picked_edges.push(x.clone());
-                }
-                for y in fillet_edges(s, &x, chain) {
-                    if !inp.items.iter().any(|z| selection::same_item(z, &y)) {
-                        inp.items.push(y);
-                    }
+                    self.picked_edges.push(x);
                 }
             } else if !inp.items.iter().any(|y| selection::same_item(y, &x)) {
                 inp.items.push(x);
@@ -3064,6 +3084,9 @@ impl Dialog {
                 *at = None;
             }
         }
+        if is_fillet && accepted {
+            self.sync_fillet_chain(s);
+        }
         self.sync_thread(s);
         self.sync_material(s);
     }
@@ -3072,18 +3095,24 @@ impl Dialog {
     /// Tangent Chain is ticked or unticked.
     pub fn sync_fillet_chain(&mut self, s: &Session) {
         let Kind::Fillet { chain, .. } = &self.kind else { return };
-        let rule_key = fillet_rule_key(*chain, &self.extra).to_string();
-        if *chain == self.chain_applied && self.edge_chain_rule_synced.as_deref() == Some(rule_key.as_str()) {
+        let curve_rule = fillet_rule_key(*chain, &self.extra).to_string();
+        let face_rule = face_chain_rule_key(&self.extra).to_string();
+        let sync_key = format!("{curve_rule}|{face_rule}");
+        if *chain == self.chain_applied && self.edge_chain_rule_synced.as_deref() == Some(sync_key.as_str()) {
             return;
         }
         self.chain_applied = *chain;
-        self.edge_chain_rule_synced = Some(rule_key.clone());
+        self.edge_chain_rule_synced = Some(sync_key);
         // Ticked or unticked here, the box decides over an edited feature's saved choice.
         self.extra.remove("tangent_chain");
         let Some(inp) = self.inputs.first_mut() else { return };
         let mut items = Vec::new();
         for pick in &self.picked_edges {
-            for x in fillet_edges_for_rule(s, pick, &rule_key) {
+            let expanded = match pick {
+                Sel::Face { .. } => fillet_faces_for_rule(s, pick, &face_rule),
+                _ => fillet_edges_for_rule(s, pick, &curve_rule),
+            };
+            for x in expanded {
                 if !items.iter().any(|y| selection::same_item(y, &x)) {
                     items.push(x);
                 }
@@ -3327,6 +3356,101 @@ fn fillet_rule_key(chain: bool, extra: &serde_json::Map<String, serde_json::Valu
         return "single";
     }
     extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
+}
+
+fn face_chain_rule_enum(rule: &str) -> solidcraft_engine::doc::FaceChainRule {
+    match rule {
+        "tangent" => solidcraft_engine::doc::FaceChainRule::Tangent,
+        "adjacent" => solidcraft_engine::doc::FaceChainRule::Adjacent,
+        "feature" => solidcraft_engine::doc::FaceChainRule::Feature,
+        "body" => solidcraft_engine::doc::FaceChainRule::Body,
+        _ => solidcraft_engine::doc::FaceChainRule::Single,
+    }
+}
+
+fn face_sel_to_edges(s: &Session, body: &str, index: usize) -> Vec<Sel> {
+    let world = crate::open_meshing::session_world(s);
+    let Some(b) = world.body(body) else {
+        return Vec::new();
+    };
+    let m = b.mesh();
+    face_round_edges(b, index)
+        .into_iter()
+        .filter_map(|i| m.edges.get(i).map(|e| Sel::Edge { body: body.to_string(), index: i, point: polyline_mid(e) }))
+        .collect()
+}
+
+fn fillet_faces_for_rule(s: &Session, sel: &Sel, face_rule: &str) -> Vec<Sel> {
+    let Sel::Face { body, point, index, .. } = sel else {
+        return Vec::new();
+    };
+    let rule = face_chain_rule_enum(face_rule);
+    if !rule.is_associative() {
+        return face_sel_to_edges(s, body, *index);
+    }
+    let world = crate::open_meshing::session_world(s);
+    let Some(b) = world.body(body) else {
+        return Vec::new();
+    };
+    let Ok(chain) = solidcraft_engine::doc::expand_face_chain(b, &[*point], rule) else {
+        return face_sel_to_edges(s, body, *index);
+    };
+    let mut out = Vec::new();
+    for (fi, _) in chain {
+        for edge in face_sel_to_edges(s, body, fi) {
+            if !out.iter().any(|y| selection::same_item(y, &edge)) {
+                out.push(edge);
+            }
+        }
+    }
+    out
+}
+
+fn expand_chain_highlight(
+    s: &Session,
+    items: &[Sel],
+    caps: crate::selection::ChainRuleCaps,
+    extra: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<Sel> {
+    let curve_rule = extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent");
+    let face_rule = face_chain_rule_key(extra);
+    let curve_on = caps.curve && curve_rule != "single";
+    let face_on = caps.face && face_rule != "single";
+    if !curve_on && !face_on {
+        return items.to_vec();
+    }
+    let mut out = Vec::new();
+    for pick in items {
+        match pick {
+            Sel::Face { .. } if caps.face => {
+                if face_on {
+                    for x in fillet_faces_for_rule(s, pick, face_rule) {
+                        push_unique_sel(&mut out, x);
+                    }
+                } else {
+                    push_unique_sel(&mut out, pick.clone());
+                }
+            }
+            Sel::Edge { .. } | Sel::SketchCurve { .. } if caps.curve => {
+                let expanded = if curve_on {
+                    expand_rule_edges(s, pick, curve_rule, true)
+                } else {
+                    vec![pick.clone()]
+                };
+                for x in expanded {
+                    push_unique_sel(&mut out, x);
+                }
+            }
+            _ => push_unique_sel(&mut out, pick.clone()),
+        }
+    }
+    out
+}
+
+fn push_unique_sel(out: &mut Vec<Sel>, sel: Sel) {
+    if !out.iter().any(|y| selection::same_item(y, &sel)) {
+        out.push(sel);
+    }
 }
 
 fn fillet_edges_for_rule(s: &Session, sel: &Sel, rule: &str) -> Vec<Sel> {
@@ -7949,8 +8073,7 @@ fn fillet_face_params(s: &Session, p: &mut Value, picks: &[Sel], owner: Option<&
 
 /// The points a fillet or chamfer takes, grouped by the body each lies on, in the order the
 /// bodies were first picked. A picked face stands for its edges. A point is kept once per body (#12453).
-fn edges_by_body(s: &Session, picks: &[Sel]) -> Vec<(String, Vec<Vec3>)> {
-    let st = crate::open_meshing::session_world(s);
+fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str) -> Vec<(String, Vec<Vec3>)> {
     let mut groups: Vec<(String, Vec<Vec3>)> = Vec::new();
     let mut add = |body: &str, p: Vec3| {
         let i = match groups.iter().position(|(b, _)| b == body) {
@@ -7967,13 +8090,10 @@ fn edges_by_body(s: &Session, picks: &[Sel]) -> Vec<(String, Vec<Vec3>)> {
     for x in picks {
         match x {
             Sel::Edge { body, point, .. } => add(body.as_str(), *point),
-            Sel::Face { body, index, .. } => {
-                if let Some(b) = st.body(body) {
-                    let m = b.mesh();
-                    for e in face_round_edges(b, *index) {
-                        if let Some(p) = m.edges.get(e) {
-                            add(body.as_str(), polyline_mid(p));
-                        }
+            Sel::Face { .. } => {
+                for edge in fillet_faces_for_rule(s, x, face_rule) {
+                    if let Sel::Edge { body, point, .. } = edge {
+                        add(body.as_str(), point);
                     }
                 }
             }
@@ -9100,7 +9220,8 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let lone_edges = !*chain && !d.extra.contains_key("tangent_chain");
             let st = crate::open_meshing::session_world(s);
             // Faces stand for all their edges. Picks on several bodies are split per body below (#12453).
-            let edges: Vec<Value> = edges_by_body(s, sels(d, 0)).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
+            let face_rule = face_chain_rule_key(&d.extra);
+            let edges: Vec<Value> = edges_by_body(s, sels(d, 0), face_rule).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
             let seeds: Vec<Value> = if d.picked_edges.is_empty() {
                 edges.clone()
             } else {
@@ -9108,6 +9229,13 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     .iter()
                     .filter_map(|x| match x {
                         Sel::Edge { point, .. } => Some(pt(*point)),
+                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule)
+                            .into_iter()
+                            .next()
+                            .and_then(|e| match e {
+                                Sel::Edge { point, .. } => Some(pt(point)),
+                                _ => None,
+                            }),
                         _ => None,
                     })
                     .collect()
@@ -10454,7 +10582,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
     }
     // Picks on two or more bodies: one command per body, with that body's edges and its name (#12453).
     if matches!(d.kind, Kind::Fillet { .. }) {
-        let groups = edges_by_body(s, sels(d, 0));
+        let groups = edges_by_body(s, sels(d, 0), face_chain_rule_key(&d.extra));
         if groups.len() > 1 {
             if d.editing.is_some() {
                 return Err("pick edges on one body to edit this feature".into());
@@ -10520,10 +10648,28 @@ fn box_corner(s: &Session, fields: &[(&'static str, String)], p: Vec3, normal: O
 
 /// Switch an extrude's first input between profiles and faces, and (thin) profiles and curves;
 /// picks the other kind doesn't take are dropped.
+fn chain_rules_for_command(id: &str, inputs: Vec<SelInput>) -> Vec<SelInput> {
+    inputs
+        .into_iter()
+        .enumerate()
+        .map(|(i, inp)| {
+            if inp.accept & FACES == 0 {
+                return inp;
+            }
+            if matches!(id, "solid.draft" | "solid.offset_face") && i == 0 {
+                inp.face_chain_rules()
+            } else {
+                inp
+            }
+        })
+        .collect()
+}
+
 fn set_thin(inputs: &mut [SelInput], thin: bool) {
     if let Some(input) = inputs.first_mut() {
         input.accept = if thin { THIN_ACCEPT } else { EXTRUDE_ACCEPT };
         input.label = if thin { "Profiles/Curves" } else { "Profiles" };
+        input.chain_rules = Some(if thin { crate::selection::ChainRuleCaps::CURVE } else { crate::selection::ChainRuleCaps::FACE });
         input.items.retain(|x| match x {
             Sel::Profile { .. } => true,
             Sel::SketchCurve { .. } => thin,
