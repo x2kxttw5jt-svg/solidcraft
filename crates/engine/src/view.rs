@@ -756,6 +756,7 @@ fn sketch_lines_in(
     mut sampler: impl FnMut(&Sketch, usize, &Plane) -> Vec<Vec<Vec3>>,
     p: &Palette,
 ) -> Vec<(Vec<Vec3>, Rgb, bool)> {
+    let status_colours = active && !sk.view.custom_curve_colours;
     let mut out = Vec::new();
     let in_group: std::collections::HashSet<&str> =
         sk.groups.iter().flat_map(|b| b.curves.iter().chain(std::iter::once(&b.axis))).map(String::as_str).collect();
@@ -768,7 +769,9 @@ fn sketch_lines_in(
         }
         let determined_now = determined.get(i).copied().unwrap_or(false);
         let opened = open.as_ref().map(|inside| inside.get(i).copied().unwrap_or(false));
-        let col = if c.link.is_some() && !sk.is_text_curve(i) {
+        let col = if !status_colours {
+            sketch_curve_custom_colour(sk, i, c, active, determined_now, opened, &in_group, p)
+        } else if c.link.is_some() && !sk.is_text_curve(i) {
             if sk.is_lost_curve(i) { p.sketch_lost } else { p.sketch_projected }
         } else if c.fixed {
             p.sketch_locked
@@ -806,6 +809,8 @@ fn sketch_lines_in(
         // Curves drawn in a 3D sketch look like the sketch's own; included ones are references.
         let col = if w.fit.is_empty() {
             p.sketch_projected
+        } else if !status_colours {
+            if active { p.sketch } else { p.sketch_done }
         } else if active {
             p.sketch
         } else {
@@ -814,6 +819,53 @@ fn sketch_lines_in(
         out.push((w.pts.clone(), col, false));
     }
     out
+}
+
+/// Curve colour when the sketch uses custom colours (or is not being edited): overrides first,
+/// then line-type and reference colours, not constraint status.
+fn sketch_curve_custom_colour(
+    sk: &Sketch,
+    index: usize,
+    c: &solidcraft_sketch::Curve,
+    active: bool,
+    _determined: bool,
+    opened: Option<bool>,
+    in_group: &std::collections::HashSet<&str>,
+    p: &Palette,
+) -> Rgb {
+    if let Some([r, g, b]) = c.color {
+        return Rgb(r, g, b);
+    }
+    if c.link.is_some() && !sk.is_text_curve(index) {
+        return if sk.is_lost_curve(index) { p.sketch_lost } else { p.sketch_projected };
+    }
+    if c.fixed {
+        return p.sketch_locked;
+    }
+    if opened == Some(true) {
+        return p.sketch_group;
+    }
+    if opened == Some(false) {
+        return p.sketch_done;
+    }
+    if active && in_group.contains(c.id.as_str()) {
+        return p.sketch_group;
+    }
+    if c.centerline {
+        return p.sketch_centerline;
+    }
+    if c.construction {
+        return p.sketch_construction;
+    }
+    if active { p.sketch } else { p.sketch_done }
+}
+
+/// Sketch stroke width for curve `index`: construction curves are thinner; `weight` scales both.
+pub fn sketch_curve_stroke_weight(sk: &Sketch, index: usize) -> f32 {
+    let base = sk.curves.get(index).is_some_and(|c| c.construction || c.centerline);
+    let base = if base { 1.2 } else { 2.0 };
+    let scale = sk.curves.get(index).and_then(|c| c.weight).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(1.0);
+    base * scale
 }
 
 /// Should sketch curve `i` be drawn and picked? The Sketch Palette's two geometry toggles each

@@ -286,6 +286,12 @@ pub struct Curve {
     /// The control spline owning this polygon side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spline_control_polygon_of: Option<String>,
+    /// Appearance override while the sketch uses custom curve colours (sRGB 0–255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Line width as a multiple of the default sketch stroke (0.25…4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f32>,
 }
 
 impl Curve {
@@ -869,6 +875,10 @@ pub struct SketchView {
     /// 3D sketch: drawing may leave the sketch plane.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub three_d: bool,
+    /// Curves are drawn in their own colours while this sketch is being edited, instead of
+    /// constraint-status colours. Finished sketches always use their own colours.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom_curve_colours: bool,
 }
 
 /// Where a sketch's 2D geometry lies for its 3D curves ([`Sketch::frame`]): derived from the
@@ -1209,6 +1219,8 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1249,6 +1261,8 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1286,6 +1300,8 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -2456,6 +2472,8 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
         });
         Ok(self.curves.len() - 1)
     }

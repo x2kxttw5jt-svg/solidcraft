@@ -4364,7 +4364,8 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
                 || (app.preferences.dimension_rim && !faded && col == colors::SKETCH_FIXED);
             let colour = if conflicting { c4(tk.sketch_conflict) } else { sketch_color(&tk, col) };
             let colour = if faded { faded_colour(colour) } else { colour };
-            strokes.push((segs, sc.color(colour), if cons { 1.2 } else { 2.0 }, haloed));
+            let width = owners.get(k).map_or(2.0, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
+            strokes.push((segs, sc.color(colour), width, haloed));
         }
         // Active sketches retain their existing through-body display. Inactive sketches
         // can opt into the same behaviour in Preferences.

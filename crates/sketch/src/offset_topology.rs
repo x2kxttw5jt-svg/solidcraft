@@ -626,6 +626,8 @@ impl Sketch {
                     infinite: false,
                     spline_handle_of: None,
                     spline_control_polygon_of: None,
+                    color: None,
+                    weight: None,
                 });
                 outputs.push(output);
             }
@@ -782,6 +784,8 @@ impl Sketch {
                         infinite: role.flags.infinite,
                         spline_handle_of: None,
                         spline_control_polygon_of: None,
+                        color: None,
+                        weight: None,
                     });
                 }
                 outputs.push(role.output.clone());
