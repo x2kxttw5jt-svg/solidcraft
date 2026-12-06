@@ -2117,6 +2117,89 @@ fn revolve_axis_object_problem(o: &Value) -> Option<String> {
     }
 }
 
+/// Extrude's `along`, as `features::along_param` reads it before it looks anything up: X, Y, Z,
+/// `[x, y, z]` of numbers or unitless expressions, or a reference a revolve axis takes (a
+/// construction or origin axis, a straight sketch line, a straight or circular edge, or a
+/// cylinder, cone or torus face). Kept as given, for the handler. Whether the reference exists,
+/// and whether it is parallel to the profile, is checked by the handler and the rebuild.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtrudeAlongParam(pub Value);
+
+impl<'de> Deserialize<'de> for ExtrudeAlongParam {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = Value::deserialize(d)?;
+        let problem = extrude_along_problem(&v);
+        match problem {
+            Some(why) => Err(D::Error::custom(why)),
+            None => Ok(ExtrudeAlongParam(v)),
+        }
+    }
+}
+
+fn extrude_along_problem(v: &Value) -> Option<String> {
+    if crate::cmd::is_model_axis(v) {
+        return model_axis_problem(v).map(|msg| msg.replace("`axis`", "`along`"));
+    }
+    let pure_vector = match v {
+        Value::Array(_) => true,
+        Value::Object(o) => o.len() == 3 && ["x", "y", "z"].iter().all(|k| o.contains_key(*k)),
+        _ => false,
+    };
+    if pure_vector {
+        return crate::cmd::axis_expr_form(v).err().map(|why| whole(format!("`along`: {why}")));
+    }
+    match v {
+        Value::String(s) if !s.trim().is_empty() => None,
+        Value::String(_) => Some(whole("`along` must be a direction: X, Y, Z, [x, y, z], or an edge, axis or round face")),
+        Value::Object(o) if o.contains_key("dir") => match crate::cmd::axis_expr_form(o.get("dir").unwrap_or(&Value::Null)) {
+            Ok(_) => None,
+            Err(why) => Some(whole(format!("`along`: {why}"))),
+        },
+        Value::Object(_) => revolve_axis_object_problem(v).map(|msg| msg.replace("`axis`", "`along`")),
+        _ => Some(whole("`along` must be a direction: X, Y, Z, [x, y, z], or an edge, axis or round face")),
+    }
+}
+
+impl JsonSchema for ExtrudeAlongParam {
+    fn schema_name() -> Cow<'static, str> {
+        "ExtrudeAlong".into()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let point = generator.subschema_for::<Point3>();
+        let direction = generator.subschema_for::<AxisDirExpr>();
+        let id_or_name = generator.subschema_for::<IdOrName>();
+        let model_pick = json!({"anyOf": [{"required": ["edge"]}, {"required": ["face"]}]});
+        json_schema!({
+            "description": "The direction to extrude along, instead of the profile normal. X, Y or Z; [x, y, z] of numbers or unitless expressions such as \"-sin(t)\"; a construction or origin axis name; {\"sketch\"?: an id or name, \"curve\": an id} for a straight sketch line; {\"dir\": [x, y, z]}; or an edge or round face ({\"edge\": [x, y, z]} or {\"face\": [x, y, z]}, or as saved {\"type\": \"edge\" or \"face\", \"at\", \"name\"?}). The distance is measured along it. A pick is found again on each rebuild.",
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                direction,
+                {
+                    "type": "object",
+                    "properties": {"x": {"description": "Unitless x component"}, "y": {"description": "Unitless y component"}, "z": {"description": "Unitless z component"}},
+                    "required": ["x", "y", "z"],
+                    "not": model_pick
+                },
+                {
+                    "type": "object",
+                    "properties": {"dir": direction},
+                    "required": ["dir"],
+                    "not": model_pick
+                },
+                {
+                    "type": "object",
+                    "properties": {"sketch": id_or_name, "curve": {"type": "string"}},
+                    "required": ["curve"],
+                    "not": model_pick
+                },
+                picked_at("face", &point),
+                picked_at("edge", &point),
+                {"type": "object", "properties": {"type": {"enum": ["edge", "face", "world", "sketch_line", "sketch_curve"]}}, "required": ["type"]}
+            ]
+        })
+    }
+}
+
 /// Revolve's `axis`, as `features::axis_param` reads it before it looks anything up: a sketch
 /// line's id or name, `x` or `y` (also as `{type: "sketch_axis", axis}`), X, Y or Z, a
 /// construction axis's name (any text), `{type: "world", axis}`, `{sketch?, curve}` (a line of

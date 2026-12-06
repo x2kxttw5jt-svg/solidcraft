@@ -1480,7 +1480,7 @@ impl Dialog {
                     wall_side: 0,
                     wall2: length_default(s, "1"),
                 },
-                vec![SelInput::new("Profiles", EXTRUDE_ACCEPT, true)],
+                vec![SelInput::new("Profiles", EXTRUDE_ACCEPT, true), SelInput::new(EXTRUDE_ALONG, AXIS_PICKS, false).tip("ui.extrude_along_tip")],
             )
             .named(s.doc.unique_name("Extrude")),
             "solid.revolve" => Dialog::new(
@@ -7523,6 +7523,8 @@ pub(crate) fn roll_marker(app: &mut SolveApp, marker: Option<usize>) -> Result<(
 
 /// The pick input an extent of To Object adds (a face, vertex or point to go to).
 pub(crate) const TO_OBJECT: &str = "To Object";
+/// The extrude direction pick. Empty: the profile normal.
+pub(crate) const EXTRUDE_ALONG: &str = "ui.extrude_along";
 const FROM_OBJECT: &str = "From Object";
 /// The pick input the second side of Two Sides adds when its extent is To Object.
 pub(crate) const TO_OBJECT2: &str = "ui.extrude_to_object_2";
@@ -9206,6 +9208,11 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             if object_on(&d.inputs, FROM_OBJECT) {
                 common["from"] = object_point(&d.inputs, FROM_OBJECT).ok_or("select the object to extrude from")?;
+            }
+            if let Some(pick) = d.inputs.iter().find(|input| input.label == EXTRUDE_ALONG).and_then(|input| input.items.first()) {
+                common["along"] = along_pick_param(app, pick, sketch_of_extrude(app, d))?;
+            } else if let Some(saved) = d.extra.get("along") {
+                common["along"] = saved.clone();
             }
             // Join, Cut and Intersect use the bodies picked in Target Bodies. None picked: every body the
             // extrusion touches, with no default stored at OK (the box says so).
@@ -11110,6 +11117,42 @@ pub(crate) fn sketch_curve_axis(app: &SolveApp, sel: &Sel, profile_sketch: Optio
 
 /// The shared axis-pick serializer for Revolve and Coil. Sketch lines keep their owner so
 /// repeated curve ids in different sketches cannot select a different axis on evaluation.
+/// The extrude's Along pick as `solid.extrude`'s `along`: a live reference, not a frozen vector.
+fn along_pick_param(app: &SolveApp, sel: &Sel, profile_sketch: Option<u64>) -> Result<Value, String> {
+    match sel {
+        Sel::Axis { name } => Ok(json!(name)),
+        Sel::SketchCurve { id, sketch } => {
+            let owner = sketch.or(profile_sketch).or_else(|| picks_sketch(app, std::slice::from_ref(sel), None));
+            match owner {
+                Some(sketch) => Ok(json!({"sketch": sketch, "curve": id})),
+                None => Err("the direction line must be in a sketch".into()),
+            }
+        }
+        Sel::Edge { .. } | Sel::Face { .. } => {
+            if let Some(reference) = round_axis_ref(app, sel) {
+                return Ok(reference);
+            }
+            construct_ref(app, sel)
+        }
+        _ => Err(AXIS_PICK.into()),
+    }
+}
+
+/// The sketch whose profiles the extrude dialog has picked, or the sketch of the feature it edits.
+fn sketch_of_extrude(app: &SolveApp, d: &Dialog) -> Option<u64> {
+    let picked = sels(d, 0).iter().find_map(|sel| match sel {
+        Sel::Profile { sketch, .. } => Some(*sketch),
+        _ => None,
+    });
+    picked.or_else(|| {
+        let (id, _) = d.editing?;
+        match &app.session.doc.feature(id)?.kind {
+            FeatureKind::Extrude { sketch, .. } => Some(sketch.0),
+            _ => None,
+        }
+    })
+}
+
 fn selected_axis_param(app: &SolveApp, sel: &Sel, profile_sketch: Option<u64>) -> Result<Value, String> {
     match sel {
         Sel::Axis { name } => Ok(json!(name)),
@@ -11958,6 +12001,21 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 wall2: thin.as_ref().and_then(|t| t.thickness2.as_deref().map(str::to_string)).unwrap_or_else(|| length_default(s, "1")),
             };
             d.extra.insert("convention".into(), json!(extent.convention));
+            match &extent.along {
+                Some(solidcraft_engine::doc::ExtrudeAlong::Vector { dir }) => {
+                    d.extra.insert("along".into(), pt_expr(dir));
+                }
+                Some(solidcraft_engine::doc::ExtrudeAlong::Model { geo }) => {
+                    if let Some(sel) = saved_pick(s, geo) {
+                        if let Some(input) = d.inputs.iter_mut().find(|input| input.label == EXTRUDE_ALONG) {
+                            input.items = vec![sel];
+                        }
+                    } else if let Ok(value) = serde_json::to_value(geo) {
+                        d.extra.insert("along".into(), value);
+                    }
+                }
+                None => {}
+            }
             if extent.extend_to_face {
                 d.extra.insert("extend_to_face".into(), json!(true));
             }

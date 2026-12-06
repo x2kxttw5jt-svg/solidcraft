@@ -147,8 +147,15 @@ pub(super) fn local_geometry(f: &Feature, components: &HashMap<u64, u64>) -> boo
                 from_ref: _,
                 extend_to_face: _,
                 to_snapped_face: _,
+                along,
             } = extent;
-            to.is_none() && from.is_none() && !through_all && !through_all2 && to2.is_none() && components.get(&sketch.0) == Some(&f.component)
+            to.is_none()
+                && from.is_none()
+                && !through_all
+                && !through_all2
+                && to2.is_none()
+                && along_follows_only_parameters(along)
+                && components.get(&sketch.0) == Some(&f.component)
         }
         _ => false,
     }
@@ -164,6 +171,12 @@ fn no_edge_attachments(f: &Feature) -> bool {
 
 fn no_attachments(f: &Feature) -> bool {
     no_face_attachments(f) && no_edge_attachments(f)
+}
+
+/// A direction given as numbers or expressions travels with the feature. A picked edge, face or
+/// axis is found in the model, so the extrude is not placed from its own geometry alone.
+fn along_follows_only_parameters(along: &Option<crate::ExtrudeAlong>) -> bool {
+    matches!(along, None | Some(crate::ExtrudeAlong::Vector { .. }))
 }
 
 fn body_owned_by(doc: &Document, st: &ModelState, name: &str, own: u64) -> bool {
@@ -429,6 +442,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                 from_ref,
                 extend_to_face: _,
                 to_snapped_face: _,
+                along,
                 through_all_to_corner: _,
                 through_all_by_direction: _,
             } = extent;
@@ -439,6 +453,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                 && to_ref.is_none()
                 && from_ref.is_none()
                 && picked_placements.is_empty()
+                && along_follows_only_parameters(along)
                 && own_sketch(doc, components, sketch.0, f.component)
                 && boolean_body_targets_local(doc, before, f, *operation, targets)
         }

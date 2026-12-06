@@ -932,6 +932,24 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             if name != old_name {
                 d.extra.insert("name".into(), json!(name));
             }
+            // A picked direction replaces a vector kept from the feature. Clearing the pick
+            // leaves the profile normal; the kept vector is not put back.
+            let along_picked = d.inputs.iter().any(|input| input.label == EXTRUDE_ALONG && !input.items.is_empty());
+            if along_picked {
+                d.extra.remove("along");
+            } else if d.extra.get("along").is_some() {
+                let mut clear = false;
+                enter |= render(
+                    host,
+                    [
+                        Field::hint("extrude_along_vector", tr!("ui.extrude_along_kept")),
+                        Field::action("extrude_along_clear", tr!("ui.extrude_along_clear"), true, &mut clear),
+                    ],
+                );
+                if clear {
+                    d.extra.remove("along");
+                }
+            }
             if mode != new_mode {
                 *direction = match new_mode {
                     1 if reversed => TWO_SIDES_REVERSED,

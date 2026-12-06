@@ -3289,7 +3289,7 @@
   "help.solid.dome": "Raises a flat face of a body into a dome cap of the height you set. Use it for lids, caps and rounded tops.",
   "help.solid.draft": "Tilts the selected faces by the angle you set, measured from a neutral plane. Use it on molded or cast parts so that they slide out of the mold.",
   "help.solid.emboss": "Raises sketch profiles, such as text or a logo, out of a face, or sinks them into it. Use it for lettering, labels and markings on flat or round faces.",
-  "help.solid.extrude": "Pushes a sketch profile into 3D along a distance, adding or removing material. Use it to turn a flat outline into a block, a boss or a pocket.",
+  "help.solid.extrude": "Pushes a sketch profile into 3D along its normal, or along an edge, an axis or a vector you choose, adding or removing material. Use it to turn a flat outline into a block, a boss or a pocket.",
   "help.solid.fillet": "Rounds the selected edges with a smooth circular blend of the radius you set. Use it to soften sharp edges for strength, comfort or looks.",
   "help.solid.finger_joint": "Cuts complementary fingers through intersecting plates, perpendicular to each plate's face. Processes selected plates in order with shared settings; reports pairs that could not be cut. Supports orthogonal intersections of prismatic plates. With irregular overlaps, rectangular cutters may remove material outside the shared overlap.",
   "help.solid.hole": "Drills a round hole of the diameter you set at a chosen point on a face. Use it for screw clearances, pins and other simple round openings. With an explicit direction and depth, a start position outside the body moves to the first face along that direction. Hole and counterbore depths are measured from that face.",

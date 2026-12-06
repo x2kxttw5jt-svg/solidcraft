@@ -1,0 +1,8 @@
+{
+  "en": {
+    "ui.extrude_along": "Along",
+    "ui.extrude_along_tip": "Extrude along a straight edge, an axis, or the axis of a round face. Leave this empty to use the profile normal. The distance is measured along this direction.",
+    "ui.extrude_along_clear": "Use profile normal",
+    "ui.extrude_along_kept": "This extrude follows a direction vector. Pick an edge or an axis to replace it, or use the profile normal."
+  }
+}

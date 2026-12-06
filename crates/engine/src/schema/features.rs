@@ -16,11 +16,11 @@ use super::check::whole;
 use super::config::NameList;
 use super::motion::require;
 use super::types::{
-    AngleExpr, AxisDirExpr, CombineOperation, ConventionParam, Direction3, DirectionParam, EdgeRefs, ExtentKeyword, ExtrudeOperation, FaceRefs,
-    FacesParam, FeatureCommon, FilletCornerParam, FilletFitParam, FilletTurnParam, FilletTypeParam, FromObject, GeoRefParam, IdOrName, LengthExpr,
-    NumberExpr, OffsetEdgesParam, OperationParam, PathList, PatternAxis, PlaneAxis, PlaneCommon, PlaneOrFace, PlaneParam, Point3, PointExpr3,
-    ProfilesParam, ScaleFactors, SketchRef, StringList, ThinSideParam, ThreadFromPoint, ToObject, ToPoint, ToolFacesParam, TouchingParam,
-    feature_common, present,
+    AngleExpr, AxisDirExpr, CombineOperation, ConventionParam, Direction3, DirectionParam, EdgeRefs, ExtentKeyword, ExtrudeAlongParam,
+    ExtrudeOperation, FaceRefs, FacesParam, FeatureCommon, FilletCornerParam, FilletFitParam, FilletTurnParam, FilletTypeParam, FromObject,
+    GeoRefParam, IdOrName, LengthExpr, NumberExpr, OffsetEdgesParam, OperationParam, PathList, PatternAxis, PlaneAxis, PlaneCommon, PlaneOrFace,
+    PlaneParam, Point3, PointExpr3, ProfilesParam, ScaleFactors, SketchRef, StringList, ThinSideParam, ThreadFromPoint, ToObject, ToPoint,
+    ToolFacesParam, TouchingParam, feature_common, present,
 };
 use super::types::{RevolveAxis, RevolveConventionParam, RevolveDirection, RevolveToPoint};
 use crate::params::MAX_STRING_LIST;
@@ -168,6 +168,13 @@ pub struct ExtrudeParams {
     /// Which way to extrude. Default: positive.
     #[serde(default)]
     pub direction: Option<DirectionParam>,
+    /// Extrude along this direction instead of the profile normal. The distance is measured
+    /// along it. Omit it to extrude along the normal. A direction parallel to the profile plane
+    /// is refused. A taper needs a direction along the normal. Through All, To Object, From
+    /// Object and symmetric offset need the positive normal.
+    #[serde(default, deserialize_with = "present")]
+    #[schemars(with = "ExtrudeAlongParam")]
+    pub along: Option<ExtrudeAlongParam>,
     /// Two Sides: a second distance on the side `direction` leaves free; the first side may be
     /// `through_all` or `to`. With `direction: negative` the first side goes against the normal
     /// and `distance2` along it. A negative distance only turns its own side over.

@@ -228,7 +228,7 @@ pub(crate) fn tools(
     for cell in &plan.cells {
         let pieces = solidcraft_feature_cell_grid::route::cell_regions(cell).map_err(refused)?;
         for region in &pieces {
-            tools.extend(centered_extrude(&ss.plane, region, lo, hi, None, None, CapRoles::ByHeight, None)?);
+            tools.extend(centered_extrude(&ss.plane, region, lo, hi, None, None, CapRoles::ByHeight, None, None)?);
         }
     }
     // Raised cells join each body they meet, as a join extrude's regions do: packed into one tool
