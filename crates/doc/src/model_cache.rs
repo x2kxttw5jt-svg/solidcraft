@@ -2047,6 +2047,7 @@ mod tests {
                 tangent_chain: false,
             edge_chain_rule: None,
             edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             None,

@@ -66,6 +66,7 @@ pub mod design_tab_prefs;
 pub mod design_view_ui;
 mod dialog_descriptor;
 mod dialog_drag_undo;
+mod chain_between_ui;
 mod edge_chain_bar;
 pub mod dialogs;
 pub mod dialogs_appearance;

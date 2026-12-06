@@ -518,15 +518,27 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
             edge_radii: _,
             edge_chain_rule: _,
             edge_chain_options: _,
+            edge_chain_between: _,
         }
-        | FeatureKind::Chamfer { edges: _, distance: _, distance2: _, angle: _, flip: _, body, tangent_chain: _, edge_chain_rule: _, edge_chain_options: _ } => {
+        | FeatureKind::Chamfer {
+            edges: _,
+            distance: _,
+            distance2: _,
+            angle: _,
+            flip: _,
+            body,
+            tangent_chain: _,
+            edge_chain_rule: _,
+            edge_chain_options: _,
+            edge_chain_between: _,
+        } => {
             no_face_attachments(f)
                 && match body {
                     Some(name) => body_owned_by(doc, before, &name.0, f.component),
                     None => modified_or_created_bodies_owned_by(doc, before, after, f.component, true),
                 }
         }
-        FeatureKind::Shell { faces: _, thickness: _, body, direction: _, tangent_chain: _, face_chain_rule: _ } => {
+        FeatureKind::Shell { faces: _, thickness: _, body, direction: _, tangent_chain: _, face_chain_rule: _, face_chain_between: _ } => {
             no_edge_attachments(f)
                 && face_names_owned_by(doc, before, f, f.component)
                 && match body {

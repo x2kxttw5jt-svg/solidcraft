@@ -3343,6 +3343,7 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
             edge_radii,
             edge_chain_rule,
             edge_chain_options,
+            edge_chain_between: curve_chain_between_param(p, cmd)?,
         },
     )?;
     // The radii the fillet used, when `fit: reduce` reduced it.
@@ -3392,6 +3393,7 @@ fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
             tangent_chain,
             edge_chain_rule,
             edge_chain_options,
+            edge_chain_between: curve_chain_between_param(p, cmd)?,
         },
     )
 }
@@ -6840,6 +6842,7 @@ fn shell(s: &mut Session, p: &Value) -> Result<Value> {
             face_chain_rule: face_chain_rule_param(p, cmd)?.or_else(|| {
                 bool_(p, "tangent_chain").filter(|&on| on).map(|_| solidcraft_doc::FaceChainRule::Tangent)
             }),
+            face_chain_between: face_chain_between_param(p, cmd)?,
         },
     )
 }
@@ -7033,6 +7036,32 @@ fn edge_chain_options_param(p: &Value) -> solidcraft_doc::EdgeChainOptions {
         stop_at_intersection: bool_(p, "stop_at_intersection").unwrap_or(false),
         follow_fillet: bool_(p, "follow_fillet").unwrap_or(false),
     }
+}
+
+fn curve_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::CurveChainBetween>> {
+    let Some(arr) = p.get("edge_chain_between").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    arr.iter()
+        .enumerate()
+        .map(|(i, v)| {
+            serde_json::from_value::<solidcraft_doc::CurveChainBetween>(v.clone())
+                .map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))
+        })
+        .collect()
+}
+
+fn face_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::FaceChainBetween>> {
+    let Some(arr) = p.get("face_chain_between").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    arr.iter()
+        .enumerate()
+        .map(|(i, v)| {
+            serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone())
+                .map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))
+        })
+        .collect()
 }
 
 /// The points on the edges of a sweep's path (`path_edges`), one on each edge of the chain.

@@ -23,6 +23,7 @@ fn shell_document() -> (Document, u64, u64) {
                 direction: "inside".into(),
                 tangent_chain: false,
                 face_chain_rule: None,
+                face_chain_between: Vec::new(),
             },
             Some("Shell"),
         )
@@ -336,6 +337,7 @@ fn saved_curved_strip_projection_is_named_lost_after_exact_wall_coalescence() {
             direction: "inside".into(),
             tangent_chain: false,
             face_chain_rule: None,
+            face_chain_between: Vec::new(),
         },
         Some("Shell"),
     )

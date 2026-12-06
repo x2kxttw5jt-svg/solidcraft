@@ -12237,11 +12237,31 @@ fn blend_propagates_tangent_chain(kind: &FeatureKind) -> bool {
 
 fn expand_blend_edge_picks(body: &Body, mesh: &solidcraft_geom::Mesh, seeds: &[Vec3], kind: &FeatureKind) -> Result<Vec<Vec3>> {
     let (rule, options) = blend_edge_chain_rule(kind);
-    match rule {
-        crate::EdgeChainRule::Single => Ok(seeds.to_vec()),
-        crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(Into::into),
-        _ => crate::expand_edge_positions(body, mesh, seeds, rule, options, false).map_err(DocError::Invalid),
+    let mut pts = match rule {
+        crate::EdgeChainRule::Single => seeds.to_vec(),
+        crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(DocError::from)?,
+        _ => crate::expand_edge_positions(body, mesh, seeds, rule, options, false).map_err(DocError::Invalid)?,
+    };
+    let between: &[crate::CurveChainBetween] = match kind {
+        FeatureKind::Fillet { edge_chain_between, .. } | FeatureKind::Chamfer { edge_chain_between, .. } => {
+            edge_chain_between.as_slice()
+        }
+        _ => &[],
+    };
+    let reach = (body.size() * 1e-3).max(1e-3);
+    for seg in between {
+        let indices = crate::edge_chain_between(mesh, body, *seg.start, *seg.end, seg.rule, seg.options, seg.side.alt_path)
+            .map_err(DocError::Invalid)?;
+        for i in indices {
+            if let Some(ep) = mesh.edges.get(i) {
+                let mid = ep.iter().fold(Vec3::ZERO, |s, p| s + *p) / ep.len().max(1) as f64;
+                if !pts.iter().any(|p| p.dist(mid) < reach) {
+                    pts.push(mid);
+                }
+            }
+        }
     }
+    Ok(pts)
 }
 
 fn resolve_edges(b: &Body, pts: &[Vec3], refs: &[Option<&EdgeRef>], allow_nearest: bool, warning: &mut Option<String>) -> Result<Vec<(usize, Vec3)>> {
@@ -25462,7 +25482,7 @@ fn eval_feature_kind(
         }
         FeatureKind::Thread { .. } => thread::eval(doc, vals, f, st, warning),
         FeatureKind::ShaftSpline { .. } => shaft_spline::eval(vals, f, st, warning),
-        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule } => {
+        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule, face_chain_between } => {
             let t = val(vals, thickness, Kind::Length)?;
             // No face opened (a closed hollow body) picks no body: the one there is, or the named one.
             let i = match (faces.is_empty(), body, st.bodies.len()) {
@@ -25500,9 +25520,20 @@ fn eval_feature_kind(
                 }
                 let mut open = picks;
                 open.extend(chain.into_iter().map(|(_, point)| point));
+                for seg in face_chain_between {
+                    let chain =
+                        crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+                    open.extend(chain.into_iter().map(|(_, point)| point));
+                }
                 open
             } else {
-                picks
+                let mut open = picks;
+                for seg in face_chain_between {
+                    let chain =
+                        crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+                    open.extend(chain.into_iter().map(|(_, point)| point));
+                }
+                open
             };
             let input = mb.traced();
             // The shell, and the operands of the operation that made it.
@@ -29052,6 +29083,7 @@ mod chain_tests {
                 tangent_chain: true,
             edge_chain_rule: None,
             edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             None,
@@ -29131,6 +29163,7 @@ mod chain_tests {
             tangent_chain,
             edge_chain_rule: None,
             edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
             edge_radii: Vec::new(),
         }
     }
@@ -29307,6 +29340,7 @@ mod chain_tests {
             tangent_chain: false,
             edge_chain_rule: None,
             edge_chain_options: Default::default(),
+            edge_chain_between: Vec::new(),
         };
         let warning = build(socket, bevel).0.unwrap_or_default();
         assert!(warning.starts_with("2 edges that the picked edge runs on into smoothly are still sharp"), "{warning}");

@@ -1367,6 +1367,9 @@ pub enum FeatureKind {
         edge_chain_rule: Option<crate::EdgeChainRule>,
         #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
         edge_chain_options: crate::EdgeChainOptions,
+        /// Paths between explicit start/end edge seeds ([`crate::CurveChainBetween`]), re-walked on rebuild.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edge_chain_between: Vec<crate::CurveChainBetween>,
         /// Each picked edge's own radius, in the order of `edges`, all rounded in one blend
         /// (`radius` is then the first edge's). Empty, the default: every edge takes `radius`.
         /// A constant-radius, exact, rolling-corner, mitred fillet of the picked edges alone.
@@ -1398,6 +1401,8 @@ pub enum FeatureKind {
         edge_chain_rule: Option<crate::EdgeChainRule>,
         #[serde(default, skip_serializing_if = "crate::EdgeChainOptions::is_default")]
         edge_chain_options: crate::EdgeChainOptions,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edge_chain_between: Vec<crate::CurveChainBetween>,
     },
     /// Chamfered vertices (#24590): each picked corner where three straight edges meet is cut
     /// off by the plane through the points `distance` along its edges from the vertex, leaving
@@ -1940,6 +1945,8 @@ pub enum FeatureKind {
         /// on `tangent_chain`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        face_chain_between: Vec<crate::FaceChainBetween>,
     },
     /// Raise a planar face of a body into a dome: a cap `height` high along the face's outward
     /// normal, its outline the face's own (#19532).

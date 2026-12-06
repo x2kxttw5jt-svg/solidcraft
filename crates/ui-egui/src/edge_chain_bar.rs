@@ -144,10 +144,24 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let anchor = ribbon_anchor(app, content);
     let free = content;
     let ctx = ui.ctx().clone();
+    let (input, mut curve_segment, mut face_segment, mut chain_between_on, mut chain_between_alt, status_hint, dual) = {
+        let d = app.dialog.as_ref().expect("bar implies dialog");
+        let input = d.active;
+        let dual = caps.curve && caps.face;
+        (
+            input,
+            curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", curve_chain_on(d, input)),
+            face_segment_index(&d.extra),
+            crate::chain_between_ui::is_on(d),
+            crate::chain_between_ui::alt_path(d),
+            crate::chain_between_ui::status_hint(d),
+            dual,
+        )
+    };
+    let scenario_curve = "chain:curve-intent";
+    let scenario_face = "chain:face-intent";
+    crate::shell::register_panel(app, if caps.curve { scenario_curve } else { scenario_face }, None);
     let d = app.dialog.as_ref().expect("bar implies dialog");
-    let input = d.active;
-    let mut curve_segment = curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", curve_chain_on(d, input));
-    let mut face_segment = face_segment_index(&d.extra);
     let curve_segments: Vec<ui_kit::IconSegment> = CURVE_SEGMENTS
         .iter()
         .map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
@@ -158,12 +172,9 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         .map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
         .collect();
     let face_states = vec![false; face_segments.len()];
-    let dual = caps.curve && caps.face;
-    let scenario_curve = "chain:curve-intent";
-    let scenario_face = "chain:face-intent";
-    crate::shell::register_panel(app, if caps.curve { scenario_curve } else { scenario_face }, None);
     let mut curve_changed = false;
     let mut face_changed = false;
+    let mut chain_between_changed = false;
     let card = Container::navigation_card(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, |ui| {
         let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
         ui.set_max_width(max_w.max(0.0));
@@ -189,8 +200,15 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             }
         });
         ui.add_space(t.space_2);
+        chain_between_changed = chain_between_controls(
+            ui,
+            caps,
+            &mut chain_between_on,
+            &mut chain_between_alt,
+            status_hint,
+        );
     });
-    if curve_changed || face_changed {
+    if curve_changed || face_changed || chain_between_changed {
         let session = &app.session;
         if let Some(d) = app.dialog.as_mut() {
             if curve_changed {
@@ -198,6 +216,15 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             }
             if face_changed {
                 apply_face_segment(d, session, face_segment);
+            }
+            if chain_between_changed {
+                if chain_between_on {
+                    d.extra.insert("chain_between_on".into(), json!(true));
+                } else {
+                    d.extra.remove("chain_between_on");
+                    crate::chain_between_ui::clear_pending(d);
+                }
+                crate::chain_between_ui::set_alt(d, chain_between_alt);
             }
         }
     }
@@ -220,6 +247,36 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::shell::register_panel(app, scenario_face, Some(face_rect));
         crate::scenario::publish_rect(scenario_face, face_rect);
     }
+}
+
+fn chain_between_controls(
+    ui: &mut egui::Ui,
+    caps: ChainRuleCaps,
+    on: &mut bool,
+    alt: &mut bool,
+    status: &'static str,
+) -> bool {
+    let mut changed = false;
+    ui.separator();
+    ui.horizontal(|ui| {
+        let label = solidcraft_ui_text::tr("ui.chain_between");
+        let tip = solidcraft_ui_text::tr(if *on { "ui.chain_between_on_tip" } else { "ui.chain_between_off_tip" });
+        if ui.selectable_label(*on, label).on_hover_text(tip).clicked() {
+            *on = !*on;
+            changed = true;
+        }
+        if *on {
+            ui.label(solidcraft_ui_text::tr(status));
+            if caps.curve || caps.face {
+                let flip_tip = solidcraft_ui_text::tr("ui.chain_between_alt_tip");
+                if ui.selectable_label(*alt, solidcraft_ui_text::tr("ui.chain_between_alt")).on_hover_text(flip_tip).clicked() {
+                    *alt = !*alt;
+                    changed = true;
+                }
+            }
+        }
+    });
+    changed
 }
 
 fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
@@ -248,6 +305,20 @@ mod tests {
         assert!(crate::scenario::rect_of("chain:curve-intent").is_some_and(|r| r.is_positive()));
         assert!(crate::scenario::rect_of("chain:face-intent").is_some_and(|r| r.is_positive()));
         h.app.dialog = None;
+    }
+
+    #[test]
+    fn fillet_dialog_shows_chain_between_toggle() {
+        let mut h = Harness::new();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(3);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(crate::chain_between_ui::is_on(d) == false);
+        if let Some(d) = h.app.dialog.as_mut() {
+            d.extra.insert("chain_between_on".into(), json!(true));
+        }
+        h.frames(2);
+        assert_eq!(crate::chain_between_ui::status_hint(h.app.dialog.as_ref().unwrap()), "ui.chain_between_pick_start");
     }
 
     #[test]

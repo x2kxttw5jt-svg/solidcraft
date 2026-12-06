@@ -18,6 +18,13 @@
     "ui.edge_chain_adjacent_tip": "The seed edge plus every edge that shares a vertex with it.",
     "ui.edge_chain_connected_tip": "Walk along edges that meet end to end; stop at a branch.",
     "ui.edge_chain_tangent_tip": "Include edges that continue smoothly as curves or fillet chains.",
-    "ui.edge_chain_face_edges_tip": "Select every edge of the face loop that contains the seed."
+    "ui.edge_chain_face_edges_tip": "Select every edge of the face loop that contains the seed.",
+    "ui.chain_between": "Chain between",
+    "ui.chain_between_on_tip": "Pick a start entity, then an end entity; the path between is added to the selection.",
+    "ui.chain_between_off_tip": "Turn on to fill in connected paths between two picks.",
+    "ui.chain_between_pick_start": "Pick start",
+    "ui.chain_between_pick_end": "Pick end",
+    "ui.chain_between_alt": "Alternate path",
+    "ui.chain_between_alt_tip": "On a closed loop, use the longer route instead of the shorter one."
   }
 }

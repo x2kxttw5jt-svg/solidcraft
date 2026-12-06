@@ -67,6 +67,23 @@ bar is visible; shell no longer shows a separate Tangent Chain row when the face
 
 Press-pull and other face tools without a face-rule dialog are follow-up work.
 
+### Chain between
+
+The rule bar includes a **Chain between** toggle. With it on, each pair of picks (start, then end)
+adds the shortest connected path between them to the active selection:
+
+- **Curves** — edges between the two picks under the active **curve rule** (BFS on the rule graph).
+  On a closed loop (e.g. `face_edges` around one face), **Alternate path** chooses the longer route.
+- **Faces** — faces between two picks along adjacency under the active **face rule**.
+
+Several segments can be added in one selection set and mixed with ordinary picks (turn Chain
+between off for single picks). Each segment is stored as `edge_chain_between` or
+`face_chain_between` on the feature (start/end positions, rule, `side.alt_path`) and re-walked on
+rebuild. While the end pick is pending, the viewport shows a **preview** of the path and the bar
+shows **Pick start** / **Pick end**.
+
+Implementation: `crates/doc/src/chain_between.rs`, UI in `chain_between_ui.rs` and `edge_chain_bar.rs`.
+
 ## When a seed disappears
 
 Evaluation resolves seeds to topology on the current body. Missing seeds produce a clear feature

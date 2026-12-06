@@ -941,6 +941,8 @@ pub struct Dialog {
     pub(crate) list_hover: Option<(usize, Sel)>,
     /// Shell feedback is derived from the picks, never saved as additional face references.
     shell_chain: std::cell::RefCell<Option<ShellChain>>,
+    /// Chain-between path shown before the segment is merged into the selection.
+    pub(crate) chain_between_preview: Vec<Sel>,
     pick_listing: std::cell::RefCell<Option<std::sync::Arc<pick_list::Listing>>>,
     /// An extrude Press Pull opened with nothing selected: its first pick may be a curved face or
     /// an edge, which reopens Press Pull on it (an offset or a fillet).
@@ -1333,6 +1335,7 @@ impl Dialog {
             listed: None,
             list_hover: None,
             shell_chain: Default::default(),
+            chain_between_preview: Vec::new(),
             pick_listing: Default::default(),
             press_pull: false,
             op_auto: Default::default(),
@@ -2465,10 +2468,19 @@ impl Dialog {
     }
 
     pub(crate) fn highlighted(&self, s: &Session) -> Vec<Sel> {
-        if let Some(items) = self.chain_pick_highlight(s) {
-            return items;
+        let mut out = if let Some(items) = self.chain_pick_highlight(s) {
+            items
+        } else if let Some(faces) = self.face_chain_highlight(s) {
+            faces.to_vec()
+        } else {
+            self.items()
+        };
+        for sel in &self.chain_between_preview {
+            if !out.iter().any(|x| selection::same_item(x, sel)) {
+                out.push(sel.clone());
+            }
         }
-        self.face_chain_highlight(s).map_or_else(|| self.items(), |faces| faces.to_vec())
+        out
     }
 
     /// Expanded curve/face picks for tools that keep seeds in `items` (Measure, Extrude).
@@ -2850,6 +2862,14 @@ impl Dialog {
         if self.active_input().is_some_and(|i| i.rejects(&sel)) {
             return;
         }
+        if crate::chain_between_ui::try_pick(self, s, sel.clone()) {
+            self.focus = true;
+            self.error = None;
+            if matches!(self.kind, Kind::Fillet { .. }) {
+                self.sync_fillet_chain(s);
+            }
+            return;
+        }
         // Move/Copy moves one kind at a time (`dialogs_move::admit`).
         let Some(sel) = crate::dialogs_move::admit(s, &mut *self, sel) else { return };
         // Frame Member's Corner Overrides take only corners of the frame, and say why not.
@@ -3005,21 +3025,23 @@ impl Dialog {
         }
         // As a click there: bodies boxed into Target Bodies stop the window choosing its operation.
         targets::stop_choosing(self);
-        let Some(inp) = self.inputs.get_mut(self.active) else { return };
-        // Only an explicit add opts into grouped Thread selection; a replacement keeps one face.
-        if self.active == 0 && matches!(self.kind, Kind::Thread { .. }) && add {
-            inp.multi = true;
-        }
-        if !add {
-            inp.items.clear();
-            // A replacing marquee starts the chains afresh: each item it takes is a new pick,
-            // even one the chains held before.
-            inp.chain_seeds.clear();
-            inp.chain_written.clear();
+        let active = self.active;
+        if let Some(inp) = self.inputs.get_mut(active) {
+            // Only an explicit add opts into grouped Thread selection; a replacement keeps one face.
+            if active == 0 && matches!(self.kind, Kind::Thread { .. }) && add {
+                inp.multi = true;
+            }
+            if !add {
+                inp.items.clear();
+                // A replacing marquee starts the chains afresh: each item it takes is a new pick,
+                // even one the chains held before.
+                inp.chain_seeds.clear();
+                inp.chain_written.clear();
+            }
         }
         let mut accepted = false;
         for x in sels {
-            if inp.rejects(&x) {
+            if self.inputs.get(active).is_some_and(|inp| inp.rejects(&x)) {
                 continue;
             }
             if takes_components {
@@ -3030,13 +3052,20 @@ impl Dialog {
                 };
                 if let Some(occ) = occ {
                     accepted = true;
-                    if !inp.items.contains(&occ) {
+                    if let Some(inp) = self.inputs.get_mut(active)
+                        && !inp.items.contains(&occ)
+                    {
                         inp.items.push(occ);
                     }
                 }
                 continue;
             }
             let x = if measure { crate::viewport::measurement_selection(s, &x) } else { x };
+            if crate::chain_between_ui::try_pick(self, s, x.clone()) {
+                accepted = true;
+                continue;
+            }
+            let Some(inp) = self.inputs.get_mut(active) else { return };
             if !fits(inp.accept, &x) {
                 continue;
             }
@@ -3320,6 +3349,14 @@ pub(crate) fn face_chain_rule_name(rule: solidcraft_engine::doc::FaceChainRule) 
     }
 }
 
+pub(crate) fn push_chain_between_item(d: &mut Dialog, _s: &Session, sel: Sel) {
+    if let Some(inp) = d.inputs.get_mut(d.active)
+        && !inp.items.iter().any(|x| selection::same_item(x, &sel))
+    {
+        inp.items.push(sel);
+    }
+}
+
 pub(crate) fn face_chain_rule_key(extra: &serde_json::Map<String, serde_json::Value>) -> &'static str {
     if let Some(rule) = extra.get("face_chain_rule").and_then(serde_json::Value::as_str) {
         return match rule {
@@ -3338,6 +3375,9 @@ pub(crate) fn face_chain_rule_key(extra: &serde_json::Map<String, serde_json::Va
 }
 
 fn attach_face_chain_rule(p: &mut serde_json::Value, d: &Dialog) {
+    if let Some(segs) = d.extra.get("face_chain_between") {
+        p["face_chain_between"] = segs.clone();
+    }
     let rule = face_chain_rule_key(&d.extra);
     if rule == "single" {
         if matches!(d.kind, Kind::Shell { .. }) {
@@ -3351,7 +3391,7 @@ fn attach_face_chain_rule(p: &mut serde_json::Value, d: &Dialog) {
     }
 }
 
-fn fillet_rule_key(chain: bool, extra: &serde_json::Map<String, serde_json::Value>) -> &str {
+pub(crate) fn fillet_rule_key(chain: bool, extra: &serde_json::Map<String, serde_json::Value>) -> &str {
     if !chain {
         return "single";
     }
@@ -9257,6 +9297,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 } else if *chain {
                     p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
                 }
+                crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 ("solid.chamfer", p)
             } else {
                 let style = d.extra.get("type").and_then(Value::as_str);
@@ -9273,6 +9314,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 } else if *chain {
                     p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
                 }
+                crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 if matches!(style, Some("variable" | "spline")) {
                     // The start radius goes at one end of the first edge (Swap Ends: the other).
                     let ends = sels(d, 0).iter().find_map(|x| match x {

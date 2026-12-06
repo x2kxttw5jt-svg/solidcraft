@@ -684,6 +684,7 @@ impl Builder {
                     tangent_chain: true,
                     edge_chain_rule: None,
                     edge_chain_options: Default::default(),
+                    edge_chain_between: Vec::new(),
                 }
             } else {
                 let spec = g.get("spec").ok_or_else(|| format!("{name}: no size"))?;
@@ -704,6 +705,7 @@ impl Builder {
                     tangent_chain: true,
                     edge_chain_rule: None,
                     edge_chain_options: Default::default(),
+                    edge_chain_between: Vec::new(),
                 }
             };
             let label = if groups.len() > 1 { format!("{name} {}", i + 1) } else { name.to_string() };
