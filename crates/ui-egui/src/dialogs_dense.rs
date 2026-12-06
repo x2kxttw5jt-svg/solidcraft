@@ -1125,7 +1125,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 }
             }
         }
-        Kind::Fillet { radius, chamfer, chain, ctype, distance2, angle, flip, setback } => {
+        Kind::Fillet { radius, chamfer, chain: _, ctype, distance2, angle, flip, setback } => {
             if *chamfer {
                 render(host, [Field::choice("ch_type", "Chamfer Type", ctype, &CHAMFER_TYPES)]);
             }
@@ -1187,7 +1187,6 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                     "Options",
                     true,
                     vec![
-                        Field::toggle("tangent_chain", "Tangent Chain", chain).with_help(tr!("ui.fillet_options_tip")),
                         Field::toggle("preview", "Preview", &mut d.preview_enabled).with_help(tr!("ui.fillet_options_tip")),
                         Field::toggle("color_edges", "ui.fillet_color_edges", &mut app.preferences.hover_edge_lit)
                             .with_help(tr!("ui.fillet_color_edges_tip")),
@@ -1691,7 +1690,9 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             // for the label column.
             enter |= render(host, [Field::positive("thickness", "Thickness", thickness, "")]);
             extra_segments(host, "Direction", &mut d.extra, "direction", &[("Inside", "inside"), ("Outside", "outside"), ("Both", "both")]);
-            extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
+            if !crate::edge_chain_bar::hides_shell_tangent_chain(d) {
+                extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
+            }
         }
         Kind::Mirror => {
             // Feature replay retains the source operation; Join is for body copies.
