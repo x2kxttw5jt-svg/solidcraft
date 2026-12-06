@@ -68,7 +68,7 @@ pub(crate) fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let (Some(answers), Some(rect)) = (answers(app), rect(app)) else { return };
     let choices = match answers {
         Answers::Dialog => {
-            let (ok, cancel) = app.dialog.as_ref().map_or(("OK", "Cancel"), |dialog| crate::dialogs::action_labels(&dialog.kind));
+            let (ok, cancel) = app.dialog.as_ref().map_or(("OK", "Cancel"), |dialog| crate::dialogs::action_labels(dialog));
             [
                 Choice {
                     action: Action::Ok,

@@ -188,6 +188,7 @@ impl Document {
                 sketch.constraints.iter().any(|c| c.driven && c.driven_param.is_some())
                     || sketch.wire_constraints.iter().any(|c| c.driven && c.driven_param.is_some())
             }
+            FeatureKind::Measure { .. } => f.param_names.first().is_some_and(|n| !n.is_empty()),
             _ => false,
         })
     }
@@ -197,20 +198,37 @@ impl Document {
         let marker = self.marker.unwrap_or(usize::MAX);
         let mut out = Vec::new();
         for (feature_index, f) in self.features.iter().enumerate() {
-            let FeatureKind::Sketch { sketch, .. } = &f.kind else { continue };
             let active = feature_index < marker && !f.suppressed;
-            for (cid, name, val, is_angle) in sketch.driven_dimensions() {
-                let value = val.filter(|v| v.is_finite()).map(|v| if is_angle { Value::angle(v) } else { Value::length(v) });
-                out.push(DrivenParam {
-                    name: name.to_string(),
-                    feature_index,
-                    feature_id: f.id,
-                    feature_name: f.name.clone(),
-                    constraint_id: cid.to_string(),
-                    value,
-                    is_angle,
-                    active,
-                });
+            match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => {
+                    for (cid, name, val, is_angle) in sketch.driven_dimensions() {
+                        let value = val.filter(|v| v.is_finite()).map(|v| if is_angle { Value::angle(v) } else { Value::length(v) });
+                        out.push(DrivenParam {
+                            name: name.to_string(),
+                            feature_index,
+                            feature_id: f.id,
+                            feature_name: f.name.clone(),
+                            constraint_id: cid.to_string(),
+                            value,
+                            is_angle,
+                            active,
+                        });
+                    }
+                }
+                FeatureKind::Measure { .. } => {
+                    let Some(name) = f.param_names.first().filter(|n| !n.is_empty()) else { continue };
+                    out.push(DrivenParam {
+                        name: name.clone(),
+                        feature_index,
+                        feature_id: f.id,
+                        feature_name: f.name.clone(),
+                        constraint_id: "measure".into(),
+                        value: None,
+                        is_angle: false,
+                        active,
+                    });
+                }
+                _ => {}
             }
         }
         out
@@ -223,6 +241,7 @@ impl Document {
                 sketch.constraints.iter().any(|c| c.driven && c.driven_param.as_deref() == Some(name))
                     || sketch.wire_constraints.iter().any(|c| c.driven && c.driven_param.as_deref() == Some(name))
             }
+            FeatureKind::Measure { .. } => f.param_names.first().is_some_and(|n| n == name),
             _ => false,
         })
     }
@@ -288,10 +307,18 @@ impl Document {
     pub(crate) fn driven_timeline_violations(&self) -> (BTreeMap<String, String>, Option<String>) {
         let mut driven_owner: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
         for (i, f) in self.features.iter().enumerate() {
-            if let FeatureKind::Sketch { sketch, .. } = &f.kind {
-                for (_, name, _, _) in sketch.driven_dimensions() {
-                    driven_owner.entry(name).or_insert((i, f.name.as_str()));
+            match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => {
+                    for (_, name, _, _) in sketch.driven_dimensions() {
+                        driven_owner.entry(name).or_insert((i, f.name.as_str()));
+                    }
                 }
+                FeatureKind::Measure { .. } => {
+                    if let Some(name) = f.param_names.first().filter(|n| !n.is_empty()) {
+                        driven_owner.entry(name.as_str()).or_insert((i, f.name.as_str()));
+                    }
+                }
+                _ => {}
             }
         }
         if driven_owner.is_empty() {
@@ -432,12 +459,11 @@ impl Document {
         let driven: Vec<&str> = self
             .features
             .iter()
-            .filter_map(|f| match &f.kind {
-                FeatureKind::Sketch { sketch, .. } => Some(sketch.driven_dimension_params()),
-                _ => None,
+            .flat_map(|f| match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => sketch.driven_dimension_params().into_iter().map(|n| n.as_str()).collect::<Vec<_>>(),
+                FeatureKind::Measure { .. } => f.param_names.first().filter(|n| !n.is_empty()).map(|n| n.as_str()).into_iter().collect(),
+                _ => Vec::new(),
             })
-            .flatten()
-            .map(String::as_str)
             .collect();
         let taken = numbers_after("d", self.taken_names().chain(driven));
         (1..=u64::MAX).filter(move |n| !taken.contains(n)).map(|n| format!("d{n}"))
@@ -483,10 +509,18 @@ impl Document {
             *taken.entry(name.clone()).or_default() += 1;
         }
         for f in &self.features {
-            if let FeatureKind::Sketch { sketch, .. } = &f.kind {
-                for name in sketch.driven_dimension_params() {
-                    *taken.entry(name.clone()).or_default() += 1;
+            match &f.kind {
+                FeatureKind::Sketch { sketch, .. } => {
+                    for name in sketch.driven_dimension_params() {
+                        *taken.entry(name.clone()).or_default() += 1;
+                    }
                 }
+                FeatureKind::Measure { .. } => {
+                    if let Some(name) = f.param_names.first().filter(|n| !n.is_empty()) {
+                        *taken.entry(name.clone()).or_default() += 1;
+                    }
+                }
+                _ => {}
             }
         }
         // `next` never goes down. Every `dN` with N below it is taken or in `freed` (the names
@@ -668,11 +702,13 @@ impl Document {
                 return Err(DocError::Invalid(format!("`{name}` is a read-only driven dimension parameter and cannot be edited")));
             }
             if let Some(p) = next.text_params.iter_mut().find(|p| p.name == *name) {
-                let text = crate::text_params::unquote(expression);
-                if p.text != text {
+                let built = crate::text_params::is_built(expression);
+                let text = if built { expression.trim().to_string() } else { crate::text_params::unquote(expression) };
+                if p.text != text || p.built != built {
                     changed.insert(name.clone());
                 }
                 p.text = text;
+                p.built = built;
                 continue;
             }
             if let Some(p) = next.params.iter_mut().find(|p| p.name == *name) {
@@ -695,10 +731,17 @@ impl Document {
             }
             *target = normalized.into();
         }
-        let (_, errors) = next.param_values();
+        let (vals, errors) = next.param_values();
         for (name, error) in errors {
             if changed.contains(&name) || !before_errors.contains_key(&name) {
                 return Err(DocError::Expr(format!("parameter `{name}`: {error}")));
+            }
+        }
+        // A text built from parameters must come to a text, read with this batch's numbers: an unknown
+        // name or a circle is refused here as it is for one change (#26038).
+        for p in next.text_params.iter().filter(|p| p.built && changed.contains(&p.name)) {
+            if let Err(e) = next.text_value(&p.name, &vals) {
+                return Err(DocError::Expr(format!("parameter `{}`: {}", p.name, e.to_string().trim_start_matches("expression: "))));
             }
         }
         next.check_driven_timeline()?;
@@ -713,27 +756,60 @@ impl Document {
 
     /// [`Document::param_rows`], using live evaluated driven dimension values when provided (#14426).
     pub fn param_rows_with(&self, live_driven: Option<&BTreeMap<String, Value>>) -> Vec<ParamRow> {
+        self.param_rows_inner(live_driven, true)
+    }
+
+    /// Lighter [`Document::param_rows_with`] for expression completions: skips reference and
+    /// `used_by` analysis across all features, which completion suggestions never read (#24011).
+    pub fn param_completion_rows_with(&self, live_driven: Option<&BTreeMap<String, Value>>) -> Vec<ParamRow> {
+        self.param_rows_inner(live_driven, false)
+    }
+
+    fn param_rows_inner(&self, live_driven: Option<&BTreeMap<String, Value>>, with_usage: bool) -> Vec<ParamRow> {
         let (vals, errs) = self.param_values_with(live_driven);
-        let all = self.all_param_exprs();
-        let refs: BTreeMap<String, Vec<String>> = all.iter().map(|(n, e, _)| (n.clone(), expr::references(e))).collect();
-        // Who uses each name, in name order: one pass over the references (a design an agent
-        // built names every feature input, so a search per row was quadratic).
-        let mut users: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-        for (k, r) in &refs {
-            for x in r {
-                users.entry(x.as_str()).or_default().push(k.clone());
+        // The names each text parameter built from parameters reads (#26038).
+        let text_refs: BTreeMap<String, Vec<String>> =
+            self.text_params.iter().filter(|p| p.built).map(|p| (p.name.clone(), crate::text_params::references(&p.text))).collect();
+        let (refs, users, text_readers): (BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>>) = if with_usage
+        {
+            let all = self.all_param_exprs();
+            let refs: BTreeMap<String, Vec<String>> = all.iter().map(|(n, e, _)| (n.clone(), expr::references(e))).collect();
+            // Who uses each name, in name order: one pass over the references (a design an agent
+            // built names every feature input, so a search per row was quadratic).
+            let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for (k, r) in refs.iter().chain(&text_refs) {
+                for x in r {
+                    users.entry(x.clone()).or_default().push(k.clone());
+                }
             }
-        }
-        // A feature that reads a parameter itself (a sketch point at `a`) is one of its users
-        // too, named as `parameters.graph` names it (#12293).
-        let rules = self.rule_reads();
-        let reads: Vec<(String, BTreeSet<String>)> =
-            self.features.iter().map(|f| (format!("Feature:{}", f.name), Self::feature_reads(f, &rules))).collect();
-        for (feature, names) in &reads {
-            for n in names {
-                users.entry(n.as_str()).or_default().push(feature.clone());
+            // A feature that reads a parameter itself (a sketch point at `a`) is one of its users
+            // too, named as `parameters.graph` names it (#12293).
+            let rules = self.rule_reads();
+            let reads: Vec<(String, BTreeSet<String>)> =
+                self.features.iter().map(|f| (format!("Feature:{}", f.name), Self::feature_reads(f, &rules))).collect();
+            for (feature, names) in &reads {
+                for n in names {
+                    users.entry(n.clone()).or_default().push(feature.clone());
+                }
             }
-        }
+            // The sketches whose texts' words read each name, in timeline order, found in one pass
+            // over the features. Asking for each text parameter's readers in turn walked every
+            // feature once per text parameter.
+            let mut text_readers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for f in &self.features {
+                let mut names = BTreeSet::new();
+                if let FeatureKind::Sketch { sketch, .. } = &f.kind {
+                    names.extend(sketch.text_word_exprs().into_iter().flat_map(|e| crate::text_params::references(e)));
+                }
+                names.extend(f.kind.thread_size().into_iter().flat_map(thread_size_references));
+                for n in names {
+                    text_readers.entry(n).or_default().push(format!("Feature:{}", f.name));
+                }
+            }
+            (refs, users, text_readers)
+        } else {
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new())
+        };
         let used_by = |n: &str| -> Vec<String> { users.get(n).cloned().unwrap_or_default() };
         let value = |n: &str, k: Kind| {
             vals.get(n).and_then(|v| v.to_kind(k).ok()).map(|x| if k == Kind::Angle { x.to_degrees() } else { x }).map(expr::round_reported)
@@ -746,20 +822,6 @@ impl Document {
         let mut units: BTreeMap<&str, &str> = BTreeMap::new();
         for p in &self.params {
             units.entry(p.name.as_str()).or_insert(p.unit.as_str());
-        }
-        // The sketches whose texts' words read each name, in timeline order, found in one pass
-        // over the features. Asking for each text parameter's readers in turn walked every
-        // feature once per text parameter.
-        let mut text_readers: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for f in &self.features {
-            let mut names = BTreeSet::new();
-            if let FeatureKind::Sketch { sketch, .. } = &f.kind {
-                names.extend(sketch.text_word_exprs().into_iter().flat_map(|e| crate::text_params::references(e)));
-            }
-            names.extend(f.kind.thread_size().into_iter().flat_map(thread_size_references));
-            for n in names {
-                text_readers.entry(n).or_default().push(format!("Feature:{}", f.name));
-            }
         }
         let mut rows = Vec::new();
         for p in &self.params {
@@ -794,7 +856,7 @@ impl Document {
                 comment: self.param_comments.get(&d.name).cloned().unwrap_or_default(),
                 source: "driven",
                 feature: Some(d.feature_name),
-                input: Some("Driven Dimension"),
+                input: Some(if d.constraint_id == "measure" { "Measure" } else { "Driven Dimension" }),
                 favorite: self.favorites.contains(&d.name),
                 uses: Vec::new(),
                 used_by: used_by(&d.name),
@@ -828,21 +890,33 @@ impl Document {
             }
         }
         for p in &self.text_params {
+            // A text built from parameters shows what it comes to now, or why it can't. A plain text
+            // shows its own text: looking it up by name would show another row's when two share a name.
+            let (text, error) = if !p.built {
+                (p.text.clone(), None)
+            } else {
+                match self.text_value(&p.name, &vals) {
+                    Ok(text) => (text, None),
+                    Err(e) => (p.text.clone(), Some(e.to_string())),
+                }
+            };
+            let mut readers = text_readers.get(&p.name).cloned().unwrap_or_default();
+            readers.extend(text_refs.iter().filter(|(_, r)| r.contains(&p.name)).map(|(n, _)| n.clone()));
             rows.push(ParamRow {
                 name: p.name.clone(),
                 expression: p.text.clone(),
                 unit: crate::text_params::TEXT_UNIT.into(),
                 value: None,
                 display_value: None,
-                error: None,
+                error,
                 comment: p.comment.clone(),
                 source: "user",
                 feature: None,
                 input: None,
                 favorite: self.favorites.contains(&p.name),
-                uses: Vec::new(),
-                used_by: text_readers.get(&p.name).cloned().unwrap_or_default(),
-                text: Some(p.text.clone()),
+                uses: text_refs.get(&p.name).cloned().unwrap_or_default(),
+                used_by: readers,
+                text: Some(text),
                 read_only: false,
             });
         }
@@ -887,11 +961,12 @@ impl Document {
         let q = crate::csv::field;
         let mut out = String::from("name,unit,expression,value,comment,favorite\n");
         for r in self.param_rows().into_iter().filter(|r| r.source == "user") {
+            let expression = self.text_param(&r.name).map_or_else(|| r.expression.clone(), |p| crate::text_params::exported(&p.text, p.built));
             out += &format!(
                 "{},{},{},{},{},{}\n",
                 q(&r.name),
                 q(&r.unit),
-                q(&r.expression),
+                q(&expression),
                 r.display_value.or(r.value).map(|v| format!("{v}")).unwrap_or_default(),
                 q(&r.comment),
                 r.favorite
@@ -1358,6 +1433,11 @@ impl Document {
                 out.push(ParamUser::Parameter { name: p.name.clone() });
             }
         }
+        for p in &self.text_params {
+            if p.built && p.name != name && crate::text_params::references(&p.text).iter().any(|r| r == name) {
+                out.push(ParamUser::Parameter { name: p.name.clone() });
+            }
+        }
         for f in &self.features {
             for (k, (label, e, _)) in f.kind.inputs().into_iter().enumerate() {
                 if expr::references(&e).iter().any(|r| r == name) {
@@ -1619,6 +1699,13 @@ impl Document {
         for p in &mut self.text_params {
             if p.name == old {
                 p.name = new.to_string();
+            }
+            if p.built {
+                let r = crate::text_params::rename_reference(&p.text, old, new);
+                if r != p.text {
+                    p.text = r;
+                    n += 1;
+                }
             }
         }
         for p in &mut self.params {
@@ -2474,7 +2561,7 @@ pub(crate) mod param_rows_tests {
         for i in 0..n {
             let (expr, unit) = (pick.from(&exprs).into(), pick.from(&["mm", "in", "", "deg"]).into());
             doc.params.push(Param { name: name(&mut pick, "p", i), expr, unit, comment: format!("c{i}"), model: pick.of(4) == 0 });
-            doc.text_params.push(TextParam { name: name(&mut pick, "t", i), text: format!("T{i}"), comment: String::new() });
+            doc.text_params.push(TextParam { name: name(&mut pick, "t", i), text: format!("T{i}"), comment: String::new(), built: false });
         }
         let template = template();
         let words = ["t0", "t1 + '-' + t0", "'A' + t2", "nobody", "'x'", "t0 + number(a)", "t3 + t3", "'open"];
@@ -2563,7 +2650,8 @@ pub(crate) mod param_rows_tests {
         doc.params = (0..params)
             .map(|i| Param { name: format!("p{i}"), expr: "1 mm".into(), unit: "mm".into(), comment: String::new(), model: false })
             .collect();
-        doc.text_params = (0..texts).map(|i| TextParam { name: format!("t{i}"), text: String::new(), comment: String::new() }).collect();
+        doc.text_params =
+            (0..texts).map(|i| TextParam { name: format!("t{i}"), text: String::new(), comment: String::new(), built: false }).collect();
         let template = template();
         doc.features =
             (0..sketches).map(|i| feature(&template, i as u64 + 1, &format!("S{i}"), sketch(vec![text_link(0, "t0", "5")]), Vec::new())).collect();

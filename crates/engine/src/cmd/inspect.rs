@@ -34,6 +34,7 @@ const BODY_LIST_CONTRACT: TypedContract<BodyListParams> = TypedContract::new();
 const THREADS_CONTRACT: TypedContract<ModelThreadsParams> = TypedContract::new();
 const BODY_FEATURES_CONTRACT: TypedContract<BodyFeaturesParams> = TypedContract::new();
 const MEASURE_CONTRACT: TypedContract<MeasureParams> = TypedContract::new();
+const MEASURE_FEATURE_CONTRACT: TypedContract<super::measure_feature::Params> = TypedContract::new();
 const DOCUMENT_INSPECT_CONTRACT: TypedContract<DocumentInspectParams> = TypedContract::new();
 const DOCUMENT_REVISION_CONTRACT: TypedContract<DocumentRevisionParams> = TypedContract::new();
 const DOC_INFO_CONTRACT: TypedContract<DocInfoParams> = TypedContract::new();
@@ -78,6 +79,18 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&MEASURE_CONTRACT)
         .output(output_schema_for::<MeasureResult>)
         .params("bodies?: [names] (default all); within?: {min:[x,y,z], max:[x,y,z]} (world mm); mode?: intersects|inside (default intersects, includes touching); names_only?: bool (each world body's name and its definition's, nothing measured) → closed per body; volume_mm3, center_of_mass, density_g_cm3 and mass_g only for closed, consistently oriented bodies; area, bbox and counts for all; total.open_bodies_skipped counts bodies excluded from volume/mass totals; unmeasured_bodies?: [{body, reason}] and warnings? name bodies that could not be measured at all (left out of every total); or items: [1-2 selections, or 3-64 round edges or cylinder faces with parallel axes] (face/edge: type, body, and point on it or index from model.faces/model.edges, or both) → length/area/volume; a face's perimeter_mm, with outer_perimeter_mm and inner_perimeter_mm on a flat face with holes; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle; three or more round items (a row of holes, a bolt circle): spacing {pattern: line|circle|none, order, gaps (centre to centre, in order along the row or round the circle), span, even, pitch, odd_gaps, and for a circle pcd, pcd_center, angle_deg}"),
+    CommandSpec::new("inspect.measure_feature", "Measure Feature", crate::checked!("inspect.measure_feature", super::measure_feature::run))
+        .at("SOLID", "INSPECT")
+        .icon("measure")
+        .contract(&MEASURE_FEATURE_CONTRACT)
+        .output(output_schema_for::<super::measure_feature::Reply>)
+        .params(
+            "items: [1-2 selections, as inspect.measure]; quantity?: auto|distance|angle|length|radius|diameter|area|volume; \
+             between?: min|center (two-item distance); direction?: edge, face (cylinder axis), face+point (normal), two points `{a,b}`, \
+             `{axis: X|Y|Z|construction axis name}` or a saved axis definition (projects two-item distance along the direction); \
+             param?: read-only parameter name (default next dN); feature?: timeline name \
+             → feature id, param name, preview (inspect.measure reply for the picks)",
+        ),
     CommandSpec::new("document.inspect", "Inspect Design", crate::checked!("document.inspect", inspect))
         .icon("inspect")
         .noundo().read_only()
@@ -1088,13 +1101,17 @@ const DESCRIBE_CONTRACT: crate::schema::TypedContract<crate::schema::inspect::De
 /// A command's prose documentation and, for converted commands, its schemas.
 fn describe(s: &mut Session, p: &Value) -> Result<Value> {
     let id = p.get("command").and_then(Value::as_str).ok_or_else(|| crate::params::bad("engine.describe", "`command` must be a command id"))?;
-    if let Some(entry) = crate::plugin::describe_entry(s, id)? {
+    if let Some(mut entry) = crate::plugin::describe_entry(s, id)? {
+        if let Some(fields) = entry.as_object_mut() {
+            fields.insert("state".into(), json!(super::state::CommandState::default()));
+        }
         return Ok(entry);
     }
     let spec = super::find_command(id).ok_or_else(|| crate::EngineError::UnknownCommand(id.to_string()))?;
     let reply = crate::schema::inspect::DescribeResult {
         id: spec.id.to_string(),
         label: spec.label.to_string(),
+        state: super::state::command_state(s, &super::state::StateOverlay::default(), spec.id),
         params: spec.params.to_string(),
         input: spec.contract.map(|c| c.input_schema().to_value()),
         output: spec.output.map(|f| f().to_value()),
@@ -1119,6 +1136,7 @@ fn commands(s: &mut Session, _p: &Value) -> Result<Value> {
                     shortcut: None,
                     params: "approval, params: declared entry inputs (engine.describe)".into(),
                     enabled: !s.disabled_plugins.contains(package_id),
+                    state: Default::default(),
                     disabled_reason: s.disabled_plugins.contains(package_id).then(|| "plugin is disabled".into()),
                     planned: None,
                 });
@@ -1130,7 +1148,15 @@ fn commands(s: &mut Session, _p: &Value) -> Result<Value> {
 
 fn model_threads(s: &mut Session, _p: &Value) -> Result<Value> {
     let st = s.world_state()?;
-    reply("model.threads", ModelThreads { threads: st.threads.iter().map(ModelThread::from).collect(), param_warnings: Vec::new() })
+    // Cosmetic and modelled threads, in timeline order: a modelled thread is the body's groove,
+    // not a cosmetic marking, and it is listed here too (#26387).
+    let mut threads: Vec<ModelThread> = st.threads.iter().map(ModelThread::from).collect();
+    threads.extend(st.modelled_threads.values().flatten().map(ModelThread::from));
+    // Timeline order is the feature's place in the design, not its id (a reordered feature keeps
+    // its id): a feature's own rows keep their order.
+    let order: std::collections::HashMap<u64, usize> = s.doc.features.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
+    threads.sort_by_key(|t| order.get(&t.feature).copied().unwrap_or(usize::MAX));
+    reply("model.threads", ModelThreads { threads, param_warnings: Vec::new() })
 }
 
 fn physical_material(s: &mut Session, p: &Value) -> Result<Value> {
