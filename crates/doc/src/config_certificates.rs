@@ -844,7 +844,7 @@ impl Document {
         let _tolerance = (body.body.size() * 1e-3).max(1e-3);
 
         for feature in &self.features {
-            if let FeatureKind::OffsetFace { faces, distance, body: offset_body } = &feature.kind {
+            if let FeatureKind::OffsetFace { faces, distance, body: offset_body, face_chain_rule: _ } = &feature.kind {
                 // When the feature targets a specific body by name, only consider it for this body.
                 if let Some(offset_body_name) = offset_body.as_ref()
                     && offset_body_name != body.definition_name()
@@ -1290,7 +1290,7 @@ mod tests {
         // Offset the -Y face by 5mm
         let _offset_id = doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None },
+                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None, face_chain_rule: None },
                 Some("OffsetFace1"),
             )
             .unwrap();
@@ -1360,7 +1360,7 @@ mod tests {
         // Offset the -Y face by 5mm
         let _offset_id = doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None },
+                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None, face_chain_rule: None },
                 Some("OffsetFace1"),
             )
             .unwrap();
@@ -1448,7 +1448,7 @@ mod tests {
         // Offset the -Y face (y=0) by 5mm
         let _offset_id = doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None },
+                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None, face_chain_rule: None },
                 Some("OffsetFace1"),
             )
             .unwrap();

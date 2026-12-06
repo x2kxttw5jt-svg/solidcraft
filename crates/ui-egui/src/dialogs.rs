@@ -1474,6 +1474,7 @@ impl Dialog {
                 let (kind, inputs) = Kind::simple_start(id)?;
                 let mut d = Dialog::new(crate::length_input::defaults(&s.doc, kind), inputs);
                 // Faces joined smoothly to the picked ones too.
+                d.extra.insert("face_chain_rule".into(), json!("tangent"));
                 d.extra.insert("tangent_chain".into(), json!(true));
                 d
             }
@@ -2385,10 +2386,27 @@ impl Dialog {
         self.inputs.iter().flat_map(|i| i.items.iter().cloned()).collect()
     }
 
-    /// Faces Shell will open, including the tangent chain. Keep the input itself as the
-    /// user's picks so switching the option off, clearing, and editing all remain reversible.
-    fn shell_faces(&self, s: &Session) -> Option<std::sync::Arc<[Sel]>> {
-        if !matches!(self.kind, Kind::Shell { .. }) || self.extra.get("tangent_chain").and_then(Value::as_bool) != Some(true) {
+    pub(crate) fn invalidate_face_chain_cache(&mut self) {
+        if let Ok(mut cache) = self.shell_chain.try_borrow_mut() {
+            *cache = None;
+        }
+    }
+
+    fn face_chain_commands(kind: &Kind, active: usize) -> bool {
+        match kind {
+            Kind::Shell { .. } => active == 0,
+            Kind::Draft { .. } | Kind::DeleteFaces { .. } | Kind::OffsetFaces { .. } => active == 0,
+            _ => false,
+        }
+    }
+
+    /// Faces highlighted when a face chain rule is active. Inputs keep the user's seed picks.
+    fn face_chain_highlight(&self, s: &Session) -> Option<std::sync::Arc<[Sel]>> {
+        if !Self::face_chain_commands(&self.kind, self.active) {
+            return None;
+        }
+        let rule = face_chain_rule_key(&self.extra);
+        if rule == "single" {
             return None;
         }
         let picks = sels(self, 0);
@@ -2412,13 +2430,17 @@ impl Dialog {
             }
         }
         let mut faces = Vec::new();
+        let chain_rule = match rule {
+            "tangent" => solidcraft_engine::doc::FaceChainRule::Tangent,
+            "adjacent" => solidcraft_engine::doc::FaceChainRule::Adjacent,
+            "feature" => solidcraft_engine::doc::FaceChainRule::Feature,
+            "body" => solidcraft_engine::doc::FaceChainRule::Body,
+            _ => return None,
+        };
         for (name, points) in by_body {
             if let Some(body) = state.body(name) {
-                faces.extend(solidcraft_engine::doc::tangent_face_chain(body, &points).into_iter().map(|(index, point)| Sel::Face {
-                    body: name.to_string(),
-                    index,
-                    point,
-                }));
+                let Ok(chain) = solidcraft_engine::doc::expand_face_chain(body, &points, chain_rule) else { continue };
+                faces.extend(chain.into_iter().map(|(index, point)| Sel::Face { body: name.to_string(), index, point }));
             }
         }
         let faces: std::sync::Arc<[Sel]> = faces.into();
@@ -2428,8 +2450,16 @@ impl Dialog {
         Some(faces)
     }
 
+    /// Shell-only alias used where tangent-chain removal logic applies.
+    fn shell_faces(&self, s: &Session) -> Option<std::sync::Arc<[Sel]>> {
+        if !matches!(self.kind, Kind::Shell { .. }) {
+            return None;
+        }
+        self.face_chain_highlight(s)
+    }
+
     pub(crate) fn highlighted(&self, s: &Session) -> Vec<Sel> {
-        self.shell_faces(s).map_or_else(|| self.items(), |faces| faces.to_vec())
+        self.face_chain_highlight(s).map_or_else(|| self.items(), |faces| faces.to_vec())
     }
 
     pub fn highlight_key(&self) -> u64 {
@@ -3245,6 +3275,50 @@ fn edge_chain_rule_name(rule: solidcraft_engine::doc::EdgeChainRule) -> &'static
         solidcraft_engine::doc::EdgeChainRule::Adjacent => "adjacent",
         solidcraft_engine::doc::EdgeChainRule::Tangent => "tangent",
         solidcraft_engine::doc::EdgeChainRule::FaceEdges => "face_edges",
+        solidcraft_engine::doc::EdgeChainRule::FeatureCurves => "feature_curves",
+        solidcraft_engine::doc::EdgeChainRule::SheetBoundary => "sheet_boundary",
+        solidcraft_engine::doc::EdgeChainRule::RegionBoundary => "region_boundary",
+    }
+}
+
+pub(crate) fn face_chain_rule_name(rule: solidcraft_engine::doc::FaceChainRule) -> &'static str {
+    match rule {
+        solidcraft_engine::doc::FaceChainRule::Single => "single",
+        solidcraft_engine::doc::FaceChainRule::Tangent => "tangent",
+        solidcraft_engine::doc::FaceChainRule::Adjacent => "adjacent",
+        solidcraft_engine::doc::FaceChainRule::Feature => "feature",
+        solidcraft_engine::doc::FaceChainRule::Body => "body",
+    }
+}
+
+pub(crate) fn face_chain_rule_key(extra: &serde_json::Map<String, serde_json::Value>) -> &'static str {
+    if let Some(rule) = extra.get("face_chain_rule").and_then(serde_json::Value::as_str) {
+        return match rule {
+            "tangent" => "tangent",
+            "adjacent" => "adjacent",
+            "feature" => "feature",
+            "body" => "body",
+            _ => "single",
+        };
+    }
+    if extra.get("tangent_chain").and_then(serde_json::Value::as_bool) == Some(true) {
+        "tangent"
+    } else {
+        "single"
+    }
+}
+
+fn attach_face_chain_rule(p: &mut serde_json::Value, d: &Dialog) {
+    let rule = face_chain_rule_key(&d.extra);
+    if rule == "single" {
+        if matches!(d.kind, Kind::Shell { .. }) {
+            p["tangent_chain"] = json!(false);
+        }
+        return;
+    }
+    p["face_chain_rule"] = json!(rule);
+    if matches!(d.kind, Kind::Shell { .. }) {
+        p["tangent_chain"] = json!(rule == "tangent");
     }
 }
 
@@ -3309,24 +3383,39 @@ fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Ve
         "adjacent" => solidcraft_engine::doc::EdgeChainRule::Adjacent,
         "face_edges" => solidcraft_engine::doc::EdgeChainRule::FaceEdges,
         "tangent" => solidcraft_engine::doc::EdgeChainRule::Tangent,
+        "feature_curves" => solidcraft_engine::doc::EdgeChainRule::FeatureCurves,
+        "sheet_boundary" => solidcraft_engine::doc::EdgeChainRule::SheetBoundary,
+        "region_boundary" => solidcraft_engine::doc::EdgeChainRule::RegionBoundary,
         _ => return vec![sel.clone()],
     };
     let world = crate::open_meshing::session_world(s);
     let Some(b) = world.body(body) else {
         return vec![sel.clone()];
     };
-    let mesh = b.mesh();
     let seeds = [*point];
-    let Ok(indices) = solidcraft_engine::doc::expand_edge_indices(
-        mesh.as_ref(),
-        &b.body,
-        &seeds,
-        rule,
-        solidcraft_engine::doc::EdgeChainOptions::default(),
-        path_style,
-    ) else {
+    let indices = if matches!(rule, solidcraft_engine::doc::EdgeChainRule::FeatureCurves) {
+        solidcraft_engine::doc::expand_edge_chain_on_model(
+            b,
+            &seeds,
+            rule,
+            solidcraft_engine::doc::EdgeChainOptions::default(),
+            path_style,
+        )
+    } else {
+        let mesh = b.mesh();
+        solidcraft_engine::doc::expand_edge_indices(
+            mesh.as_ref(),
+            &b.body,
+            &seeds,
+            rule,
+            solidcraft_engine::doc::EdgeChainOptions::default(),
+            path_style,
+        )
+    };
+    let Ok(indices) = indices else {
         return curve_edges_legacy(s, sel);
     };
+    let mesh = b.mesh();
     indices
         .into_iter()
         .filter_map(|i| mesh.edges.get(i).map(|e| Sel::Edge { body: body.clone(), index: i, point: polyline_mid(e) }))
@@ -9095,7 +9184,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let face_sels: Vec<_> = picks.iter().filter(|s| matches!(s, Sel::Face { .. })).collect();
             let body_names: Vec<_> = picks.iter().filter_map(|s| if let Sel::Body { name } = s { Some(name.as_str()) } else { None }).collect();
             // A body alone (no faces): a closed hollow (#794, #4009). Faces still open the shell.
-            let p = if face_sels.is_empty() {
+            let mut p = if face_sels.is_empty() {
                 need(0, "faces to remove, or a body for a closed hollow")?;
                 match body_names.as_slice() {
                     [name] => json!({"faces": [], "body": name}),
@@ -9121,6 +9210,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 }
                 p
             };
+            attach_face_chain_rule(&mut p, d);
             ("solid.shell", p)
         }
         Kind::Dome { .. } => {
@@ -9160,7 +9250,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 return Err("pick faces of one body".into());
             }
             let neutral = plane_value(s, sels(d, 1).first()).ok_or("the neutral plane must be a plane or a planar face")?;
-            ("solid.draft", json!({"body": body, "faces": face_points(0), "neutral": neutral}))
+            let mut p = json!({"body": body, "faces": face_points(0), "neutral": neutral});
+            attach_face_chain_rule(&mut p, d);
+            ("solid.draft", p)
         }
         Kind::Mirror => {
             need(0, "objects")?;
@@ -9546,7 +9638,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         }
         Kind::DeleteFaces { heal } => {
             need(0, "faces")?;
-            ("face.delete", with_single_body(json!({"faces": face_points(0), "heal": heal}), sels(d, 0)))
+            let mut p = with_single_body(json!({"faces": face_points(0), "heal": heal}), sels(d, 0));
+            attach_face_chain_rule(&mut p, d);
+            ("face.delete", p)
         }
         Kind::Align { flip, components, axes, angle } => {
             need(0, if *components { "components" } else { "bodies" })?;
@@ -9787,7 +9881,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 })
                 .collect();
             let faces = faces.ok_or("select faces first")?;
-            ("solid.offset_face", with_single_body(json!({"faces": faces}), sels(d, 0)))
+            let mut p = with_single_body(json!({"faces": faces}), sels(d, 0));
+            attach_face_chain_rule(&mut p, d);
+            ("solid.offset_face", p)
         }
         Kind::TransformFace { translate, axis, custom_axis, angle, explicit_pivot, origin } => {
             let [pick @ Sel::Face { body, .. }] = sels(d, 0) else { return Err("select a face first".into()) };
@@ -11842,10 +11938,14 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d.chain_applied = false;
             d
         }
-        FeatureKind::Shell { faces, direction, tangent_chain, body, .. } => {
+        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, .. } => {
             let mut d = start("solid.shell")?;
             d.kind = Kind::simple_restore(&f.kind)?;
             d.extra.insert("tangent_chain".into(), json!(tangent_chain));
+            let rule = face_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::FaceChainRule::from_tangent_chain(*tangent_chain));
+            if rule.is_associative() {
+                d.extra.insert("face_chain_rule".into(), json!(face_chain_rule_name(rule)));
+            }
             if !direction.is_empty() && direction != "inside" {
                 d.extra.insert("direction".into(), json!(direction));
             }
@@ -11890,9 +11990,14 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::Draft { faces, neutral, pull, .. } => {
+        FeatureKind::Draft { faces, neutral, pull, face_chain_rule, .. } => {
             let mut d = start("solid.draft")?;
             d.kind = Kind::simple_restore(&f.kind)?;
+            if let Some(rule) = *face_chain_rule
+                && rule.is_associative()
+            {
+                d.extra.insert("face_chain_rule".into(), json!(face_chain_rule_name(rule)));
+            }
             if let Some(inp) = d.inputs.get_mut(0) {
                 inp.items = faces
                     .iter()
@@ -12941,7 +13046,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::OffsetFace { faces, body, .. } => {
+        FeatureKind::OffsetFace { faces, body, face_chain_rule, .. } => {
             let mut d = start("solid.offset_face")?;
             d.kind = Kind::simple_restore(&f.kind)?;
             if let Some(inp) = d.inputs.first_mut() {
@@ -12949,6 +13054,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             if let Some(b) = body {
                 d.extra.insert("body".into(), json!(b));
+            }
+            if let Some(rule) = *face_chain_rule
+                && rule.is_associative()
+            {
+                d.extra.insert("face_chain_rule".into(), json!(face_chain_rule_name(rule)));
             }
             d
         }
@@ -13029,7 +13139,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::DeleteFace { faces, body, heal, .. } => {
+        FeatureKind::DeleteFace { faces, body, heal, face_chain_rule, .. } => {
             let mut d = start("face.delete")?;
             d.kind = Kind::DeleteFaces { heal: *heal };
             if let Some(inp) = d.inputs.first_mut() {
@@ -13037,6 +13147,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             if let Some(b) = body {
                 d.extra.insert("body".into(), json!(b));
+            }
+            if let Some(rule) = *face_chain_rule
+                && rule.is_associative()
+            {
+                d.extra.insert("face_chain_rule".into(), json!(face_chain_rule_name(rule)));
             }
             d
         }

@@ -6562,6 +6562,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
         body: Some("BlockB".into()),
         direction: String::new(),
         tangent_chain: false,
+        face_chain_rule: None,
     };
     let mut seed = Model::new();
     seed.evaluate(&doc);
@@ -6690,7 +6691,12 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
         .unwrap();
     doc.feature_mut(pat_c).unwrap().component = comp_c;
     let offset_kind =
-        FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(140.0, 10.0, 4.0))], distance: "2".into(), body: Some("PlateC".into()) };
+        FeatureKind::OffsetFace {
+            faces: vec![FacePick(Vec3::new(140.0, 10.0, 4.0))],
+            distance: "2".into(),
+            body: Some("PlateC".into()),
+            face_chain_rule: None,
+        };
     seed.evaluate(&doc);
     let offset_names = face_point_names(&doc, &seed.state(), &offset_kind, comp_c).unwrap();
     assert_eq!(offset_names.len(), 1);
@@ -9556,6 +9562,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 body: Some("BaseCup".into()),
                 direction: String::new(),
                 tangent_chain: false,
+                face_chain_rule: None,
             },
             Some("BaseCupShell"),
         )

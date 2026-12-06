@@ -88,3 +88,22 @@ fn fillet_edge_chain_rule_connected_expands_on_rebuild() {
     let id = s.doc.features.last().unwrap().id;
     assert!(s.model.result(id).unwrap().error.is_none());
 }
+
+#[test]
+fn shell_face_chain_rule_adjacent_expands_on_rebuild() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "B"}));
+    run(
+        &mut s,
+        "solid.shell",
+        json!({
+            "faces": [[10.0, 0.0, 10.0]],
+            "face_chain_rule": "adjacent",
+            "thickness": 1,
+            "body": "B",
+            "tangent_chain": false
+        }),
+    );
+    let id = s.doc.features.last().unwrap().id;
+    assert!(s.model.result(id).unwrap().error.is_none());
+}

@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use solidcore_record::Vec3;
 use solidcraft_geom::{Mesh, Vec3Geom};
 
+use crate::ModelBody;
+use crate::persistent_name;
+
 /// How a chain of body edges is derived from seed picks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +23,12 @@ pub enum EdgeChainRule {
     Tangent,
     /// Every edge of the face the seed lies on (one loop of that face).
     FaceEdges,
+    /// Every edge of the feature that made a seed edge (persistent edge names).
+    FeatureCurves,
+    /// Sheet or thickening boundary edges (reserved; seeds only until implemented).
+    SheetBoundary,
+    /// Sketch region boundary curves on a body (reserved; seeds only).
+    RegionBoundary,
 }
 
 impl EdgeChainRule {
@@ -88,7 +97,7 @@ fn edge_mid(mesh: &Mesh, body: &solidcraft_kernel::Body, index: usize) -> Option
     })
 }
 
-/// Display edge indices for a chain, in walk order.
+/// Display edge indices for a chain, in walk order (kernel-only rules).
 pub fn expand_edge_indices(
     mesh: &Mesh,
     body: &solidcraft_kernel::Body,
@@ -98,27 +107,51 @@ pub fn expand_edge_indices(
     path_style: bool,
 ) -> Result<Vec<usize>, String> {
     let seed_edges = resolve_seed_edges(body, seeds)?;
+    expand_edge_indices_from_seeds(mesh, body, &seed_edges, rule, options, path_style, None)
+}
+
+/// Like [`expand_edge_indices`], including rules that need a [`ModelBody`] (feature curves).
+pub fn expand_edge_chain_on_model(
+    mb: &ModelBody,
+    seeds: &[Vec3],
+    rule: EdgeChainRule,
+    options: EdgeChainOptions,
+    path_style: bool,
+) -> Result<Vec<usize>, String> {
+    let mesh = mb.mesh();
+    let seed_edges = resolve_seed_edges(&mb.body, seeds)?;
+    expand_edge_indices_from_seeds(mesh.as_ref(), &mb.body, &seed_edges, rule, options, path_style, Some(mb))
+}
+
+fn expand_edge_indices_from_seeds(
+    mesh: &Mesh,
+    body: &solidcraft_kernel::Body,
+    seed_edges: &[usize],
+    rule: EdgeChainRule,
+    options: EdgeChainOptions,
+    path_style: bool,
+    model: Option<&ModelBody>,
+) -> Result<Vec<usize>, String> {
     if seed_edges.is_empty() {
         return Err("none of the chain seeds lie on an edge".into());
     }
     match rule {
-        EdgeChainRule::Single => Ok(seed_edges),
-        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges(body, &seed_edges)
-            .map_err(|e| e.to_string()),
-        EdgeChainRule::Adjacent => adjacent_edge_indices(mesh, body, &seed_edges),
+        EdgeChainRule::Single => Ok(seed_edges.to_vec()),
+        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges(body, seed_edges).map_err(|e| e.to_string()),
+        EdgeChainRule::Adjacent => adjacent_edge_indices(mesh, body, seed_edges),
         EdgeChainRule::Tangent => {
             if path_style && !options.follow_fillet {
-                solidcraft_kernel::curve_chain_of_edges(body, &seed_edges, solidcraft_geom::TANGENT_CHAIN)
-                    .map_err(|e| e.to_string())
+                solidcraft_kernel::curve_chain_of_edges(body, seed_edges, solidcraft_geom::TANGENT_CHAIN).map_err(|e| e.to_string())
             } else {
-                let points: Vec<Vec3> = seed_edges
-                    .iter()
-                    .filter_map(|&e| mesh.edges.get(e).map(|ep| poly_mid(ep)))
-                    .collect();
+                let points: Vec<Vec3> = seed_edges.iter().filter_map(|&e| mesh.edges.get(e).map(|ep| poly_mid(ep))).collect();
                 solidcraft_kernel::tangent_chain_edges(body, &points).map_err(|e| e.to_string())
             }
         }
-        EdgeChainRule::FaceEdges => face_loop_edges(mesh, body, &seed_edges),
+        EdgeChainRule::FaceEdges => face_loop_edges(mesh, body, seed_edges),
+        EdgeChainRule::FeatureCurves => model
+            .map(|mb| feature_curve_indices(mb, seed_edges))
+            .unwrap_or_else(|| Ok(seed_edges.to_vec())),
+        EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => Ok(seed_edges.to_vec()),
     }
 }
 
@@ -143,6 +176,24 @@ fn resolve_seed_edges(body: &solidcraft_kernel::Body, seeds: &[Vec3]) -> Result<
         }
     }
     Ok(out)
+}
+
+fn feature_curve_indices(mb: &ModelBody, seeds: &[usize]) -> Result<Vec<usize>, String> {
+    let names = crate::naming::edge_names(mb);
+    let feature = seeds
+        .first()
+        .and_then(|&i| names.get(i))
+        .and_then(|n| crate::persistent_name::made_by(n));
+    let Some(feature) = feature else {
+        return Ok(seeds.to_vec());
+    };
+    let mut set = std::collections::BTreeSet::from_iter(seeds.iter().copied());
+    for (i, name) in names.iter().enumerate() {
+        if crate::persistent_name::made_by(name) == Some(feature) {
+            set.insert(i);
+        }
+    }
+    Ok(set.into_iter().collect())
 }
 
 fn adjacent_edge_indices(mesh: &Mesh, body: &solidcraft_kernel::Body, seeds: &[usize]) -> Result<Vec<usize>, String> {

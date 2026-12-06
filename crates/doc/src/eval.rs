@@ -12192,6 +12192,27 @@ fn edge_within_reach(b: &ModelBody, p: Vec3) -> Option<f64> {
 /// body is the only solid body), a pick with a unique nearest edge within a quarter of the body
 /// diagonal follows it with a warning. Otherwise points with no matching edge are skipped with a
 /// warning, never moved onto an unrelated edge.
+fn expand_stored_face_picks(
+    mb: &ModelBody,
+    picks: &[Vec3],
+    rule: Option<crate::FaceChainRule>,
+    tangent_chain: bool,
+) -> Result<Vec<Vec3>> {
+    let rule = rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(tangent_chain));
+    if !rule.is_associative() {
+        return Ok(picks.to_vec());
+    }
+    let chain = crate::expand_face_chain(mb, picks, rule).map_err(|e| DocError::Invalid(e))?;
+    let reach = (mb.body.size() * 1e-3).max(1e-3);
+    let mut out = picks.to_vec();
+    for (_, p) in chain {
+        if !out.iter().any(|q| q.dist(p) < reach) {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
 fn blend_edge_chain_rule(kind: &FeatureKind) -> (crate::EdgeChainRule, crate::EdgeChainOptions) {
     match kind {
         FeatureKind::Fillet { edge_chain_rule, edge_chain_options, tangent_chain, .. }
@@ -22592,7 +22613,7 @@ fn replay_planned(
             continue;
         }
         // An Offset Face repeats at the copied faces of the body they lie on.
-        if let FeatureKind::OffsetFace { faces, distance, body } = &src.kind {
+        if let FeatureKind::OffsetFace { faces, distance, body, face_chain_rule: _ } = &src.kind {
             if let Some(batch) = pending.take() {
                 flush_cut_batch(doc, vals, f, st, &inputs, own, batch, &mut missed, &mut total, warning, sources)?;
             }
@@ -22707,7 +22728,7 @@ fn replay_planned(
                     *p = *q;
                 }
             }
-            if let FeatureKind::Draft { faces, angle, neutral, pull, body } = &found.kind {
+            if let FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule: _ } = &found.kind {
                 let a = val(vals, angle, Kind::Angle)?;
                 let pl = doc.resolve_plane_in(vals, neutral, 0, src.component, Some(st))?;
                 let picked: Vec<Vec3> = crate::plain(faces);
@@ -24334,7 +24355,7 @@ fn trim_to_plane(tools: Vec<Traced>, face_plane: &Plane, plane: &Plane, start: f
 }
 
 /// One point on each face of a body (a triangle centre, so it lies on the face).
-fn face_samples(b: &ModelBody) -> Vec<Vec3> {
+pub(crate) fn face_samples(b: &ModelBody) -> Vec<Vec3> {
     let m = b.mesh();
     let mut out: Vec<Option<Vec3>> = Vec::new();
     for (t, f) in m.triangles.iter().zip(&m.tri_face) {
@@ -25441,7 +25462,7 @@ fn eval_feature_kind(
         }
         FeatureKind::Thread { .. } => thread::eval(doc, vals, f, st, warning),
         FeatureKind::ShaftSpline { .. } => shaft_spline::eval(vals, f, st, warning),
-        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain } => {
+        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule } => {
             let t = val(vals, thickness, Kind::Length)?;
             // No face opened (a closed hollow body) picks no body: the one there is, or the named one.
             let i = match (faces.is_empty(), body, st.bodies.len()) {
@@ -25468,16 +25489,15 @@ fn eval_feature_kind(
                     }
                 }
             }
-            let open = if *tangent_chain {
-                let chain = tangent_face_chain(&mb, &picks);
+            let rule = face_chain_rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(*tangent_chain));
+            let open = if rule.is_associative() {
+                let chain = crate::expand_face_chain(&mb, &picks, rule).map_err(DocError::Invalid)?;
                 if !chain.is_empty() && chain.len() == mb.body.face_count() {
                     return Err(DocError::Invalid(
-                        "Tangent Chain opens every face of this body, leaving no walls; turn off Tangent Chain to remove only the picked faces"
+                        "this face rule opens every face of this body, leaving no walls; use a narrower rule or select fewer faces"
                             .into(),
                     ));
                 }
-                // Keep every authored pick, including any the kernel must reject, as before
-                // chain expansion. The derived samples must not silently drop a bad input.
                 let mut open = picks;
                 open.extend(chain.into_iter().map(|(_, point)| point));
                 open
@@ -25543,12 +25563,13 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::Draft { faces, angle, neutral, pull, body } => {
+        FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule } => {
             let a = val(vals, angle, Kind::Angle)?;
             let pl = doc.resolve_plane_in(vals, neutral, 0, f.component, Some(st))?;
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let nb = Traced::step(kernel::draft(&mb.body, &crate::plain(faces), &pl, pull.0, a)?, &[&mb.traced()]);
+            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false)?;
+            let nb = Traced::step(kernel::draft(&mb.body, &picks, &pl, pull.0, a)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
             }
@@ -26802,7 +26823,7 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::OffsetFace { faces, distance, body } => {
+        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule } => {
             let d = val(vals, distance, Kind::Length)?;
             let i = body_at(st, body, &crate::plain(faces))?;
             // A distance of 0 leaves the faces where they are, as Offset Plane does; a parameter
@@ -26811,7 +26832,8 @@ fn eval_feature_kind(
                 return Ok(());
             }
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let nb = Traced::step(kernel::offset_faces(&mb.body, &crate::plain(faces), d)?, &[&mb.traced()]);
+            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false)?;
+            let nb = Traced::step(kernel::offset_faces(&mb.body, &picked, d)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
             }
@@ -26825,13 +26847,14 @@ fn eval_feature_kind(
             st.named_faces.entry(f.id).or_insert_with(|| vec![face.0]);
             Ok(())
         }
-        FeatureKind::DeleteFace { faces, body, heal, grow } => {
+        FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule } => {
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
+            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false)?;
             let mut picked: Vec<usize> = Vec::new();
-            for p in faces {
-                let fi = crate::appearance::face_index_at(&mb, p.0)
-                    .ok_or_else(|| DocError::Invalid(format!("Delete Face: no face of {} at {}", mb.name, p.0)))?;
+            for p in &expanded {
+                let fi = crate::appearance::face_index_at(&mb, *p)
+                    .ok_or_else(|| DocError::Invalid(format!("Delete Face: no face of {} at {}", mb.name, p)))?;
                 if !picked.contains(&fi) {
                     picked.push(fi);
                 }

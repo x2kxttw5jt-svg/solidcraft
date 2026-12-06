@@ -1643,7 +1643,9 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             // for the label column.
             enter |= render(host, [Field::positive("thickness", "Thickness", thickness, "")]);
             extra_segments(host, "Direction", &mut d.extra, "direction", &[("Inside", "inside"), ("Outside", "outside"), ("Both", "both")]);
-            extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
+            if !crate::edge_chain_bar::hides_shell_tangent_chain(d) {
+                extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
+            }
         }
         Kind::Mirror => {
             // Feature replay retains the source operation; Join is for body copies.

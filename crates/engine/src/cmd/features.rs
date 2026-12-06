@@ -6837,6 +6837,9 @@ fn shell(s: &mut Session, p: &Value) -> Result<Value> {
             body: picked.body.clone().map(BodyName),
             direction: if direction == "inside" { String::new() } else { direction },
             tangent_chain: bool_(p, "tangent_chain").unwrap_or(false),
+            face_chain_rule: face_chain_rule_param(p, cmd)?.or_else(|| {
+                bool_(p, "tangent_chain").filter(|&on| on).map(|_| solidcraft_doc::FaceChainRule::Tangent)
+            }),
         },
     )
 }
@@ -6861,6 +6864,7 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
             neutral,
             pull: Dir(pull),
             body: picked.body.clone().map(BodyName),
+            face_chain_rule: face_chain_rule_param(p, cmd)?,
         },
     )
 }
@@ -7003,7 +7007,24 @@ fn edge_chain_rule_param(p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::
         "adjacent" => solidcraft_doc::EdgeChainRule::Adjacent,
         "tangent" => solidcraft_doc::EdgeChainRule::Tangent,
         "face_edges" => solidcraft_doc::EdgeChainRule::FaceEdges,
-        _ => return Err(bad(cmd, "`edge_chain_rule` must be single, connected, adjacent, tangent or face_edges")),
+        "feature_curves" => solidcraft_doc::EdgeChainRule::FeatureCurves,
+        "sheet_boundary" => solidcraft_doc::EdgeChainRule::SheetBoundary,
+        "region_boundary" => solidcraft_doc::EdgeChainRule::RegionBoundary,
+        _ => return Err(bad(cmd, "`edge_chain_rule` must be a known curve chain rule")),
+    }))
+}
+
+fn face_chain_rule_param(p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::FaceChainRule>> {
+    let Some(name) = str_(p, "face_chain_rule") else {
+        return Ok(None);
+    };
+    Ok(Some(match name {
+        "single" => solidcraft_doc::FaceChainRule::Single,
+        "tangent" => solidcraft_doc::FaceChainRule::Tangent,
+        "adjacent" => solidcraft_doc::FaceChainRule::Adjacent,
+        "feature" => solidcraft_doc::FaceChainRule::Feature,
+        "body" => solidcraft_doc::FaceChainRule::Body,
+        _ => return Err(bad(cmd, "`face_chain_rule` must be single, tangent, adjacent, feature or body")),
     }))
 }
 
@@ -7837,7 +7858,13 @@ fn delete_face(s: &mut Session, p: &Value) -> Result<Value> {
         &picked,
         s,
         p,
-        FeatureKind::DeleteFace { faces: faces.into_iter().map(FacePick).collect(), body: picked.body.clone().map(BodyName), heal, grow },
+        FeatureKind::DeleteFace {
+            faces: faces.into_iter().map(FacePick).collect(),
+            body: picked.body.clone().map(BodyName),
+            heal,
+            grow,
+            face_chain_rule: face_chain_rule_param(p, "face.delete")?,
+        },
     )
 }
 
@@ -7851,7 +7878,12 @@ fn offset_face(s: &mut Session, p: &Value) -> Result<Value> {
         &picked,
         s,
         p,
-        FeatureKind::OffsetFace { faces: faces.into_iter().map(FacePick).collect(), distance, body: picked.body.clone().map(BodyName) },
+        FeatureKind::OffsetFace {
+            faces: faces.into_iter().map(FacePick).collect(),
+            distance,
+            body: picked.body.clone().map(BodyName),
+            face_chain_rule: face_chain_rule_param(p, cmd)?,
+        },
     )
 }
 

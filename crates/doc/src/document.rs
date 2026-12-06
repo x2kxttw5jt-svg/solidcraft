@@ -1936,6 +1936,10 @@ pub enum FeatureKind {
         /// Open the faces smoothly joined to the picked ones too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         tangent_chain: bool,
+        /// How `faces` expand from seeds when set; absent uses [`FaceChainRule::from_tangent_chain`]
+        /// on `tangent_chain`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face_chain_rule: Option<crate::FaceChainRule>,
     },
     /// Raise a planar face of a body into a dome: a cap `height` high along the face's outward
     /// normal, its outline the face's own (#19532).
@@ -1960,6 +1964,8 @@ pub enum FeatureKind {
         pull: Dir,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<BodyName>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face_chain_rule: Option<crate::FaceChainRule>,
     },
     /// A construction plane (sketch placement, split tool).
     ConstructionPlane {
@@ -2074,6 +2080,8 @@ pub enum FeatureKind {
         distance: Expr,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<BodyName>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face_chain_rule: Option<crate::FaceChainRule>,
     },
     /// Rotate one face's supporting surface about its pivot, then translate it and retrim its neighbours.
     TransformFace {
@@ -2106,6 +2114,8 @@ pub enum FeatureKind {
         /// Face in error in an old design does not start removing faces after an update.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         grow: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face_chain_rule: Option<crate::FaceChainRule>,
     },
     /// A box around bodies, grown by a margin.
     BoundingSolid {
