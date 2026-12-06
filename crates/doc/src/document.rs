@@ -780,20 +780,27 @@ pub struct ThinWall {
     pub thickness2: Option<Expr>,
 }
 
-/// One curve of a sweep's path: a curve of the feature's `path_sketch`, saved as its id alone,
-/// or a curve of another sketch, saved with that sketch (#16168). A path may join the curves of
-/// several sketches: each curve is taken where it is drawn, and the chain is put in order from
-/// whichever end the picks begin at.
+/// One curve of a chain: a sketch curve, a model curve feature, or a model edge (picked by a
+/// point on it, found again on each evaluation). Used for sweep paths, guide rails, trim tools
+/// and anywhere a wire is built from picks (#16168).
+///
+/// Saved as plain curve ids (of the feature's home sketch), `{sketch, curve}`, `{model_curve}`,
+/// or `{body, point}` on an edge.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(untagged)]
 pub enum PathEntry {
-    /// A curve of the feature's `path_sketch`, as designs before cross-sketch paths saved.
+    /// A curve of the feature's home sketch, as designs before cross-sketch paths saved.
     OfPathSketch(String),
     /// A curve of the sketch saved with it.
     OfSketch { sketch: SketchId, curve: String },
     /// A model curve (a line, spline or arc that belongs to no sketch), by its feature id.
     OfModelCurve { model_curve: u64 },
+    /// A model edge, picked by a point on it on `body`, found again on each evaluation.
+    OfModelEdge { body: BodyName, point: Position },
 }
+
+/// Shared name for a [`PathEntry`] when it is not specifically a sweep path piece.
+pub type CurveRef = PathEntry;
 
 impl PathEntry {
     /// The model curve's feature id, when this entry is one.
@@ -804,19 +811,27 @@ impl PathEntry {
         }
     }
 
+    /// The body and pick point when this entry is a model edge.
+    pub fn model_edge(&self) -> Option<(&BodyName, &Position)> {
+        match self {
+            PathEntry::OfModelEdge { body, point } => Some((body, point)),
+            _ => None,
+        }
+    }
+
     /// The curve's id and the sketch it is in, when this entry is a sketch curve. A model
-    /// curve has none.
+    /// curve or edge has none.
     pub fn sketch_curve(&self, path_sketch: SketchId) -> Option<(SketchId, &str)> {
         match self {
             PathEntry::OfPathSketch(id) => Some((path_sketch, id)),
             PathEntry::OfSketch { sketch, curve } => Some((*sketch, curve)),
-            PathEntry::OfModelCurve { .. } => None,
+            PathEntry::OfModelCurve { .. } | PathEntry::OfModelEdge { .. } => None,
         }
     }
 
-    /// The curve's id and the sketch it is in, the feature's `path_sketch` where the entry
-    /// names none. A model curve is not a sketch curve: callers that may see one use
-    /// [`Self::model_id`] or [`Self::sketch_curve`] first.
+    /// The curve's id and the sketch it is in, the feature's home sketch where the entry
+    /// names none. A model curve or edge is not a sketch curve: callers that may see one use
+    /// [`Self::model_id`], [`Self::model_edge`] or [`Self::sketch_curve`] first.
     pub fn split(&self, path_sketch: SketchId) -> (SketchId, &str) {
         self.sketch_curve(path_sketch).unwrap_or((path_sketch, ""))
     }
@@ -2151,7 +2166,7 @@ pub enum FeatureKind {
     /// hollow with a wall thickness).
     Pipe {
         path_sketch: SketchId,
-        path: Vec<String>,
+        path: Vec<PathEntry>,
         /// The path on a body's edges, instead of the curves of `path_sketch` (#16084): the body
         /// and a point on each edge of the chain.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4183,21 +4198,90 @@ impl FilletStyle {
     }
 }
 
-/// Sketch curves a trim cuts with: chains of the curves `curves` (every curve of the sketch
-/// that is not construction geometry when empty) swept along `direction` (the sketch's normal
-/// when none) onto the surface, or with `face_normal` dropped square onto it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+/// Sketch curves a trim cuts with: a chain of [`CurveRef`] entries (`chain`, or legacy `curves`
+/// of `sketch` only) swept along `direction` (the sketch's normal when none) onto the surface,
+/// or with `face_normal` dropped square onto it.
+#[derive(Clone, Debug, PartialEq, solidcraft_derive::Walk)]
 pub struct TrimCurves {
+    /// The sketch non-`OfSketch` entries are relative to (their home sketch).
     pub sketch: SketchId,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub curves: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Legacy: curve ids of `sketch` only. Deserializes from older designs; new designs save
+    /// [`Self::chain`].
+    pub(crate) curves: Vec<String>,
+    pub chain: Vec<CurveRef>,
     pub direction: Option<Dir>,
     /// The curves are projected along the surface's own normal, not along one direction: each
     /// point of a curve goes to its foot on the surface (its nearest point there), wherever
     /// the sketch lies. `direction` then has no say.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub face_normal: bool,
+}
+
+impl TrimCurves {
+    /// Sketch curve ids of one sketch (legacy command form).
+    pub fn from_sketch_ids(sketch: SketchId, curves: Vec<String>, direction: Option<Dir>, face_normal: bool) -> Self {
+        Self { sketch, curves, chain: Vec::new(), direction, face_normal }
+    }
+
+    /// The curve references of this tool, including model curves and edges when saved in the
+    /// new form.
+    pub fn entries(&self) -> Vec<CurveRef> {
+        if !self.chain.is_empty() {
+            return self.chain.clone();
+        }
+        self.curves.iter().map(|id| CurveRef::OfPathSketch(id.clone())).collect()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TrimCurves {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            sketch: SketchId,
+            #[serde(default)]
+            curves: Vec<String>,
+            #[serde(default)]
+            chain: Vec<CurveRef>,
+            #[serde(default)]
+            direction: Option<Dir>,
+            #[serde(default)]
+            face_normal: bool,
+        }
+        let raw = Raw::deserialize(d)?;
+        Ok(TrimCurves {
+            sketch: raw.sketch,
+            curves: if raw.chain.is_empty() { raw.curves } else { Vec::new() },
+            chain: raw.chain,
+            direction: raw.direction,
+            face_normal: raw.face_normal,
+        })
+    }
+}
+
+impl serde::Serialize for TrimCurves {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let entries = self.entries();
+        let mut st = s.serialize_struct("TrimCurves", 4)?;
+        st.serialize_field("sketch", &self.sketch)?;
+        if entries.iter().all(|e| matches!(e, CurveRef::OfPathSketch(_))) {
+            let ids: Vec<&str> = entries.iter().filter_map(|e| match e {
+                CurveRef::OfPathSketch(id) => Some(id.as_str()),
+                _ => None,
+            }).collect();
+            if !ids.is_empty() {
+                st.serialize_field("curves", &ids)?;
+            }
+        } else if !entries.is_empty() {
+            st.serialize_field("chain", &entries)?;
+        }
+        if let Some(d) = &self.direction {
+            st.serialize_field("direction", d)?;
+        }
+        if self.face_normal {
+            st.serialize_field("face_normal", &true)?;
+        }
+        st.end()
+    }
 }
 
 /// What of the tool body cuts in a Split Body by a face (#9305).
@@ -5005,7 +5089,7 @@ pub enum PatternKind {
     /// saved before uses the path's start.
     Path {
         path_sketch: SketchId,
-        path: Vec<String>,
+        path: Vec<PathEntry>,
         /// The path on a body's edges, instead of the curves of `path_sketch` (#16084): the body
         /// and a point on each edge of the chain. The path starts at the chain's end nearest
         /// the first point; a closed chain starts at its point nearest the first point.

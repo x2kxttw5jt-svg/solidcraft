@@ -8,7 +8,7 @@ use std::f64::consts::PI;
 
 use serde_json::{Value, json};
 use solidcraft_doc::curve::ModelCurveDef;
-use solidcraft_doc::{FeatureKind, PathEntry, SketchId, SweepRail};
+use solidcraft_doc::{FeatureKind, PathEntry, SketchId, SweepRail, TrimCurves};
 
 use super::COMMANDS;
 use crate::Session;
@@ -210,4 +210,30 @@ fn model_curve_colour_round_trips_and_resets() {
     let legacy: Value = serde_json::from_str(&plain.doc.to_json()).unwrap();
     let row = legacy["features"].as_array().unwrap().first().unwrap();
     assert!(row.get("color").is_none(), "curves without an override omit colour: {row}");
+}
+
+#[test]
+fn pipe_path_keeps_plain_curve_ids_as_path_entries() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Path"}));
+    run(&mut s, "sketch.line", json!({"start": [0, 0], "end": [0, 20]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.pipe", json!({"path_sketch": "Path", "path": ["l1"], "diameter": 2.0, "operation": "new"}));
+    match &s.doc.features.iter().find(|f| matches!(f.kind, FeatureKind::Pipe { .. })).unwrap().kind {
+        FeatureKind::Pipe { path, .. } => assert_eq!(path, &vec![PathEntry::OfPathSketch("l1".into())]),
+        other => panic!("{other:?}"),
+    }
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    match &reopened.doc.features.iter().find(|f| matches!(f.kind, FeatureKind::Pipe { .. })).unwrap().kind {
+        FeatureKind::Pipe { path, .. } => assert_eq!(path, &vec![PathEntry::OfPathSketch("l1".into())]),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn trim_curves_legacy_json_loads_like_before() {
+    let c: TrimCurves = serde_json::from_value(json!({"sketch": 0, "curves": ["slot"]})).unwrap();
+    assert_eq!(c.entries(), vec![PathEntry::OfPathSketch("slot".into())]);
+    let again: TrimCurves = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+    assert_eq!(again.entries(), c.entries());
 }
