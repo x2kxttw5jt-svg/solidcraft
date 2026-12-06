@@ -3,8 +3,8 @@
 //! sketch's own geometry. Round items report their diameter and radius, and a pair with a
 //! round item measures from its centre or axis, with the closest and farthest distances too.
 
-use serde_json::{Value, json};
 use cad_values::Vec3;
+use serde_json::{Value, json};
 use solidcraft_geom::UnitVec3;
 use solidcraft_geom::prelude::*;
 

@@ -1,8 +1,8 @@
 //! Associative Measure timeline features: read-only parameters driven by model geometry.
 
+use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use cad_values::Vec3;
 use solidcraft_derive::Walk;
 use solidcraft_feature_measure::{MeasureBody, MeasureHost, measure_items};
 use solidcraft_geom::prelude::*;
@@ -138,7 +138,7 @@ pub(crate) fn evaluate_measure(
 
 fn geo_ref_to_json(host: &EvalMeasureHost<'_>, r: &GeoRef) -> std::result::Result<Value, DocError> {
     match r {
-        GeoRef::Face { at, name } => {
+        GeoRef::Face { at, name: _ } => {
             let body = host.body_for_point(*at).ok_or_else(|| DocError::Invalid("face reference lost".into()))?;
             Ok(json!({"type": "face", "body": body, "point": at}))
         }

@@ -1,8 +1,8 @@
 //! Measuring picked geometry for `inspect.measure` and associative Measure features.
 
+use cad_values::Vec3;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use cad_values::Vec3;
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Mesh, mesh_distance::TriangleSet};
 use solidcraft_kernel::{self as kernel, BodyDistance, Members};
