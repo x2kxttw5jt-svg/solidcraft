@@ -27,7 +27,8 @@ jobs:
   publish:
     name: Request the combined docs, web, and Flatpak deployment
     # A pre-release stays off the Flatpak feed: the feed's one branch is what `flatpak update` offers.
-    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    # Forks use fork-pages.yml; this job only dispatches the upstream Pages workflow.
+    if: ${{ !github.event.repository.fork && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease) }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     env:
       GH_TOKEN: ${{ github.token }}
