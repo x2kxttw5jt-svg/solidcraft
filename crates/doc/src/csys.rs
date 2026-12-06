@@ -1,0 +1,366 @@
+//! Coordinate system definitions (#14644): NX-style methods, resolved to a right-handed frame.
+
+use solidcraft_geom::prelude::*;
+use solidcore_record::Vec3;
+
+use crate::construct::{self, Ctx, GeoRef};
+use crate::{Dir, DocError, Result};
+
+/// How a coordinate system is defined. Serialized with `"method"`; older designs without it
+/// load as [`Self::ZAxisXAxisOrigin`] with `origin` / `z` / `x` fields only.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, solidcraft_derive::Walk)]
+#[serde(tag = "method", rename_all = "snake_case")]
+pub enum CsysMethod {
+    /// NX Inferred: derive origin and axes from whatever geometry is selected (default for new CSYS).
+    Inferred {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selection: Vec<GeoRef>,
+    },
+    /// Origin at the first point; X toward the second; Y from the third (projected square to X).
+    OriginXPointYPoint {
+        origin: GeoRef,
+        x_point: GeoRef,
+        y_point: GeoRef,
+    },
+    /// Pick origin, an X axis (line/edge), and a Y axis; X is kept, Y is made square to X.
+    XAxisYAxisOrigin {
+        origin: GeoRef,
+        x_axis: GeoRef,
+        y_axis: GeoRef,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        x_flip: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        y_flip: bool,
+    },
+    /// Origin, Z axis, X axis (X made square to Z). SolidCraft's original command shape.
+    ZAxisXAxisOrigin {
+        origin: GeoRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z: Option<GeoRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_dir: Option<Dir>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        z_flip: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<GeoRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_dir: Option<Dir>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        x_flip: bool,
+    },
+    ZAxisYAxisOrigin {
+        origin: GeoRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z: Option<GeoRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_dir: Option<Dir>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        z_flip: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<GeoRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_dir: Option<Dir>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        y_flip: bool,
+    },
+    /// A plane (normal = Z) and a vector in the plane (X); origin on the plane at the pick.
+    PlaneVector {
+        plane: GeoRef,
+        vector: GeoRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<GeoRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        vector_flip: bool,
+    },
+    /// Three planes: normals become X, Y, Z; origin at their mutual intersection.
+    ThreePlanes {
+        x_plane: GeoRef,
+        y_plane: GeoRef,
+        z_plane: GeoRef,
+    },
+    /// Another coordinate system datum, or a planar face (triad on the face at the pick).
+    ObjectCsys {
+        object: GeoRef,
+    },
+    /// The active component's absolute axes at the origin.
+    Absolute,
+}
+
+impl Default for CsysMethod {
+    fn default() -> Self {
+        Self::Inferred { selection: Vec::new() }
+    }
+}
+
+impl CsysMethod {
+    /// References this method reads for evaluation and walk.
+    pub fn refs(&self) -> Vec<&GeoRef> {
+        match self {
+            Self::Inferred { selection } => selection.iter().collect(),
+            Self::OriginXPointYPoint { origin, x_point, y_point } => vec![origin, x_point, y_point],
+            Self::XAxisYAxisOrigin { origin, x_axis, y_axis, .. } => vec![origin, x_axis, y_axis],
+            Self::ZAxisXAxisOrigin { origin, z, x, .. } => std::iter::once(origin).chain(z.iter()).chain(x.iter()).collect(),
+            Self::ZAxisYAxisOrigin { origin, z, y, .. } => std::iter::once(origin).chain(z.iter()).chain(y.iter()).collect(),
+            Self::PlaneVector { plane, vector, origin, .. } => origin.iter().chain([plane, vector]).collect(),
+            Self::ThreePlanes { x_plane, y_plane, z_plane } => vec![x_plane, y_plane, z_plane],
+            Self::ObjectCsys { object } => vec![object],
+            Self::Absolute => Vec::new(),
+        }
+    }
+
+    pub fn refs_mut(&mut self) -> Vec<&mut GeoRef> {
+        match self {
+            Self::Inferred { selection } => selection.iter_mut().collect(),
+            Self::OriginXPointYPoint { origin, x_point, y_point } => vec![origin, x_point, y_point],
+            Self::XAxisYAxisOrigin { origin, x_axis, y_axis, .. } => vec![origin, x_axis, y_axis],
+            Self::ZAxisXAxisOrigin { origin, z, x, .. } => {
+                let mut out = vec![origin];
+                if let Some(z) = z {
+                    out.push(z);
+                }
+                if let Some(x) = x {
+                    out.push(x);
+                }
+                out
+            }
+            Self::ZAxisYAxisOrigin { origin, z, y, .. } => {
+                let mut out = vec![origin];
+                if let Some(z) = z {
+                    out.push(z);
+                }
+                if let Some(y) = y {
+                    out.push(y);
+                }
+                out
+            }
+            Self::PlaneVector { plane, vector, origin, .. } => {
+                let mut out = vec![plane, vector];
+                if let Some(o) = origin {
+                    out.push(o);
+                }
+                out
+            }
+            Self::ThreePlanes { x_plane, y_plane, z_plane } => vec![x_plane, y_plane, z_plane],
+            Self::ObjectCsys { object } => vec![object],
+            Self::Absolute => Vec::new(),
+        }
+    }
+}
+
+/// Resolve a coordinate system definition to origin, X, and Y (Z = X × Y).
+pub fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec3)> {
+    match method {
+        CsysMethod::Absolute => Ok((Vec3::ZERO, Vec3::X, Vec3::Y)),
+        CsysMethod::Inferred { selection } => infer(ctx, selection),
+        CsysMethod::OriginXPointYPoint { origin, x_point, y_point } => {
+            let (o, px, py) = (construct::point(ctx, origin)?, construct::point(ctx, x_point)?, construct::point(ctx, y_point)?);
+            frame_from_origin_x_y_points(o, px, py)
+        }
+        CsysMethod::XAxisYAxisOrigin { origin, x_axis, y_axis, x_flip, y_flip } => {
+            let o = construct::point(ctx, origin)?;
+            let mut xv = axis_dir(ctx, x_axis)?;
+            let mut yv = axis_dir(ctx, y_axis)?;
+            if *x_flip {
+                xv = -xv;
+            }
+            if *y_flip {
+                yv = -yv;
+            }
+            frame_from_x_y_origin(o, xv, yv, "Y")
+        }
+        CsysMethod::ZAxisXAxisOrigin { origin, z, z_dir, z_flip, x, x_dir, x_flip } => {
+            let o = construct::point(ctx, origin)?;
+            let zv = axis_or_dir(ctx, z, z_dir, *z_flip, "Z", Vec3::Z)?;
+            let xv = match (x, x_dir) {
+                (Some(g), None) => square_to(zv, axis_dir(ctx, g)?, "X")?,
+                (None, Some(d)) => square_to(zv, Vec3::from(*d), "X")?,
+                (Some(_), Some(_)) => return Err(invalid("give X by a reference or as numbers, not both")),
+                (None, None) => square_fallback(zv),
+            };
+            let xv = if *x_flip { -xv } else { xv };
+            Ok((o, xv, zv.cross(xv)))
+        }
+        CsysMethod::ZAxisYAxisOrigin { origin, z, z_dir, z_flip, y, y_dir, y_flip } => {
+            let o = construct::point(ctx, origin)?;
+            let zv = axis_or_dir(ctx, z, z_dir, *z_flip, "Z", Vec3::Z)?;
+            let yv = axis_or_dir(ctx, y, y_dir, *y_flip, "Y", Vec3::Y)?;
+            let xv = square_to(zv, yv, "Y")?;
+            Ok((o, xv, zv.cross(xv)))
+        }
+        CsysMethod::PlaneVector { plane, vector, origin, vector_flip } => plane_vector(ctx, plane, vector, origin.as_ref(), *vector_flip),
+        CsysMethod::ThreePlanes { x_plane, y_plane, z_plane } => three_planes(ctx, x_plane, y_plane, z_plane),
+        CsysMethod::ObjectCsys { object } => object_csys(ctx, object),
+    }
+}
+
+fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
+    if selection.is_empty() {
+        return Err(DocError::Invalid("pick a point, curve or plane to infer a coordinate system".into()));
+    }
+    let mut origin = None;
+    let mut x = None;
+    let mut z = None;
+    for g in selection {
+        if origin.is_none() && construct::point(ctx, g).is_ok() {
+            origin = Some(construct::point(ctx, g)?);
+            continue;
+        }
+        if x.is_none() {
+            if let Ok(d) = construct::line(ctx, g) {
+                x = Some((d.1 - d.0).normalized().ok_or_else(|| DocError::Invalid("inferred X axis has no length".into()))?);
+                continue;
+            }
+        }
+        if z.is_none() {
+            if let Ok(p) = construct::plane(ctx, g) {
+                z = Some(p.normal().normalized().ok_or_else(|| DocError::Invalid("inferred plane has no normal".into()))?);
+            }
+        }
+    }
+    let o = origin.ok_or_else(|| DocError::Invalid("inferred coordinate system needs a point for the origin".into()))?;
+    let zv = z.unwrap_or(Vec3::Z);
+    let xv = x.map(|v| square_to(zv, v, "X")).transpose()?.unwrap_or_else(|| square_fallback(zv));
+    Ok((o, xv, zv.cross(xv)))
+}
+
+fn plane_vector(ctx: &Ctx, plane: &GeoRef, vector: &GeoRef, origin: Option<&GeoRef>, flip: bool) -> Result<(Vec3, Vec3, Vec3)> {
+    let pl = construct::plane(ctx, plane)?;
+    let mut xv = axis_dir(ctx, vector)?;
+    if flip {
+        xv = -xv;
+    }
+    let zv = pl.normal().normalized().ok_or_else(|| invalid("plane has no normal"))?;
+    if xv.dot(zv).abs() > 1.0 - 1e-6 {
+        return Err(invalid("the vector must not be parallel to the plane normal"));
+    }
+    let xv = square_to(zv, xv, "vector")?;
+    let o = match origin {
+        Some(g) => {
+            let p = construct::point(ctx, g)?;
+            let n = zv;
+            p - n * (p - pl.origin).dot(n)
+        }
+        None => pl.origin,
+    };
+    Ok((o, xv, zv.cross(xv)))
+}
+
+fn three_planes(ctx: &Ctx, xa: &GeoRef, ya: &GeoRef, za: &GeoRef) -> Result<(Vec3, Vec3, Vec3)> {
+    use crate::construct::PointDef;
+    let o = construct::resolve_point(ctx, &PointDef::ThreePlanes { a: xa.clone(), b: ya.clone(), c: za.clone() })?;
+    let xv = plane_normal(ctx, xa, "first plane")?;
+    let yv = square_to(xv, plane_normal(ctx, ya, "second plane")?, "second plane")?;
+    let zv = xv.cross(yv).normalized().ok_or_else(|| invalid("the three planes do not define a right-handed frame"))?;
+    Ok((o, xv, yv))
+}
+
+fn plane_normal(ctx: &Ctx, g: &GeoRef, label: &str) -> Result<Vec3> {
+    construct::plane(ctx, g)?
+        .normal()
+        .normalized()
+        .ok_or_else(|| invalid(&format!("the {label} has no normal")))
+}
+
+fn axis_or_dir(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str, default: Vec3) -> Result<Vec3> {
+    match (r, typed) {
+        (None, None) => Ok(if flip { -default } else { default }),
+        _ => dir_ref(ctx, r, typed, flip, what),
+    }
+}
+
+fn object_csys(ctx: &Ctx, object: &GeoRef) -> Result<(Vec3, Vec3, Vec3)> {
+    if let GeoRef::Datum { datum } = object {
+        if let construct::ConstructGeom::Frame { origin, x, y } = construct::resolve_datum(ctx.doc, Some(ctx.st), datum)? {
+            return Ok((origin, x, y));
+        }
+        return Err(invalid("the datum is not a coordinate system"));
+    }
+    if let Ok(pl) = construct::plane(ctx, object) {
+        let zv = pl.normal().normalized().ok_or_else(|| invalid("face has no normal"))?;
+        let xv = square_fallback(zv);
+        return Ok((pl.origin, xv, zv.cross(xv)));
+    }
+    Err(invalid("pick a coordinate system or a planar face"))
+}
+
+fn frame_from_origin_x_y_points(o: Vec3, px: Vec3, py: Vec3) -> Result<(Vec3, Vec3, Vec3)> {
+    let xv = (px - o).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("origin and X point must be different"))?;
+    let yv = square_to(xv, (py - o), "Y point")?;
+    Ok((o, xv, yv))
+}
+
+fn frame_from_x_y_origin(o: Vec3, xv: Vec3, yv: Vec3, y_label: &str) -> Result<(Vec3, Vec3, Vec3)> {
+    let xv = xv.normalized().ok_or_else(|| invalid("X axis has no length"))?;
+    let yv = square_to(xv, yv, y_label)?;
+    Ok((o, xv, yv))
+}
+
+fn axis_dir(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
+    construct::line(ctx, g).and_then(|(a, b)| {
+        (b - a).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("axis has no length"))
+    }).or_else(|_| construct::plane(ctx, g).and_then(|p| {
+        p.normal().normalized().ok_or_else(|| invalid("plane has no normal"))
+    }))
+}
+
+fn dir_ref(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str) -> Result<Vec3> {
+    let v = match (r, typed) {
+        (Some(_), Some(_)) => return Err(invalid(&format!("give the {what} by a reference or as numbers, not both"))),
+        (Some(g), None) => axis_dir(ctx, g)?,
+        (None, Some(d)) => Vec3::from(*d),
+        (None, None) => return Err(invalid(&format!("the {what} direction is missing"))),
+    };
+    Ok(if flip { -v } else { v })
+}
+
+fn square_to(z: Vec3, v: Vec3, label: &str) -> Result<Vec3> {
+    v.normalized()
+        .and_then(|v| (v - z * v.dot(z)).normalized())
+        .ok_or_else(|| invalid(&format!("the {label} direction is parallel to Z")))
+}
+
+fn square_fallback(z: Vec3) -> Vec3 {
+    square_to(z, Vec3::X, "").or_else(|_| square_to(z, Vec3::Y, "")).unwrap_or_else(|_| z.any_perp())
+}
+
+fn invalid(msg: &str) -> DocError {
+    DocError::Invalid(msg.into())
+}
+
+impl<'de> serde::Deserialize<'de> for CsysMethod {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(deserializer)?;
+        if v.get("method").is_some() {
+            return serde_json::from_value(v).map_err(serde::de::Error::custom);
+        }
+        if v.get("origin").is_some() {
+            let legacy: LegacyCoordinateSystem =
+                serde_json::from_value(v).map_err(serde::de::Error::custom)?;
+            return Ok(legacy.into());
+        }
+        Ok(CsysMethod::default())
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct LegacyCoordinateSystem {
+    origin: GeoRef,
+    #[serde(default)]
+    z: Option<GeoRef>,
+    #[serde(default)]
+    z_dir: Option<Dir>,
+    #[serde(default)]
+    z_flip: bool,
+    #[serde(default)]
+    x: Option<GeoRef>,
+    #[serde(default)]
+    x_dir: Option<Dir>,
+    #[serde(default)]
+    x_flip: bool,
+}
+
+impl From<LegacyCoordinateSystem> for CsysMethod {
+    fn from(l: LegacyCoordinateSystem) -> Self {
+        CsysMethod::ZAxisXAxisOrigin { origin: l.origin, z: l.z, z_dir: l.z_dir, z_flip: l.z_flip, x: l.x, x_dir: l.x_dir, x_flip: l.x_flip }
+    }
+}
