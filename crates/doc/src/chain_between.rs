@@ -276,8 +276,12 @@ fn walk_on_face_loop(mesh: &Mesh, start_e: usize, end_e: usize, alt_path: bool) 
         return Err("both seeds must lie on the same face loop".into());
     }
     let n = loop_edges.len();
-    let i0 = loop_edges.iter().position(|&e| e == start_e).unwrap();
-    let i1 = loop_edges.iter().position(|&e| e == end_e).unwrap();
+    let Some(i0) = loop_edges.iter().position(|&e| e == start_e) else {
+        return Err("the start edge is not on this face loop".into());
+    };
+    let Some(i1) = loop_edges.iter().position(|&e| e == end_e) else {
+        return Err("the end edge is not on this face loop".into());
+    };
     let mut forward = Vec::new();
     let mut i = i0;
     loop {

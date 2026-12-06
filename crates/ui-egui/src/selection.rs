@@ -191,6 +191,10 @@ pub struct SelInput {
     /// project its own geometry"). A click on one falls through to what lies under it, such as
     /// the body edge a face sketch's projected line covers (#25300).
     pub other_sketches: bool,
+    /// The pick box shows because a control asked for it (Extrude's Extent Type for To Object):
+    /// that control draws it right under itself, not the pick list at the top of the dialog
+    /// ([`crate::dialogs::PickSlots`]).
+    pub follows_control: bool,
 }
 
 impl SelInput {
@@ -209,6 +213,7 @@ impl SelInput {
             chain_written: Vec::new(),
             chain_rules: None,
             other_sketches: false,
+            follows_control: false,
         }
     }
 
@@ -227,6 +232,12 @@ impl SelInput {
     /// Show both rule bars: edges/curves use the curve rule, faces use the face rule.
     pub fn dual_chain_rules(mut self) -> SelInput {
         self.chain_rules = Some(ChainRuleCaps::BOTH);
+        self
+    }
+
+    /// This input drawn by the control that shows it (see [`SelInput::follows_control`]).
+    pub fn follows_control(mut self) -> SelInput {
+        self.follows_control = true;
         self
     }
 
