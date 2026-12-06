@@ -296,13 +296,11 @@ fn walk_on_face_loop(mesh: &Mesh, start_e: usize, end_e: usize, alt_path: bool) 
         }
         i = (i + n - 1) % n;
     }
-    Ok(if alt_path {
-        if forward.len() >= backward.len() {
-            forward
-        } else {
-            backward
-        }
-    } else if forward.len() <= backward.len() {
+    Ok(if forward.len() == backward.len() {
+        if alt_path { backward } else { forward }
+    } else if alt_path {
+        if forward.len() > backward.len() { forward } else { backward }
+    } else if forward.len() < backward.len() {
         forward
     } else {
         backward
