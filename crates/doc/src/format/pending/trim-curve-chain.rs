@@ -1,7 +1,7 @@
 //! [`TrimCurves`] may store a `chain` of [`CurveRef`] entries (model curves and cross-sketch
 //! curves), not only legacy `curves` ids of one sketch. Loading still accepts `{sketch, curves}`.
 
-use solidcraft_doc::{CurveRef, PathEntry, SketchId, TrimCurves};
+use crate::{CurveRef, PathEntry, SketchId, TrimCurves};
 
 #[test]
 fn legacy_trim_curves_json() {

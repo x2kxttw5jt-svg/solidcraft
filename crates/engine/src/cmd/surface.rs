@@ -1200,6 +1200,50 @@ fn keep_points(v: Option<&Value>, cmd: &str, key: &str) -> Result<Vec<solidcore_
     list.iter().map(|q| vec3(q).ok_or_else(|| bad(cmd, format!("`{key}` must be [x, y, z] or a list of them")))).collect()
 }
 
+fn trim_tools(s: &Session, p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::TrimTool>> {
+    let Some(list) = p.get("tools").filter(|v| !v.is_null()).and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    if list.is_empty() || list.len() > 64 {
+        return Err(bad(cmd, "`tools` must list 1…64 cutting tools"));
+    }
+    list.iter()
+        .map(|t| {
+            let kind = t.get("kind").and_then(Value::as_str).ok_or_else(|| bad(cmd, "each tool needs a `kind`"))?;
+            Ok(match kind {
+                "plane" => solidcraft_doc::TrimTool::Plane { plane: plane_param(s, t.get("plane"), cmd)? },
+                "face" => {
+                    let body = str_(t, "body").ok_or_else(|| bad(cmd, "a face tool needs `body`"))?;
+                    let point = vec3(t.get("point").ok_or_else(|| bad(cmd, "a face tool needs `point`"))?)
+                        .ok_or_else(|| bad(cmd, "a face tool's `point` must be [x, y, z]"))?;
+                    solidcraft_doc::TrimTool::Face(FaceAt { body: BodyName::from(body), point: Position(point) })
+                }
+                "body" => {
+                    let body = str_(t, "body").ok_or_else(|| bad(cmd, "a body tool needs `body`"))?;
+                    solidcraft_doc::TrimTool::Body { body: BodyName::from(body) }
+                }
+                "curves" => solidcraft_doc::TrimTool::Curves {
+                    curves: {
+                        let sketch = sketch_id(s, t.get("sketch"), cmd, "tools[].sketch")?;
+                        let ids = match t.get("curves").filter(|v| !v.is_null()) {
+                            None => Vec::new(),
+                            Some(v) => v
+                                .as_array()
+                                .ok_or_else(|| bad(cmd, "tools[].curves must list curve ids"))?
+                                .iter()
+                                .map(|x| x.as_str().map(str::to_string).ok_or_else(|| bad(cmd, "tools[].curves must list curve ids")))
+                                .collect::<Result<Vec<_>>>()?,
+                        };
+                        let face_normal = bool_(t, "face_normal").unwrap_or(false);
+                        TrimCurves::from_sketch_ids(SketchId(sketch), ids, None, face_normal)
+                    },
+                },
+                _ => return Err(bad(cmd, "each tool's `kind` must be plane, face, body or curves")),
+            })
+        })
+        .collect()
+}
+
 fn trim(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "surface.trim";
     let body = str_(p, "body").ok_or_else(|| bad(cmd, "`body` is required"))?.to_string();
@@ -1237,6 +1281,7 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
             keep: Position(keep),
             keep_more: keep_more.into_iter().map(Position).collect(),
             curves: None,
+            tools: Vec::new(),
             with: Some(BodyName(with)),
             keep_with: keep_with.into_iter().map(Position).collect(),
             stitch,
@@ -1246,6 +1291,27 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if given("keep_with") || given("stitch") || given("extend") {
         return Err(bad(cmd, "`keep_with`, `stitch` and `extend` belong to a mutual trim (`with`)"));
+    }
+    let multi = trim_tools(s, p, cmd)?;
+    if !multi.is_empty() {
+        if given("plane") || given("tool") || given("curves") {
+            return Err(bad(cmd, "give `tools` or a single `plane` / `tool` / `curves`, not both"));
+        }
+        let kind = FeatureKind::SurfaceTrim {
+            body: BodyName(body),
+            plane: xy(),
+            tool: None,
+            tool_body: None,
+            keep: Position(keep),
+            keep_more: keep_more.into_iter().map(Position).collect(),
+            curves: None,
+            tools: multi,
+            with: None,
+            keep_with: Vec::new(),
+            stitch: false,
+            extend: false,
+        };
+        return add_feature(s, p, kind);
     }
     let (plane, tool, tool_body, curves) = match (p.get("tool").filter(|t| !t.is_null()), p.get("curves").filter(|c| !c.is_null())) {
         (Some(_), Some(_)) => return Err(bad(cmd, "give `tool` or `curves`, not both")),
@@ -1304,6 +1370,7 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
         keep: Position(keep),
         keep_more: keep_more.into_iter().map(Position).collect(),
         curves,
+        tools: Vec::new(),
         with: None,
         keep_with: Vec::new(),
         stitch: false,
@@ -4240,6 +4307,29 @@ mod tests {
         run(&mut s, "edit.undo", json!({}));
         run(&mut s, "surface.trim", json!({"body": "U", "plane": cut, "keep": [[5, 0, 5], [10, 1, 5]]}));
         assert!((area(&s, "U") - 200.0).abs() < 1e-9, "{}", area(&s, "U"));
+    }
+
+    /// Several tools in `tools` cut the body in order; each step keeps the same side or regions of `keep`.
+    #[test]
+    fn trim_applies_tools_in_order() {
+        let mut s = Session::default();
+        sheet(&mut s, "XY", "Floor", [0.0, 0.0], [10.0, 10.0]);
+        run(
+            &mut s,
+            "surface.trim",
+            json!({
+                "body": "Floor",
+                "keep": [1, 1, 0],
+                "tools": [
+                    {"kind": "plane", "plane": {"origin": [5, 0, 0], "normal": [1, 0, 0]}},
+                    {"kind": "plane", "plane": {"origin": [0, 5, 0], "normal": [0, 1, 0]}}
+                ]
+            }),
+        );
+        assert!((area(&s, "Floor") - 25.0).abs() < 1e-9);
+        let saved = s.doc.to_json();
+        let cold = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+        assert!((area(&cold, "Floor") - 25.0).abs() < 1e-9);
     }
 
     /// Trim requests that make no sense are refused and leave the design as it was.
