@@ -11,6 +11,7 @@ use solidcraft_engine::sketch::CurveKind;
 use solidcraft_engine::view::{
     GridFade, GridPlane, colors, grid_ext, grid_lines, grid_plane, grid_step, sketch_lines_in_own_color, sketch_lines_with_sampler,
 };
+use solidcraft_engine::doc::appearance::{ConstructionItemAppearance, Look};
 use solidcraft_engine::{SectionPlane, Sel};
 use solidcraft_viewport::{Camera, Mat4, Rgb};
 use std::hash::{Hash, Hasher};
@@ -5030,6 +5031,12 @@ pub(crate) fn dashes(pts: &[Vec3], pattern: &[f64], phase: f64) -> Vec<(Vec3, Ve
     out
 }
 
+fn look_color32(look: &Look) -> Color32 {
+    let opacity = if look.opacity.is_finite() { look.opacity.clamp(0.0, 1.0) } else { 1.0 };
+    let a = (opacity * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(look.color[0], look.color[1], look.color[2], a)
+}
+
 /// Colour as straight (unpremultiplied) sRGBA bytes for the GPU.
 pub(crate) fn c4(c: Color32) -> [u8; 4] {
     c.to_srgba_unmultiplied()
@@ -9246,14 +9253,22 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         let through = app.picking_plane() || app.preferences.reference_geometry_through_bodies;
         for (name, q, base) in &planes {
             let (selected, hovered) = plane_state(name);
+            let mut edge = if selected { t.sel_edge } else { t.origin_plane_edge };
             let fill = if hovered {
                 t.origin_plane_hover
             } else if selected {
                 Color32::from_rgba_unmultiplied(t.sel_face.r(), t.sel_face.g(), t.sel_face.b(), 150)
             } else {
-                *base
+                let mut fill = *base;
+                if let Some(ConstructionItemAppearance::Plane(plane)) = app.session.doc.appearances.construction.get(name) {
+                    fill = look_color32(&plane.fill);
+                    if let Some(edge_look) = &plane.edge {
+                        edge = look_color32(edge_look);
+                    }
+                }
+                fill
             };
-            quad(&mut sc, q, fill, if selected { t.sel_edge } else { t.origin_plane_edge }, through);
+            quad(&mut sc, q, fill, edge, through);
         }
         // The Origin item whose Browser row is under the pointer (#15658): a drawn one lights up
         // below; a hidden one is drawn lit for the hover only, and stays out of the pick lists.
@@ -9278,7 +9293,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         let axes: Vec<_> = origin_axes(app).into_iter().chain(hidden_axis).collect();
         let across = (app.preferences.origin_axes_across_view && !axes.is_empty()).then(projection);
         for (name, dir) in axes {
-            let col = match name {
+            let mut col = match name {
                 "X" => t.axis_x,
                 "Y" => t.axis_y,
                 _ => t.axis_z,
@@ -9286,6 +9301,11 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let on = sel.iter().any(|x| matches!(x, Sel::Axis { name: n } if n == name))
                 || matches!(hover, Some(Hit::Axis { name: n }) if n == name)
                 || browser_lit == Some(name);
+            if !on
+                && let Some(ConstructionItemAppearance::Axis(look)) = app.session.doc.appearances.construction.get(name)
+            {
+                col = look_color32(look);
+            }
             let w = if on { 4.0 } else { 2.0 };
             reference_line(&mut sc, [0.0; 3], (dir * size).to_f32(), c4(col), w, through);
             if let Some(proj) = &across {
@@ -9338,7 +9358,17 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 }
                 continue;
             }
-            let col = c4(if on { t.sel_edge } else { t.construction_geom });
+            let base = app
+                .session
+                .doc
+                .appearances
+                .construction
+                .get(&name)
+                .and_then(|item| match item {
+                    ConstructionItemAppearance::Axis(look) => Some(look_color32(look)),
+                    _ => None,
+                });
+            let col = c4(if on { t.sel_edge } else { base.unwrap_or(t.construction_geom) });
             let w = if on { 3.0 } else { 1.6 };
             let mut s = 0.0;
             while s < len {
@@ -9356,7 +9386,17 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let on = sel.iter().any(|x| matches!(x, Sel::ConstructionPoint { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ConstructionPoint { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
-            let col = sc.color(c4(if on { t.sel_edge } else { t.construction_geom }));
+            let base = app
+                .session
+                .doc
+                .appearances
+                .construction
+                .get(&name)
+                .and_then(|item| match item {
+                    ConstructionItemAppearance::Point(look) => Some(look_color32(look)),
+                    _ => None,
+                });
+            let col = sc.color(c4(if on { t.sel_edge } else { base.unwrap_or(t.construction_geom) }));
             let r = view_size * 0.04;
             for d in [Vec3::X, Vec3::Y, Vec3::Z] {
                 sc.line((p - d * r).to_f32(), (p + d * r).to_f32(), col, 2.0, true);

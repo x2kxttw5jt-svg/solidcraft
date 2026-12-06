@@ -1,0 +1,38 @@
+{
+  "en": {
+    "appearance.reference_targets": "Reference geometry",
+    "help.appearance.assign.reference": "You can pick origin items and construction planes, axes and points, not only bodies and faces."
+  },
+  "en-GB": {
+    "appearance.reference_targets": "Reference geometry",
+    "help.appearance.assign.reference": "You can pick origin items and construction planes, axes and points, not only bodies and faces."
+  },
+  "ar": {
+    "appearance.reference_targets": "الهندسة المرجعية",
+    "help.appearance.assign.reference": "يمكنك اختيار عناصر الأصل ومستويات ومحاور ونقاط البناء، وليس الأجسام والأسطح فقط."
+  },
+  "de": {
+    "appearance.reference_targets": "Referenzgeometrie",
+    "help.appearance.assign.reference": "Sie können Ursprungselemente sowie Konstruktionsebenen, -achsen und -punkte wählen, nicht nur Körper und Flächen."
+  },
+  "he": {
+    "appearance.reference_targets": "גאומטריית ייחוס",
+    "help.appearance.assign.reference": "אפשר לבחור פריטי מוצא ומישורי, צירי ונקודות בנייה, לא רק גופים ופנים."
+  },
+  "ja": {
+    "appearance.reference_targets": "参照ジオメトリ",
+    "help.appearance.assign.reference": "ボディやフェイスだけでなく、原点アイテムと作図用の平面・軸・点も選べます。"
+  },
+  "ko": {
+    "appearance.reference_targets": "참조 형상",
+    "help.appearance.assign.reference": "바디와 면뿐 아니라 원점 항목과 구성 평면, 축, 점도 고를 수 있습니다."
+  },
+  "vi": {
+    "appearance.reference_targets": "Hình tham chiếu",
+    "help.appearance.assign.reference": "Bạn có thể chọn mục gốc và mặt phẳng, trục, điểm dựng, không chỉ thân và mặt."
+  },
+  "zh": {
+    "appearance.reference_targets": "参考几何",
+    "help.appearance.assign.reference": "除实体和面外，还可以选择原点和构造平面、轴及点。"
+  }
+}

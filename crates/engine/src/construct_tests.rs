@@ -2411,3 +2411,54 @@ fn the_centre_of_a_spline_edge_is_refused_not_fitted() {
     assert!(error.contains("the edge is not circular"), "{error}");
     assert!(construction_points(&s).iter().all(|p| p.1 != "C"));
 }
+
+#[test]
+fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
+    let mut s = part();
+    run(
+        &mut s,
+        "construct.plane.offset",
+        json!({"base": "XY", "offset": 5, "name": "TintPlane"}),
+    );
+    run(
+        &mut s,
+        "construct.axis.two_points",
+        json!({"a": {"point": [0, 0, 0]}, "b": {"point": [0, 0, 30]}, "name": "TintAxis"}),
+    );
+    run(
+        &mut s,
+        "construct.point.vertex",
+        json!({"point": {"point": [10, 10, 10]}, "name": "TintPoint"}),
+    );
+    run(
+        &mut s,
+        "appearance.assign",
+        json!({
+            "planes": ["TintPlane", "XY"],
+            "axes": ["TintAxis"],
+            "points": ["TintPoint"],
+            "color": "#3366cc",
+            "opacity": 0.4,
+            "edge_color": "#001133"
+        }),
+    );
+    let plane = s.doc.appearances.construction.get("TintPlane").unwrap();
+    let solidcraft_doc::appearance::ConstructionItemAppearance::Plane(plane) = plane else {
+        panic!("expected plane override");
+    };
+    assert_eq!(plane.fill.color, [51, 102, 204]);
+    assert_eq!(plane.fill.opacity, 0.4);
+    assert_eq!(plane.edge.as_ref().unwrap().color, [0, 17, 51]);
+    assert!(s.doc.appearances.construction.contains_key("XY"));
+    run(
+        &mut s,
+        "appearance.assign",
+        json!({"planes": ["TintPlane"], "color": null}),
+    );
+    assert!(!s.doc.appearances.construction.contains_key("TintPlane"));
+    assert!(s.doc.appearances.construction.contains_key("XY"));
+    let saved = s.doc.to_json();
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    assert_eq!(reopened.doc.appearances.construction.len(), 2);
+    assert!(!reopened.doc.appearances.construction.contains_key("TintPlane"));
+}
