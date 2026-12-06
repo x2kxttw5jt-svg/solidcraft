@@ -44,6 +44,8 @@ const COMMANDS_CONTRACT: TypedContract<CommandsParams> = TypedContract::new();
 
 #[path = "appearance_chain.rs"]
 mod appearance_chain;
+#[path = "construction_appearance.rs"]
+mod construction_appearance;
 
 #[path = "appearance_gestures.rs"]
 pub(super) mod appearance_gestures;
@@ -1203,7 +1205,7 @@ fn appearance_reply(cmd: &str, r: impl serde::Serialize) -> Result<Value> {
 }
 
 pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
-    use solidcraft_doc::appearance::FaceLook;
+    use solidcraft_doc::appearance::{ConstructionItemAppearance, FaceLook, Look, CUSTOM};
     let cmd = "appearance.assign";
     let look = appearance_look_kept(cmd, p, s.appearance_library.as_deref())?;
     let bodies = string_list(cmd, p, "bodies")?;
@@ -1240,8 +1242,41 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
         let id = s.component_or_placement(&c).map_err(|error| bad(cmd, error.to_string()))?.ok_or_else(|| bad(cmd, format!("no component `{c}`")))?;
         comps.push(id);
     }
-    if bodies.is_empty() && faces.is_empty() && comps.is_empty() {
-        return Err(bad(cmd, "give `bodies`, `faces` or `components`"));
+    let planes = string_list(cmd, p, "planes")?;
+    let axes = string_list(cmd, p, "axes")?;
+    let points = string_list(cmd, p, "points")?;
+    for name in &planes {
+        construction_appearance::plane_kind(s, name).ok_or_else(|| bad(cmd, format!("no plane `{name}`")))?;
+    }
+    for name in &axes {
+        construction_appearance::axis_kind(s, name).ok_or_else(|| bad(cmd, format!("no axis `{name}`")))?;
+    }
+    for name in &points {
+        construction_appearance::point_kind(s, name).ok_or_else(|| bad(cmd, format!("no construction point `{name}`")))?;
+    }
+    let edge_color = match p.get("edge_color") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => Some(color_param(v).ok_or_else(|| bad(cmd, "`edge_color` must be \"#rrggbb\" or [r, g, b]"))?),
+    };
+    if edge_color.is_some() && planes.is_empty() {
+        return Err(bad(cmd, "`edge_color` applies only with `planes`"));
+    }
+    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() {
+        if let Some(l) = &look
+            && l.pbr.is_some()
+        {
+            return Err(bad(cmd, "reference geometry appearance cannot use PBR"));
+        }
+        if let Some(l) = look.as_ref() {
+            ConstructionItemAppearance::validate_scalar(l).map_err(|e| bad(cmd, e.to_string()))?;
+        }
+        if let Some([r, g, b]) = edge_color {
+            let edge = Look { name: CUSTOM.into(), color: [r, g, b], opacity: 1.0, pbr: None };
+            ConstructionItemAppearance::validate_scalar(&edge).map_err(|e| bad(cmd, e.to_string()))?;
+        }
+    }
+    if bodies.is_empty() && faces.is_empty() && comps.is_empty() && planes.is_empty() && axes.is_empty() && points.is_empty() {
+        return Err(bad(cmd, "give `bodies`, `faces`, `components`, `planes`, `axes` or `points`"));
     }
     // Persistent names of the picked faces.
     let st_names: Vec<(String, solidcore_record::Vec3, Option<String>)> = faces
@@ -1282,6 +1317,56 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             None => a.components.remove(c),
         };
     }
+    let edge_look = edge_color.map(|[r, g, b]| Look { name: CUSTOM.into(), color: [r, g, b], opacity: 1.0, pbr: None });
+    for name in &planes {
+        match (&look, edge_look.as_ref()) {
+            (None, None) => {
+                a.construction.remove(name);
+            }
+            (Some(fill), edge) => {
+                let edge = edge.cloned().or_else(|| {
+                    a.construction.get(name).and_then(|item| {
+                        if let ConstructionItemAppearance::Plane(plane) = item { plane.edge.clone() } else { None }
+                    })
+                });
+                let item = construction_appearance::plane_override(fill.clone(), edge).map_err(|e| bad(cmd, e.to_string()))?;
+                a.construction.insert(name.clone(), item);
+            }
+            (None, Some(edge)) => {
+                let Some(ConstructionItemAppearance::Plane(mut plane)) = a.construction.remove(name) else {
+                    return Err(bad(cmd, format!("no plane appearance override on `{name}` to update the edge of")));
+                };
+                plane.edge = Some(edge.clone());
+                let item = ConstructionItemAppearance::Plane(plane);
+                item.check().map_err(|e| bad(cmd, e.to_string()))?;
+                a.construction.insert(name.clone(), item);
+            }
+        }
+    }
+    for name in &axes {
+        match &look {
+            Some(l) => {
+                let item = ConstructionItemAppearance::Axis(l.clone());
+                item.check().map_err(|e| bad(cmd, e.to_string()))?;
+                a.construction.insert(name.clone(), item);
+            }
+            None => {
+                a.construction.remove(name);
+            }
+        }
+    }
+    for name in &points {
+        match &look {
+            Some(l) => {
+                let item = ConstructionItemAppearance::Point(l.clone());
+                item.check().map_err(|e| bad(cmd, e.to_string()))?;
+                a.construction.insert(name.clone(), item);
+            }
+            None => {
+                a.construction.remove(name);
+            }
+        }
+    }
     // Clearing a face: drop every entry on that face, not just at the same point.
     if look.is_none() && !faces.is_empty() {
         let st = s.model.state();
@@ -1311,7 +1396,19 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let faces = faces.iter().map(|(body, p)| FaceSpot { body: body.clone(), point: [p.x, p.y, p.z] }).collect();
     let appearance = look.as_ref().map(LookReply::from);
-    appearance_reply(cmd, AppearanceAssignResult { bodies, faces, components: comps, appearance, param_warnings: Vec::new() })
+    appearance_reply(
+        cmd,
+        AppearanceAssignResult {
+            bodies,
+            faces,
+            components: comps,
+            planes,
+            axes,
+            points,
+            appearance,
+            param_warnings: Vec::new(),
+        },
+    )
 }
 
 /// Shared look parser for assignment and atomic replacement.
