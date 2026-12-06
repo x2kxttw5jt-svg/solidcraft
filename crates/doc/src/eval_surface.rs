@@ -686,7 +686,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 None if *to_next => sheet_to_next(doc, f, st, &ss, &chains, extent, off)?,
                 None => {
                     let d = val(vals, &extent.distance, Kind::Length)?;
-                    let (a, b) = extent_sides(vals, extent, d, extent.direction, None)?;
+                    let (a, b) = extent_sides(vals, extent, d, extent.direction, None, 1.0)?;
                     kernel::extrude_sheet(&ss.plane, &chains, a + off, b + off)?
                 }
             };
@@ -1155,7 +1155,7 @@ fn sheet_to_object(
         if (end - start).abs() < 1e-9 {
             return Err(DocError::Invalid("the To object is where the surface extrude starts".into()));
         }
-        let (a, b) = extent_sides(vals, extent, end - start, crate::Direction::Positive, None)?;
+        let (a, b) = extent_sides(vals, extent, end - start, crate::Direction::Positive, None, 1.0)?;
         return Ok(kernel::extrude_sheet(plane, chains, a + start, b + start)?);
     };
     if to_offset.abs() > 1e-9 {

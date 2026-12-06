@@ -19,7 +19,8 @@ body. For example, a rectangle extruded 20 mm becomes a rectangular block.
 | Choice | What it does | When to use it |
 | --- | --- | --- |
 | Profiles | Chooses the filled sketch regions to extrude. A loop inside another loop makes a hole. | Select just the regions you need when a sketch contains several. |
-| Distance | Sets how far the shape extends. Values can include units, such as **20 mm**, or a named design parameter. | Make a part to a known size. |
+| Distance | Sets how far the shape extends. Values can include units, such as **20 mm**, or a named design parameter. With **Along** set, this length is measured along that direction. | Make a part to a known size. |
+| Along | Picks a straight edge, an origin or construction axis, or the axis of a round face. The walls follow it, and the end stays parallel to the profile. Leave it empty to use the profile normal. | The part should run along an edge or an axis instead of straight out of the sketch. |
 | Reverse Direction | Sends the extrusion to the other side of the sketch. | The preview points away from the intended body. |
 | Symmetric | Splits the entered total distance equally across the sketch plane. **10 mm** extends **5 mm on each side**. | Keep the sketch at the middle of a part. |
 | Two Sides | Sets a separate end on each side. The second side takes a distance, Through All or To Object; its To Object takes a vertex, a point or a face parallel to the sketch, not yet a curved or slanted face. | The sketch is between two unequal extensions. |
@@ -68,7 +69,11 @@ is hidden again unless you showed it yourself. **Revolve** on the same menu work
 - A taper drafts both sides of a two-sided or symmetric extrude from the start
   plane; Taper Angle 2 gives the second of two sides its own. A thin wall on two
   sides or a Symmetric Offset is not tapered yet. A very steep taper can also be
-  refused rather than creating an invalid result.
+  refused rather than creating an invalid result. A taper also needs the direction
+  to be the profile normal. A direction in the profile plane is refused, because
+  the extrusion would have no thickness.
+- **Don't** use Through All, To Object, From Object or Symmetric Offset with a
+  direction other than the profile normal. Use a distance, or clear Along.
 
 #### Examples and community resources
 
