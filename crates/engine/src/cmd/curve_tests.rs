@@ -199,6 +199,12 @@ fn model_curve_colour_round_trips_and_resets() {
         .find(|f| f.get("name") == Some(&json!("Line1")))
         .unwrap();
     assert!(row.get("color").is_none(), "reset colour stays omitted: {row}");
+    let id = s.doc.find_feature("Line1").unwrap().id;
+    run(&mut s, "curve.set_color", json!({"features": [{"id": id}], "color": [1, 2, 3]}));
+    match &s.doc.find_feature("Line1").unwrap().kind {
+        FeatureKind::ModelCurve { color: Some(c), .. } => assert_eq!(*c, [1, 2, 3]),
+        other => panic!("{other:?}"),
+    }
     let mut plain = Session::default();
     run(&mut plain, "curve.line", json!({"start": point([0.0, 0.0, 0.0]), "end": point([1.0, 0.0, 0.0]), "name": "Plain"}));
     let legacy: Value = serde_json::from_str(&plain.doc.to_json()).unwrap();

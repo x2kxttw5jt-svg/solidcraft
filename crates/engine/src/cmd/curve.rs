@@ -129,7 +129,16 @@ fn model_curve_feature_ids(s: &Session, cmd: &str, p: &Value) -> Result<Vec<u64>
 fn resolve_model_curve(s: &Session, cmd: &str, v: &Value) -> Result<u64> {
     let f = match v {
         Value::Number(n) => n.as_u64().and_then(|id| s.doc.feature(id)),
-        Value::String(name) => Some(s.doc.resolve_feature_name(name).map_err(|e| bad(cmd, format!("{e}")))?),
+        Value::String(name) => s.doc.find_feature(name).or_else(|| s.doc.resolve_feature_name(name).ok()),
+        Value::Object(obj) => obj
+            .get("id")
+            .and_then(Value::as_u64)
+            .and_then(|id| s.doc.feature(id))
+            .or_else(|| {
+                obj.get("name")
+                    .and_then(Value::as_str)
+                    .and_then(|name| s.doc.find_feature(name).or_else(|| s.doc.resolve_feature_name(name).ok()))
+            }),
         _ => None,
     };
     match f.filter(|f| matches!(f.kind, FeatureKind::ModelCurve { .. })) {

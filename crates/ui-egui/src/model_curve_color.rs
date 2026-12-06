@@ -3,6 +3,7 @@
 use egui::Color32;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::{Feature, FeatureKind};
+use solidcraft_engine::Session;
 use solidcraft_theme::Tokens;
 use solidcraft_ui_text::tr;
 
@@ -12,44 +13,64 @@ use crate::SolveApp;
 use crate::dialogs_appearance;
 use crate::ui_kit;
 
+fn is_model_curve(f: &Feature) -> bool {
+    matches!(f.kind, FeatureKind::ModelCurve { .. })
+}
+
+/// The timeline feature id for a model curve named in the viewport or browser.
+pub fn model_curve_id(session: &Session, name: &str) -> Option<u64> {
+    if let Some(f) = session.doc.find_feature(name).filter(|f| is_model_curve(f)) {
+        return Some(f.id);
+    }
+    solidcraft_engine::view::model_curves(session).into_iter().find(|(_, n, _, _)| n == name).map(|(id, _, _, _)| id)
+}
+
+fn id_from_sel(sel: &Sel, session: &Session) -> Option<u64> {
+    match sel {
+        Sel::Feature { id } => session.doc.feature(*id).filter(|f| is_model_curve(f)).map(|f| f.id),
+        Sel::ModelCurve { name } => model_curve_id(session, name),
+        _ => None,
+    }
+}
+
+/// Model-curve feature ids from a selection list (viewport, browser or Appearance objects).
+pub fn feature_ids_from_items(items: &[Sel], session: &Session) -> Vec<u64> {
+    let mut ids = Vec::new();
+    for s in items {
+        if let Some(id) = id_from_sel(s, session)
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// True when every item is a model curve and at least one resolves to a feature id.
+pub fn items_are_model_curves(items: &[Sel], session: &Session) -> bool {
+    !items.is_empty() && items.iter().all(|s| id_from_sel(s, session).is_some())
+}
+
+/// Prefer stable `Feature` ids for Appearance object rows.
+pub fn normalize_curve_items(items: &mut [Sel], session: &Session) {
+    for sel in items.iter_mut() {
+        if let Some(id) = id_from_sel(sel, session) {
+            *sel = Sel::Feature { id };
+        }
+    }
+}
+
+/// Model-curve feature ids from the current selection (viewport and browser).
+pub fn selected_curve_features(app: &SolveApp) -> Vec<u64> {
+    feature_ids_from_items(&app.session.selection, &app.session)
+}
+
 /// Stored per-curve override, when the feature has one.
 pub fn stored_color(feature: &Feature) -> Option<[u8; 3]> {
     match &feature.kind {
         FeatureKind::ModelCurve { color, .. } => *color,
         _ => None,
     }
-}
-
-/// Model-curve feature ids from a selection list.
-pub fn feature_ids_from_items(items: &[Sel], doc: &solidcraft_engine::doc::Document) -> Vec<u64> {
-    let mut ids = Vec::new();
-    for s in items {
-        match s {
-            Sel::ModelCurve { name } => {
-                if let Some(f) = doc.find_feature(name)
-                    && matches!(f.kind, FeatureKind::ModelCurve { .. })
-                    && !ids.contains(&f.id)
-                {
-                    ids.push(f.id);
-                }
-            }
-            Sel::Feature { id } => {
-                if let Some(f) = doc.feature(*id)
-                    && matches!(f.kind, FeatureKind::ModelCurve { .. })
-                    && !ids.contains(id)
-                {
-                    ids.push(*id);
-                }
-            }
-            _ => {}
-        }
-    }
-    ids
-}
-
-/// Model-curve feature ids from the current selection (viewport and browser).
-pub fn selected_curve_features(app: &SolveApp) -> Vec<u64> {
-    feature_ids_from_items(&app.session.selection, &app.session.doc)
 }
 
 /// The colour a model curve draws when not selected: preference override, else theme construction.
@@ -116,6 +137,10 @@ mod tests {
     use super::*;
     use crate::scenario::Harness;
 
+    fn point(p: [f64; 3]) -> serde_json::Value {
+        serde_json::json!({"point": p})
+    }
+
     #[test]
     fn preference_default_overrides_theme_when_curve_has_no_colour() {
         let mut h = Harness::new();
@@ -126,18 +151,15 @@ mod tests {
 
     #[test]
     fn feature_ids_from_model_curve_and_feature_selection() {
-        let mut s = solidcraft_engine::Session::default();
+        let mut s = Session::default();
         s.execute(
             "curve.line",
-            &serde_json::json!({"start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}}),
+            &serde_json::json!({"start": point([0.0, 0.0, 0.0]), "end": point([10.0, 0.0, 0.0]), "name": "Rail"}),
         )
         .unwrap();
-        let name = s.doc.features.last().unwrap().name.clone();
-        let id = s.doc.features.last().unwrap().id;
-        assert_eq!(
-            feature_ids_from_items(&[Sel::ModelCurve { name: name.clone() }], &s.doc),
-            vec![id]
-        );
-        assert_eq!(feature_ids_from_items(&[Sel::Feature { id }], &s.doc), vec![id]);
+        let id = s.doc.find_feature("Rail").unwrap().id;
+        assert_eq!(feature_ids_from_items(&[Sel::ModelCurve { name: "Rail".into() }], &s), vec![id]);
+        assert_eq!(feature_ids_from_items(&[Sel::Feature { id }], &s), vec![id]);
+        assert!(items_are_model_curves(&[Sel::Feature { id }], &s));
     }
 }
