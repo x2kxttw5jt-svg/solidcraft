@@ -137,7 +137,7 @@ pub(crate) fn dialog_rows(host: &mut impl ToolBody, app: &mut SolveApp, d: &mut 
 }
 
 /// A viewport or browser menu entry: Curve Colour…
-pub fn menu_item(app: &SolveApp, features: &[u64]) -> Item {
+pub fn menu_item(_app: &SolveApp, features: &[u64]) -> Item {
     act("ui.curveColor", tr!("ui.curve_colour"), "construction")
         .with(json!({ "features": features }))
         .on(!features.is_empty())
