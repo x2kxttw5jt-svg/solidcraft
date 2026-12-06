@@ -14,6 +14,9 @@ macro_rules! appearance_preferences {
             background_image: String = String::new(), PAGE_APPEARANCE;
             /// Colour vision mode (#778): `off`, `protan`, `deutan` or `tritan`.
             color_vision: solidcraft_theme::ColorVision = solidcraft_theme::ColorVision::Off, PAGE_APPEARANCE;
+            /// How wide the edge under the pointer is drawn, in points (#22042): 2, the default, as
+            /// before; up to 6 to make it easier to see.
+            hover_edge_width: f32 = 2.0, PAGE_APPEARANCE, accept(HOVER_EDGE_WIDTH) => slider("prefs.hover_edge_width", HOVER_EDGE_WIDTH, 0.5, |v| format!("{v:.1} pt"), "prefs:hover_edge_width");
             /// The application bar's logo in the theme's accent instead of the theme's logo colours.
             logo_accent: bool = false, PAGE_APPEARANCE;
             /// Default colour for model curves without their own override, or `None` for the theme's
