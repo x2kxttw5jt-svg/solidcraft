@@ -38,10 +38,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: fork-pages-${{ github.repository }}-${{ github.event_name }}
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
   TRUNK_VERSION: v0.21.14
@@ -52,6 +48,9 @@ jobs:
     if: ${{ github.event.repository.fork && !github.event.repository.private && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    concurrency:
+      group: fork-pages-compile-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -77,6 +76,10 @@ jobs:
     if: ${{ github.event.repository.fork && !github.event.repository.private && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    # Each branch ref has its own queue; only a newer push to the same ref cancels an in-flight build.
+    concurrency:
+      group: fork-pages-build-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,14 +90,16 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: fork-pages-wasm
-      - name: Install trunk
+      - name: Install trunk and wget
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/trunk.tar.gz" \
             "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
           tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Choose preview ref
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wget
+      - name: Choose what to build and restore
         id: meta
         env:
           EVENT: ${{ github.event_name }}
@@ -103,27 +108,72 @@ jobs:
         run: |
           set -euo pipefail
           preview_ref=""
-          deploy_edge=true
+          build_edge=true
+          restore_preview=false
           if [ "$EVENT" = workflow_dispatch ]; then
             preview_ref="$INPUT_REF"
-            deploy_edge=${{ inputs.deploy_main_edge }}
+            build_edge=${{ inputs.deploy_main_edge }}
           elif [ "$EVENT" = push ] && [[ "$PUSH_REF" == cursor/* ]]; then
             preview_ref="$PUSH_REF"
+            build_edge=true
+          elif [ "$EVENT" = push ]; then
+            # main: refresh edge from source; keep the preview channel already on Pages.
+            restore_preview=true
           fi
           echo "preview_ref=$preview_ref" >>"$GITHUB_OUTPUT"
-          echo "deploy_edge=$deploy_edge" >>"$GITHUB_OUTPUT"
+          echo "build_edge=$build_edge" >>"$GITHUB_OUTPUT"
+          echo "restore_preview=$restore_preview" >>"$GITHUB_OUTPUT"
+      - name: Restore missing channels from the live Pages site
+        env:
+          BUILD_EDGE: ${{ steps.meta.outputs.build_edge }}
+          RESTORE_PREVIEW: ${{ steps.meta.outputs.restore_preview }}
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/site"
+          repo_path="${GITHUB_REPOSITORY#*/}"
+          restore_channel() {
+            local channel="$1"
+            local dest="$site/$channel"
+            if [ -f "$dest/index.html" ] || [ -f "$dest/sw.js" ]; then
+              return 0
+            fi
+            local base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${repo_path}/${channel}/"
+            if ! curl -fsSI "${base}index.html" | head -n1 | grep -qE '200|301|302'; then
+              echo "No live ${channel} at ${base} to restore"
+              return 0
+            fi
+            local mirror="$RUNNER_TEMP/mirror-$channel"
+            rm -rf "$mirror"
+            mkdir -p "$mirror"
+            wget -q -e robots=off -r -l 25 -np -nH -P "$mirror" "$base"
+            rm -rf "$dest"
+            mkdir -p "$dest"
+            if [ -d "$mirror/$repo_path/$channel" ]; then
+              cp -a "$mirror/$repo_path/$channel/." "$dest/"
+            else
+              echo "::warning::Could not find mirrored files for $channel"
+              return 0
+            fi
+            echo "Restored $channel from $base"
+          }
+          if [ "$BUILD_EDGE" != true ]; then
+            restore_channel app-edge
+          fi
+          if [ "$RESTORE_PREVIEW" = true ]; then
+            restore_channel app-preview
+          fi
       - name: Check out main for app-edge
-        if: steps.meta.outputs.deploy_edge == 'true'
+        if: steps.meta.outputs.build_edge == 'true'
         run: |
           set -euo pipefail
           git fetch --depth 1 origin main
           git checkout FETCH_HEAD
       - name: Build app-edge from main
-        if: steps.meta.outputs.deploy_edge == 'true'
+        if: steps.meta.outputs.build_edge == 'true'
         working-directory: apps/solidcraft-web
         run: trunk build --release --public-url ./
       - name: Save app-edge
-        if: steps.meta.outputs.deploy_edge == 'true'
+        if: steps.meta.outputs.build_edge == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/site/app-edge"
           cp -R dist/web/. "$RUNNER_TEMP/site/app-edge/"
@@ -146,8 +196,14 @@ jobs:
       - name: Placeholder for app-preview
         if: steps.meta.outputs.preview_ref == ''
         run: |
-          mkdir -p "$RUNNER_TEMP/site/app-preview"
-          cat >"$RUNNER_TEMP/site/app-preview/index.html" <<'HTML'
+          set -euo pipefail
+          dest="$RUNNER_TEMP/site/app-preview"
+          if [ -f "$dest/index.html" ] || [ -f "$dest/sw.js" ]; then
+            echo "app-preview already present"
+            exit 0
+          fi
+          mkdir -p "$dest"
+          cat >"$dest/index.html" <<'HTML'
           <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>SolidCraft preview</title></head><body style="font-family:sans-serif;max-width:40em;margin:3em auto;padding:0 1em"><h1>No preview build yet</h1><p>Push a <code>cursor/…</code> branch or run the <strong>Fork web preview (Pages)</strong> workflow manually and set <code>ref</code> to the branch you want to try.</p><p><a href="../app-edge/">Open the edge build from <code>main</code></a></p></body></html>
           HTML
       - name: Top-level index
@@ -156,19 +212,26 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          site="$RUNNER_TEMP/site"
           base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-          mkdir -p "$RUNNER_TEMP/site"
-          if [ -d "$RUNNER_TEMP/site/app-edge" ]; then
+          mkdir -p "$site"
+          preview_ref="$PREVIEW_REF"
+          if [ -z "$preview_ref" ] && [ -f "$site/app-preview/BUILT_FROM_REF.txt" ]; then
+            preview_ref="$(tr -d '\n' <"$site/app-preview/BUILT_FROM_REF.txt")"
+          fi
+          if [ -d "$site/app-edge" ] && { [ -f "$site/app-edge/index.html" ] || [ -f "$site/app-edge/sw.js" ]; }; then
             edge="$base/app-edge/"
           else
-            edge="(not built this run)"
+            edge="(not on this deploy)"
           fi
-          if [ -n "$PREVIEW_REF" ]; then
-            preview_line="<li><a href=\"app-preview/\">Preview</a> — built from <code>${PREVIEW_REF}</code></li>"
+          if [ -n "$preview_ref" ]; then
+            preview_line="<li><a href=\"app-preview/\">Preview</a> — built from <code>${preview_ref}</code></li>"
+          elif [ -f "$site/app-preview/index.html" ]; then
+            preview_line="<li><a href=\"app-preview/\">Preview</a> — kept from the previous deploy</li>"
           else
             preview_line="<li><a href=\"app-preview/\">Preview slot</a> — empty until you deploy a branch</li>"
           fi
-          cat >"$RUNNER_TEMP/site/index.html" <<HTML
+          cat >"$site/index.html" <<HTML
           <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SolidCraft fork — web builds</title></head><body style="font-family:sans-serif;max-width:42em;margin:3em auto;padding:0 1em">
           <h1>SolidCraft web (fork)</h1>
           <p>Repository: <code>${REPO}</code></p>
@@ -182,7 +245,7 @@ jobs:
           <li>Set <code>ref</code> to your branch (e.g. <code>cursor/my-feature-2c86</code>).</li>
           <li>Leave <code>deploy_main_edge</code> on to refresh both links in one deploy.</li>
           </ol>
-          <p>Pushes to <code>cursor/…</code> update <code>app-preview/</code> automatically; the last push wins if several branches deploy close together.</p>
+          <p>Pushes to <code>cursor/…</code> rebuild <code>main</code> for <code>app-edge/</code> and that branch for <code>app-preview/</code>. Only a newer push to the same branch cancels an in-flight build.</p>
           </body></html>
           HTML
       - uses: actions/configure-pages@v5
@@ -195,6 +258,10 @@ jobs:
     needs: build
     if: ${{ github.event.repository.fork && !github.event.repository.private }}
     runs-on: ubuntu-latest
+    # One deploy at a time per fork; never cancel a deploy that already started.
+    concurrency:
+      group: fork-pages-deploy-${{ github.repository }}
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
