@@ -8303,6 +8303,7 @@ mod solid_move_copy_tests;
 #[path = "move_in_sketch_tests.rs"]
 mod move_in_sketch_tests;
 
+#[cfg(test)]
 #[path = "extrude_edge_tests.rs"]
 mod extrude_edge_tests;
 #[cfg(test)]

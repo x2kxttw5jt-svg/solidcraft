@@ -17277,7 +17277,7 @@ fn feature_tools_with_constructor(
                 let chains = surface::sheet_chains(&ss, None, &curves)?;
                 let off = extent.start_offset.as_deref().map(|e| val(vals, e, Kind::Length)).transpose()?.unwrap_or(0.0);
                 let d = val(vals, &extent.distance, Kind::Length)?;
-                let (a, b) = extent_sides(vals, extent, d, extent.direction, None)?;
+                let (a, b) = extent_sides(vals, extent, d, extent.direction, None, 1.0)?;
                 let body = kernel::extrude_sheet(&ss.plane, &chains, a + off, b + off)?;
                 let traced = crate::lineage::ChainRoles { sketch: &ss, chains: &chains }.tool(body);
                 return Ok(vec![traced]);
