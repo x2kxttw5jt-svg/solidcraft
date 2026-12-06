@@ -41,6 +41,7 @@ mod component_clone;
 mod component_clone_assembly;
 mod construct;
 mod construct_auto;
+mod curve;
 pub(crate) mod delete;
 pub(crate) mod diagnostics;
 mod dogbone;
@@ -774,6 +775,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(plugin::COMMANDS.iter());
     v.extend(plugin_storage::COMMANDS.iter());
     v.extend(construct::COMMANDS.iter());
+    v.extend(curve::COMMANDS.iter());
     v.extend(sheet::COMMANDS.iter());
     v.extend(plastic::COMMANDS.iter());
     v.extend(frame::COMMANDS.iter());

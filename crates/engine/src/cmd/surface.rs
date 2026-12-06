@@ -508,7 +508,9 @@ fn surface_sweep(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|e| match e {
             solidcraft_doc::PathEntry::OfPathSketch(id) => Ok(id),
             solidcraft_doc::PathEntry::OfSketch { sketch, curve } if sketch.0 == path_sketch => Ok(curve),
-            _ => Err(bad(cmd, "the surface sweep's path curves must be in one sketch")),
+            solidcraft_doc::PathEntry::OfModelCurve { .. } | solidcraft_doc::PathEntry::OfSketch { .. } => {
+                Err(bad(cmd, "the surface sweep's path curves must be in one sketch"))
+            }
         })
         .collect::<Result<Vec<_>>>()?;
     if path_body.is_none() && (path.is_empty() || path.len() > 1000) {

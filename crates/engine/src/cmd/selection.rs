@@ -179,7 +179,7 @@ impl<'a> Context<'a> {
                 v.entry("position").or_insert_with(|| json!(point));
             }
             // What these are (origin, direction, position) comes from the measurement above.
-            Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. } | Sel::Drawing { .. } => {}
+            Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. } | Sel::ModelCurve { .. } | Sel::Drawing { .. } => {}
         }
     }
 
@@ -299,6 +299,8 @@ fn anchor_of(s: &Session, sel: &Sel) -> Option<Vec3> {
                 crate::view::construction_points(s).into_iter().find(|(_, n, _)| n == name).map(|(_, _, p)| p)
             }
         }
+        // A model curve: its start, where a note can sit.
+        Sel::ModelCurve { name } => crate::view::model_curves(s).into_iter().find(|(_, n, _, _)| n == name).and_then(|(_, _, pts, _)| pts.first().copied()),
         // A datum plane or axis: the point it passes through.
         Sel::Plane { name } => super::measure_sel::plane_named(s, name).map(|(p, _)| p),
         Sel::Axis { name } => super::measure_sel::axis_named(s, name).map(|(p, _)| p),

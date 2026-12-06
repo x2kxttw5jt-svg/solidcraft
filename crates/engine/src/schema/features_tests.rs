@@ -597,6 +597,7 @@ fn sweep_schemas_and_the_key_check_agree() {
         "participants",
         "path",
         "path_body",
+        "path_curves",
         "path_edges",
         "path_sketch",
         "profiles",

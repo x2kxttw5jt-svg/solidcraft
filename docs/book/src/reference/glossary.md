@@ -680,6 +680,19 @@ library can't be changed.
 - **Elsewhere:** material library, material database, appearance library.
 - **For translators:** a collection of materials; not a code library or a book library.
 
+### model curve
+
+A line, fit spline or circular arc that is a feature of the model, not an entity of a sketch.
+
+It is listed in the browser's Construction folder and can be a sweep path, a loft guide rail or
+a loft centerline. Its points may be fixed coordinates or references that follow the model.
+
+- **In SolidCraft:** `curve.line`, `curve.spline`, `curve.arc`; `solid.sweep`'s `path_curves`;
+  a rail or centerline's `model_curves`.
+- **Don't use:** 3D sketch for a curve that belongs to no sketch; datum curve.
+- **Elsewhere:** reference curve, 3D curve, space curve.
+- **For translators:** not a sketch curve, and not a shaft spline.
+
 ### modeling track
 
 The part of the 2D Timeline that lists a design's features in timeline order, with a row for each

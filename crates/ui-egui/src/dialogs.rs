@@ -1240,6 +1240,7 @@ pub(crate) fn fits(a: Accept, s: &Sel) -> bool {
         Sel::Plane { .. } => a & PLANES != 0,
         Sel::Axis { .. } => a & AXES != 0,
         Sel::ConstructionPoint { .. } => a & selection::CONSTRUCTION_POINTS != 0,
+        Sel::ModelCurve { .. } => a & selection::MODEL_CURVES != 0,
         Sel::SketchCurve { .. } => a & (AXES | CURVES | selection::SKETCH_LINES) != 0,
         Sel::ExternalSketchCurve { .. } => a & selection::SKETCH_LINES != 0,
         Sel::Vertex { .. } => a & selection::VERTICES != 0,
@@ -1547,7 +1548,16 @@ impl Dialog {
             }
             id if construct_picks(id).is_some() => {
                 let (command, title, picks) = construct_picks(id)?;
-                let inputs = picks.iter().map(|(label, accept, _, many)| SelInput::new(label, *accept, *many)).collect();
+                let inputs = picks
+                    .iter()
+                    .map(|(label, accept, _, many)| {
+                        let mut inp = SelInput::new(label, *accept, *many);
+                        if crate::model_curve_pick::is_curve_command(command) {
+                            inp.tip = Some("dialog.model_curve_point_tip");
+                        }
+                        inp
+                    })
+                    .collect();
                 let keys = picks.iter().map(|(_, _, key, _)| *key).collect();
                 let t = (command == "construct.point.along_path").then(|| "0.5".to_string());
                 Dialog::new(Kind::Construct { command, title, keys, t }, inputs)
@@ -1637,7 +1647,7 @@ impl Dialog {
                 let [rail, rail2] = crate::dialogs_sweep::rail_inputs();
                 vec![
                     SelInput::new("Profile", PROFILES | PLANAR_FACES, true),
-                    SelInput::new("Path", CURVES | EDGES, true).chains(),
+                    SelInput::new("Path", CURVES | EDGES | selection::MODEL_CURVES, true).chains(),
                     crate::dialogs_sweep::direction_input(),
                     rail,
                     rail2,
@@ -2900,6 +2910,11 @@ impl Dialog {
         if let Kind::Primitive { cmd, at, .. } = &mut self.kind {
             let picked = self.inputs.get(self.active).and_then(|i| i.items.first());
             crate::primitive_placement::picked(s, cmd, at, &mut self.extra, picked);
+        }
+        if let Some(key) = crate::model_curve_pick::active_param_key(self)
+            && let Some(Sel::Vertex { point, .. }) = self.inputs.get(self.active).and_then(|i| i.items.last())
+        {
+            crate::model_curve_pick::picked(&s.doc, key, &mut self.extra, *point);
         }
         crate::dialogs_assembly::resolve_alignment_order(s, self, None);
     }
@@ -4736,7 +4751,7 @@ pub(crate) fn selection_label(s: &Session, names: crate::prefs::OriginPlaneNames
             tr!("dialog.selection_profile", sketch = &sketch_name(*sketch), number = &index.saturating_add(1).to_string())
         }
         Sel::Plane { name } => names.label(name).to_string(),
-        Sel::Axis { name } | Sel::ConstructionPoint { name } | Sel::Body { name } => name.clone(),
+        Sel::Axis { name } | Sel::ConstructionPoint { name } | Sel::ModelCurve { name } | Sel::Body { name } => name.clone(),
         Sel::Face { body, index, .. } if axis => format!("{body} · face {index} axis"),
         // Points picked on one face are told apart by where they are (#24384).
         Sel::Face { body, index, point } if inp.places => format!("{body} · face {index} · {}", crate::snap_wake::label(*point)),
@@ -5119,6 +5134,12 @@ pub(crate) fn clear_input(d: &mut Dialog, i: usize) {
     crate::dialogs_assembly::clear_alignment(&mut d.kind, i);
     if let Some(key) = stored_input_reference_key(d, i) {
         d.extra.remove(key);
+    }
+    if let Kind::Construct { command, keys, .. } = &d.kind
+        && crate::model_curve_pick::is_curve_command(command)
+        && let Some(key) = keys.get(i)
+    {
+        d.extra.remove(*key);
     }
     crate::dialogs_cell_grid::input_touched(&d.kind, &mut d.extra, i);
     clear_hole_saved_targets(d, i);
@@ -9195,22 +9216,36 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 // whose sketch no longer holds the curve is stale (the curve was deleted or
                 // renamed there): it is left out, so the path can be picked again (#17550).
                 let st = crate::open_meshing::session_world(s);
-                let mut resolved: Vec<(String, u64)> = Vec::new();
-                for sel in sels(d, 1) {
-                    let Sel::SketchCurve { id, sketch: named } = sel else { continue };
-                    if let Some(sk) = named
-                        && !sketch_holds_curve(&st, *sk, id)
-                    {
-                        continue;
+                let model: Vec<String> = sels(d, 1)
+                    .iter()
+                    .filter_map(|sel| match sel {
+                        Sel::ModelCurve { name } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if !model.is_empty() {
+                    if model.len() != sels(d, 1).len() {
+                        return Err("the path is model curves or sketch curves or body edges".into());
                     }
-                    let sk = picks_sketch(app, std::slice::from_ref(sel), sketch.as_u64()).ok_or("the path curves must be in one sketch")?;
-                    resolved.push((id.clone(), sk));
+                    p["path_curves"] = json!(model);
+                } else {
+                    let mut resolved: Vec<(String, u64)> = Vec::new();
+                    for sel in sels(d, 1) {
+                        let Sel::SketchCurve { id, sketch: named } = sel else { continue };
+                        if let Some(sk) = named
+                            && !sketch_holds_curve(&st, *sk, id)
+                        {
+                            continue;
+                        }
+                        let sk = picks_sketch(app, std::slice::from_ref(sel), sketch.as_u64()).ok_or("the path curves must be in one sketch")?;
+                        resolved.push((id.clone(), sk));
+                    }
+                    let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
+                    let path: Vec<Value> =
+                        resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
+                    p["path_sketch"] = json!(path_sketch);
+                    p["path"] = json!(path);
                 }
-                let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
-                let path: Vec<Value> =
-                    resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
-                p["path_sketch"] = json!(path_sketch);
-                p["path"] = json!(path);
             }
             crate::dialogs_sweep::params(app, opts, sels(d, 2).first(), &[sels(d, 3), sels(d, 4)], &mut p)?;
             ("solid.sweep", p)
@@ -9316,6 +9351,10 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 p.insert(
                     (*key).to_string(),
                     match d.extra.get(*key) {
+                        Some(saved) if crate::model_curve_pick::is_curve_command(command) => {
+                            crate::model_curve_pick::typed_point(&app.session, &d.extra, key)
+                                .unwrap_or_else(|| saved.clone())
+                        }
                         Some(saved) => saved.clone(),
                         None => construct_ref(app, sel)?,
                     },
@@ -10189,7 +10228,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         Kind::Gusset(k) => return crate::dialogs_gusset::commands(app, k, &d.inputs, &d.extra),
         Kind::FramePlate(k) => return crate::dialogs_frame_plate::commands(app, k, &d.inputs, &d.extra),
         Kind::CapturePosition(k) => return crate::dialogs_capture::commands(app, k),
-        Kind::Appearance(k) => return Ok(crate::dialogs_appearance::commands(k, &d.inputs)),
+        Kind::Appearance(k) => return Ok(crate::dialogs_appearance::commands(k, &d.inputs, &app.session)),
         Kind::Motion(k) => return crate::dialogs_motion::commands(app, k, &d.inputs),
         Kind::Part(k) => return crate::dialogs_parts::commands(app, k, &d.inputs),
         Kind::PartSize(k) => return crate::dialogs_part_size::commands(app, k),
@@ -10991,6 +11030,11 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         }
         "construct.axis.edge" => ("construct.axis.edge", "AXIS THROUGH EDGE", &[("Edge", LINE, "edge", false)]),
         "construct.point.vertex" => ("construct.point.vertex", "POINT AT VERTEX", &[("Point", POINT, "point", false)]),
+        "curve.line" => ("curve.line", "3D LINE", &[("Start", POINT, "start", false), ("End", POINT, "end", false)]),
+        "curve.spline" => ("curve.spline", "3D SPLINE", &[("Points", POINT, "points", true)]),
+        "curve.arc" => {
+            ("curve.arc", "3D ARC", &[("Start", POINT, "start", false), ("Through", POINT, "through", false), ("End", POINT, "end", false)])
+        }
         "construct.point.two_edges" => {
             ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }
@@ -11041,6 +11085,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
     Ok(match sel {
         Sel::Face { point, .. } => json!({"face": pt(*point)}),
         Sel::Edge { point, .. } => json!({"edge": pt(*point)}),
+        Sel::Vertex { body, point } if body.is_empty() => json!({"point": pt(*point)}),
         Sel::Vertex { body, point } if is_mesh_body(&app.session, body) => json!({"point": pt(*point)}),
         Sel::PointCloudPoint { point, .. } => json!({"point": pt(*point)}),
         Sel::Vertex { point, .. } => match crate::snap_wake::snapped(app, *point) {
@@ -12484,7 +12529,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             };
             // A centerline is picked in the first rail row, as the rail type says.
             let picked = centerline.as_ref().map_or(rails.as_slice(), std::slice::from_ref);
-            crate::dialogs_sweep::fill_rails(&mut d.inputs, 1, crate::dialogs_sweep::rail_sels(picked, s.active_sketch));
+            crate::dialogs_sweep::fill_rails(
+                &mut d.inputs,
+                1,
+                crate::dialogs_sweep::rail_sels(picked, s.active_sketch, |id| crate::dialogs_sweep::curve_name(&s.doc, id)),
+            );
             crate::dialogs_sweep::grow_loft_rails(&mut d);
             if let Some(inp) = d.inputs.first_mut() {
                 inp.items = sections
@@ -12523,7 +12572,8 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             if let Some(inp) = d.inputs.get_mut(2) {
                 inp.items = direction.into_iter().collect();
             }
-            let mut sweep_rails = crate::dialogs_sweep::rail_sels(rails, s.active_sketch).into_iter();
+            let mut sweep_rails =
+                crate::dialogs_sweep::rail_sels(rails, s.active_sketch, |id| crate::dialogs_sweep::curve_name(&s.doc, id)).into_iter();
             for inp in d.inputs.iter_mut().skip(3) {
                 inp.items = sweep_rails.next().unwrap_or_default();
             }
@@ -12539,6 +12589,9 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     None => path
                         .iter()
                         .filter_map(|e| {
+                            if let Some(id) = e.model_id() {
+                                return crate::dialogs_sweep::curve_name(&s.doc, id).map(|name| Sel::ModelCurve { name });
+                            }
                             let (sketch, curve) = e.split(*path_sketch);
                             // A curve the sketch no longer holds is left out: the path must be
                             // picked again (#17550).
@@ -12602,6 +12655,62 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d
         }
         // Point along a path reopens with its path and position, like Plane along a path (#17154).
+        FeatureKind::ModelCurve { def, .. } => {
+            use solidcraft_engine::doc::curve::ModelCurveDef;
+            let mut d = match def {
+                ModelCurveDef::Line { start: start_ref, end: end_ref } => {
+                    let mut d = start("curve.line")?;
+                    if let Some(inp) = d.inputs.get_mut(0) {
+                        if let Some(pick) = saved_pick(s, start_ref) {
+                            inp.items = vec![pick];
+                        }
+                    }
+                    if let Some(inp) = d.inputs.get_mut(1) {
+                        if let Some(pick) = saved_pick(s, end_ref) {
+                            inp.items = vec![pick];
+                        }
+                    }
+                    if let Ok(v) = serde_json::to_value(start_ref) {
+                        d.extra.insert("start".into(), v);
+                    }
+                    if let Ok(v) = serde_json::to_value(end_ref) {
+                        d.extra.insert("end".into(), v);
+                    }
+                    d
+                }
+                ModelCurveDef::Spline { points } => {
+                    let mut d = start("curve.spline")?;
+                    if let Some(inp) = d.inputs.first_mut() {
+                        inp.items = points.iter().filter_map(|r| saved_pick(s, r)).collect();
+                    }
+                    if let Ok(v) = serde_json::to_value(points) {
+                        d.extra.insert("points".into(), v);
+                    }
+                    d
+                }
+                ModelCurveDef::Arc { start: start_ref, through, end } => {
+                    let mut d = start("curve.arc")?;
+                    for (i, reference) in [start_ref, through, end].iter().enumerate() {
+                        if let Some(inp) = d.inputs.get_mut(i)
+                            && let Some(pick) = saved_pick(s, reference)
+                        {
+                            inp.items = vec![pick];
+                        }
+                    }
+                    if let Ok(v) = serde_json::to_value(start_ref) {
+                        d.extra.insert("start".into(), v);
+                    }
+                    if let Ok(v) = serde_json::to_value(through) {
+                        d.extra.insert("through".into(), v);
+                    }
+                    if let Ok(v) = serde_json::to_value(end) {
+                        d.extra.insert("end".into(), v);
+                    }
+                    d
+                }
+            };
+            d
+        }
         FeatureKind::ConstructionPoint { def: solidcraft_engine::doc::construct::PointDef::AlongPath { path, t } } => {
             let mut d = start("construct.point.along_path")?;
             let item = match path {
@@ -14842,6 +14951,9 @@ mod construct_ask_tests {
         "construct.axis.two_points",
         "construct.axis.edge",
         "construct.point.vertex",
+        "curve.line",
+        "curve.spline",
+        "curve.arc",
         "construct.point.two_edges",
         "construct.point.three_planes",
         "construct.point.center",

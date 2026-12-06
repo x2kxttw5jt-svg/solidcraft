@@ -38,6 +38,7 @@ impl Walk for String {}
 impl Walk for std::sync::Arc<str> {}
 impl Walk for bool {}
 impl Walk for u64 {}
+impl Walk for u8 {}
 impl Walk for i8 {}
 impl Walk for f64 {}
 impl Walk for usize {}
@@ -861,6 +862,16 @@ impl Walk for crate::frame::MemberPair {
         f(Geo::Construct(&mut self.a));
         f(Geo::Construct(&mut self.b));
     }
+}
+
+impl Walk for crate::curve::ModelCurveDef {
+    fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
+        plane_exprs(self.refs(), f);
+    }
+    fn walk_exprs_mut<'a>(&'a mut self, f: &mut dyn FnMut(ExprItemMut<'a>)) {
+        plane_exprs_mut(self.refs_mut(), f);
+    }
+    construct_geometry!();
 }
 
 impl Walk for PointDef {

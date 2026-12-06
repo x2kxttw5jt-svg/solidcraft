@@ -215,7 +215,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &[
     let materials = local.materials;
     let kept = !path.is_empty() && path == app.preferences.appearance_library;
     let picked = inputs.first().map(|input| input.items.as_slice()).unwrap_or_default();
-    let selected = selected_params(k, picked);
+    let selected = selected_params(k, picked, &app.session);
     let entry = local
         .catalog
         .as_ref()
@@ -365,7 +365,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &[
                     k.look = Some(look.name.clone());
                     k.preset_id = None;
                     k.remove_override = false;
-                    k.applied = selected_params(k, picked);
+                    k.applied = selected_params(k, picked, &app.session);
                     format!("{} copied into this design", look.name)
                 } else {
                     "This panel applies appearance presets only".into()

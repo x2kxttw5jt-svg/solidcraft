@@ -16,6 +16,9 @@ macro_rules! appearance_preferences {
             color_vision: solidcraft_theme::ColorVision = solidcraft_theme::ColorVision::Off, PAGE_APPEARANCE;
             /// The application bar's logo in the theme's accent instead of the theme's logo colours.
             logo_accent: bool = false, PAGE_APPEARANCE;
+            /// Default colour for model curves without their own override, or `None` for the theme's
+            /// construction geometry colour.
+            model_curve_colour: Option<[u8; 3]> = None, PAGE_APPEARANCE;
             /// `dark`, `light` or `system` (follow the operating system), or a theme file's id: a
             /// built-in one (`gruvbox-dark`, …) or one of `custom_themes` (#2255).
             theme: String = "dark".into(), PAGE_APPEARANCE;

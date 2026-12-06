@@ -310,6 +310,7 @@ construction_point_along
   inputs:
     Distance (0 to 1) = pt.t (Unitless)
   expressions: pt.t
+model_curve
 split_face
   inputs:
     Angle = split_face.angle (Angle)

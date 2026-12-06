@@ -364,6 +364,10 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
                 Some(f) if matches!(f.kind, FeatureKind::ConstructionPoint { .. }) => features.push(f.id),
                 _ => skip(format!("no construction point named \"{name}\"")),
             },
+            Sel::ModelCurve { name } => match s.doc.find_feature(name) {
+                Some(f) if matches!(f.kind, FeatureKind::ModelCurve { .. }) => features.push(f.id),
+                _ => skip(format!("no model curve named \"{name}\"")),
+            },
             Sel::Body { name } => bodies.push(name.clone()),
             Sel::Face { body, point, .. } => match faces.iter_mut().find(|(b, _)| b == body) {
                 Some((_, ps)) => ps.push(*point),
