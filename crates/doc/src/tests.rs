@@ -3888,6 +3888,32 @@ fn timeline_group_legacy_json_omits_empty_joint_membership() {
     assert_eq!(Document::from_json(&saved).unwrap().to_json(), saved);
 }
 
+/// Designs from before timeline folders could nest omit `parent` on flat folders; nested folders
+/// round-trip through save and load with contiguity checked.
+#[test]
+fn timeline_nested_groups_round_trip_and_flat_format_without_parent() {
+    let sketch = || FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch: Sketch::new() };
+    let flat: TimelineGroup = serde_json::from_value(serde_json::json!({"id": 10, "name": "Flat", "features": []})).unwrap();
+    assert_eq!(flat.parent, None);
+    let mut doc = Document::new("nested timeline");
+    let a = doc.add_feature(sketch(), Some("A")).unwrap();
+    let b = doc.add_feature(sketch(), Some("B")).unwrap();
+    let c = doc.add_feature(sketch(), Some("C")).unwrap();
+    doc.timeline_groups = vec![
+        TimelineGroup { id: 1, name: "Outer".into(), parent: None, features: vec![a], joints: vec![] },
+        TimelineGroup { id: 2, name: "Inner".into(), parent: Some(1), features: vec![b, c], joints: vec![] },
+        flat,
+    ];
+    assert!(non_contiguous_timeline_group(&doc.features, &doc.timeline_groups).is_none());
+    let saved = doc.to_json();
+    let loaded = Document::from_json(&saved).expect("nested folders reopen");
+    assert_eq!(loaded.timeline_groups, doc.timeline_groups);
+    assert_eq!(loaded.timeline_groups.iter().find(|g| g.name == "Flat").map(|g| g.parent), Some(None));
+    // Inner folder listing A and C but not B breaks the contiguous run (A and C are not adjacent).
+    doc.timeline_groups[1].features = vec![a, c];
+    assert_eq!(non_contiguous_timeline_group(&doc.features, &doc.timeline_groups), Some(2));
+}
+
 /// A sketch whose touching curves are cut into more pieces than the profile search looks at
 /// says that some profiles may be missing, instead of leaving them out silently (#6896); an
 /// ordinary sketch says nothing.
