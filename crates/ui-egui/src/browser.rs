@@ -1016,21 +1016,38 @@ pub(crate) fn toggle_picked_folder(app: &mut SolveApp) -> bool {
     true
 }
 
-/// Selected browser items of the folder of a body or sketch, when more than one (for Group
-/// Selected in their menus).
-pub fn selection_group(app: &SolveApp, target: &Target) -> Option<Value> {
-    let (comp, folder) = match target {
+/// The component, folder and item key of a body, sketch or construction item, the things a
+/// browser group can hold. A feature row, an origin plane and anything else are not among them.
+fn groupable_item(app: &SolveApp, target: &Target) -> Option<(u64, &'static str, String)> {
+    match target {
         Target::Body { name } => {
-            let st = crate::open_meshing::session_world(&app.session);
-            let b = st.body(name)?;
-            (b.component, "bodies")
+            let state = crate::open_meshing::session_world(&app.session);
+            let body = state.body(name)?;
+            Some((body.component, "bodies", body.name.clone()))
         }
-        Target::Sketch { id } => (app.session.doc.feature(*id)?.component, "sketches"),
-        Target::Plane { id } => (app.session.doc.feature(*id)?.component, "construction"),
-        _ => return None,
-    };
+        Target::Sketch { id } => {
+            let feature = app.session.doc.feature(*id)?;
+            matches!(feature.kind, FeatureKind::Sketch { .. }).then(|| (feature.component, "sketches", id.to_string()))
+        }
+        Target::Plane { id } => {
+            let feature = app.session.doc.feature(*id)?;
+            feature.kind.is_construction().then(|| (feature.component, "construction", id.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// What **Add to New Group** puts in the new group.
+///
+/// Several selected items of that folder, this one among them, go in together. Otherwise the
+/// item the menu is for goes in on its own: a row outside the selection targets only that item,
+/// and one item needs no other selection. The new group is at the top of the folder, so the
+/// nesting limit is the same one `browser.group` already enforces.
+pub fn add_to_new_group(app: &SolveApp, target: &Target) -> Option<Value> {
+    let (comp, folder, key) = groupable_item(app, target)?;
     let sel = selected_keys(app, comp, folder);
-    (sel.len() > 1).then(|| json!({ "component": comp, "folder": folder, "items": sel }))
+    let items = if sel.len() > 1 && sel.contains(&key) { sel } else { vec![key] };
+    Some(json!({ "component": comp, "folder": folder, "items": items }))
 }
 
 /// The group holding an item in a component's folder, then the groups holding that one, out to the
@@ -1045,7 +1062,7 @@ fn group_chain(app: &SolveApp, component: u64, folder: &str, key: &str) -> Vec<u
 /// Group actions from the menus.
 pub fn group_action(app: &mut SolveApp, action: &str, p: &Value) {
     match action {
-        "ui.newGroup" | "ui.groupSelected" => {
+        "ui.newGroup" | "ui.groupSelected" | "ui.addToNewGroup" => {
             let folder = p.get("folder").and_then(Value::as_str).unwrap_or("bodies");
             let comp = p.get("component").and_then(Value::as_u64).unwrap_or(0);
             let items = p.get("items").cloned().unwrap_or(json!([]));

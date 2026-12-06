@@ -1,0 +1,10 @@
+{
+  "ar": { "ui.addToNewGroup": "إضافة إلى مجموعة جديدة" },
+  "de": { "ui.addToNewGroup": "Zu neuer Gruppe hinzufügen" },
+  "en": { "ui.addToNewGroup": "Add to New Group" },
+  "he": { "ui.addToNewGroup": "הוספה לקבוצה חדשה" },
+  "ja": { "ui.addToNewGroup": "新しいグループに追加" },
+  "ko": { "ui.addToNewGroup": "새 그룹에 추가" },
+  "vi": { "ui.addToNewGroup": "Thêm vào nhóm mới" },
+  "zh": { "ui.addToNewGroup": "添加到新组" }
+}

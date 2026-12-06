@@ -939,10 +939,13 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         v.push(crate::render_workspace::assign::menu(app, name));
     }
     add_unisolate(app, &mut v);
-    // Several items of the folder selected: they can be grouped.
-    if let Some(p) = crate::browser::selection_group(app, target) {
-        v.push(Item::sep());
-        v.push(act("ui.groupSelected", "Group Selected", "folder").with(p));
+    // A body, sketch or construction item: make a group and put it in, alone or with the other
+    // selected items of its folder.
+    if let Some(p) = crate::browser::add_to_new_group(app, target) {
+        if v.last().is_none_or(|item| !item.is_sep()) {
+            v.push(Item::sep());
+        }
+        v.push(act("ui.addToNewGroup", "Add to New Group", "folder").with(p));
     }
     // Anything of the model selected: it can be kept as a named selection (#18716).
     if crate::browser::selection_savable(app, target) {
@@ -3300,7 +3303,7 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
                 app.set_status(tr!("browser.straighten_click_a"), false);
             }
         }
-        "ui.newGroup" | "ui.ungroup" | "ui.groupSelected" => crate::browser::group_action(app, &item.id, &p),
+        "ui.newGroup" | "ui.ungroup" | "ui.groupSelected" | "ui.addToNewGroup" => crate::browser::group_action(app, &item.id, &p),
         "mesh.convert" | "mesh.reduce" if item.params.is_some() => {
             if let Some(body) = p.get("body").and_then(Value::as_str)
                 && app.run("select.set", json!({ "items": [{"type": "body", "name": body}] })).is_ok()

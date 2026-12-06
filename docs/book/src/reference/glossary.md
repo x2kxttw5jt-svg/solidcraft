@@ -524,7 +524,7 @@ A named container that someone makes, in the browser or in the timeline, to keep
 A group changes only how items are listed. It has no effect on the geometry or the order in which
 features are computed.
 
-- **In SolidCraft:** `browser.group`, `browser.ungroup`, `browser.rename_group`; `timeline.group`,
+- **In SolidCraft:** `browser.group` (**New Group**, **Group Selected**, and **Add to New Group** on a body, sketch or construction item); `browser.ungroup`, `browser.rename_group`; `timeline.group`,
   `timeline.ungroup`, `timeline.rename_group`, `timeline.move_to_group`; the `group` parameter key;
   the `groups` parameter of `timeline.delete` and `timeline.suppress` (a group with all its features);
   the `browser_groups` and `timeline_groups` design-file keys.
