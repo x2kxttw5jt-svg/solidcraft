@@ -118,7 +118,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "direction?: symmetric (angle split either side, independent of axis direction); ",
             "convention?: sketch_normal|legacy_axis_start (default sketch_normal; legacy retains older angular starts); ",
             "to?: [x,y,z] (To Object: turn until that face, vertex or point); ",
-            "sketch?, profiles? | face: [x,y,z] (a planar body face as the profile) and face_body?: name (whose face, where faces of several bodies meet) and fixed?: true (the face's plane as a fixed plane, as solid.extrude's), operation?, touching?, targets?, name?, body_name?",
+            "sketch?, profiles? | face: [x,y,z] (a planar body face as the profile) and face_body?: name (whose face, where faces of several bodies meet) | profile_body?: name and profile_edges?: [[x,y,z]…] (a chain of that body's edges, projected into a sketch) and surface?: true (open chain as uncapped sheet) and fixed?: true (the face's plane as a fixed plane, as solid.extrude's), operation?, touching?, targets?, name?, body_name?",
         )),
     CommandSpec::new("solid.sweep", "Sweep", crate::checked!("solid.sweep", sweep)).begins_edit()
         .at("SOLID", "CREATE")
@@ -1267,6 +1267,13 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         FeatureKind::Cylinder { base, references, .. } | FeatureKind::Cone { base, references, .. } if !references.is_empty() => {
             (Vec::new(), solidcraft_doc::hole_reference::cylinder_edge_names(&s.model.state(), base, references))
         }
+        FeatureKind::Extrude { profile_body: Some(body), profile_edges, .. } if !profile_edges.is_empty() => {
+            let st = s.model.state();
+            (
+                solidcraft_doc::edge_refs(&st, &Some(body.clone()), &solidcraft_doc::plain(profile_edges)),
+                solidcraft_doc::edge_names_for(&st, &Some(body.clone()), &solidcraft_doc::plain(profile_edges)),
+            )
+        }
         // A conversion's bend edges are edges of the body it converts.
         FeatureKind::SheetConvert { body, bends, .. }
         | FeatureKind::SheetSurfaceConvert { body, bends, .. }
@@ -1579,29 +1586,40 @@ fn extrude_profiles(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Result<Value> {
     let cmd = "solid.extrude";
+    let edge_plan = super::extrude_edges::edge_profile_extrude(s, p, cmd)?;
     // A planar body face extrudes like a profile: its boundary is copied into a sketch on it.
-    let (sketch, face_profile, face_body) = if let Some(grouped) = grouped {
-        grouped
+    let (sketch, face_profile, face_body, edge_model) = if let Some(plan) = edge_plan {
+        (plan.sketch, Some(plan.profiles), Some(plan.body), Some((plan.thin, plan.surface, plan.edges)))
+    } else if let Some(grouped) = grouped {
+        let (sk, prof, body) = grouped;
+        (sk, prof, body, None)
     } else {
         match p.get("face") {
             Some(value) => {
                 let fp = vec3(value).ok_or_else(|| bad(cmd, "`face` must be a point [x, y, z]"))?;
                 let (id, inside, body) = super::face::sketch_of_face(s, fp, cmd, str_(p, "face_body"), fixed_param(p, cmd)?)?;
-                (id, Some(ProfileSel::Points { points: vec![inside] }), Some(body))
+                (id, Some(ProfileSel::Points { points: vec![inside] }), Some(body), None)
             }
-            None => (feature_sketch(s, p, cmd)?, None, None),
+            None => (feature_sketch(s, p, cmd)?, None, None, None),
         }
     };
+    let (edge_thin, surface_extrude, profile_edges, profile_body_name) = match edge_model {
+        Some((t, surface, edges)) => (t, surface, edges, face_body.as_deref().map(BodyName::from)),
+        None => (None, false, Vec::new(), None),
+    };
     let mut extent = extent_param(s, p, cmd)?;
-    let thin = match bool_(p, "thin") {
-        Some(true) => {
-            if face_profile.is_some() || p.get("profiles").is_some() {
-                return Err(bad(cmd, "a thin extrude follows `curves`; it takes no `profiles` or `face`"));
+    let thin = match edge_thin {
+        Some(t) => Some(t),
+        None => match bool_(p, "thin") {
+            Some(true) => {
+                if (face_profile.is_some() && profile_body_name.is_none()) || p.get("profiles").is_some() {
+                    return Err(bad(cmd, "a thin extrude follows `curves`; it takes no `profiles` or `face`"));
+                }
+                Some(thin_param(s, p, sketch, cmd)?)
             }
-            Some(thin_param(s, p, sketch, cmd)?)
-        }
-        _ if p.get("thin").is_some_and(|v| !v.is_boolean()) => return Err(bad(cmd, "`thin` must be true or false")),
-        _ => None,
+            _ if p.get("thin").is_some_and(|v| !v.is_boolean()) => return Err(bad(cmd, "`thin` must be true or false")),
+            _ => None,
+        },
     };
     let auto = str_(p, "operation").is_some_and(|o| o.eq_ignore_ascii_case("auto"));
     let named = !string_list(cmd, p, "targets")?.is_empty() || !string_list(cmd, p, "participants")?.is_empty();
@@ -1681,6 +1699,9 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         operation,
         targets: targets.into_iter().map(BodyName).collect(),
         thin,
+        profile_body: profile_body_name,
+        profile_edges,
+        surface: surface_extrude,
     };
     add_feature(s, &p, kind)
 }
@@ -1701,6 +1722,9 @@ pub(crate) fn to_object_targets(s: &Session, sketch: u64, extent: &Extent) -> Ve
         operation: Operation::Join,
         targets: Vec::new(),
         thin: None,
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
     };
     super::component::to_active_frame(s, &mut kind);
     let FeatureKind::Extrude { extent, .. } = &kind else { return Vec::new() };
@@ -2052,6 +2076,20 @@ fn active_scope<'a>(s: &Session, st: &'a solidcraft_doc::ModelState) -> Vec<&'a 
 
 /// A thin extrude's wall from its parameters: the sketch's curves it follows (every drawn
 /// curve when none are given), its thickness and which side of them it lies on.
+pub(super) fn thin_wall_param(s: &Session, p: &Value, sketch: u64, curves: &[String], cmd: &str) -> Result<ThinWall> {
+    let st = s.model.state();
+    let ss = st.sketch(sketch).ok_or_else(|| bad(cmd, "the sketch is not evaluated"))?;
+    let mut picked = string_list(cmd, p, "curves")?;
+    if picked.is_empty() {
+        picked = curves.to_vec();
+    }
+    if picked.is_empty() {
+        picked =
+            ss.sketch.curves.iter().filter(|c| !c.construction && !c.centerline && !c.infinite && c.link.is_none()).map(|c| c.id.clone()).collect();
+    }
+    thin_wall_from_curves(s, ss, p, picked, cmd)
+}
+
 fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str) -> Result<ThinWall> {
     let st = s.model.state();
     let ss = st.sketch(sketch).ok_or_else(|| bad(cmd, "the sketch is not evaluated"))?;
@@ -2060,13 +2098,20 @@ fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str) -> Result<ThinWall
         curves =
             ss.sketch.curves.iter().filter(|c| !c.construction && !c.centerline && !c.infinite && c.link.is_none()).map(|c| c.id.clone()).collect();
     }
+    thin_wall_from_curves(s, ss, p, curves, cmd)
+}
+
+fn thin_wall_from_curves(s: &Session, ss: &solidcraft_doc::SolvedSketch, p: &Value, curves: Vec<String>, cmd: &str) -> Result<ThinWall> {
     if curves.is_empty() || curves.len() > 1000 {
         return Err(bad(cmd, "a thin extrude needs 1…1000 sketch curves (`curves`)"));
     }
     if let Some(c) = curves.iter().find(|c| ss.sketch.curve_index(c).is_none()) {
         return Err(bad(cmd, format!("no curve `{c}` in the sketch")));
     }
-    let thickness = req_expr(cmd, p, "thickness")?;
+    let thickness = match p.get("thickness") {
+        None if super::extrude_edges::has_profile_edges(p) => s.doc.with_design_unit("2", Kind::Length).into(),
+        _ => req_expr(cmd, p, "thickness")?,
+    };
     check_expr(s, &thickness, Kind::Length, cmd, "thickness")?;
     let side = match str_(p, "side") {
         None => ThinSide::Center,
@@ -2080,7 +2125,6 @@ fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str) -> Result<ThinWall
         (None, _) => {}
     }
     let thin = ThinWall { curves, thickness, side, thickness2 };
-    // Refuse a wall that can't be built now, with the reason, rather than a failed feature.
     thin_regions(s, ss, &thin).map_err(|e| bad(cmd, e))?;
     Ok(thin)
 }
@@ -8181,6 +8225,8 @@ mod solid_move_copy_tests;
 #[path = "move_in_sketch_tests.rs"]
 mod move_in_sketch_tests;
 
+#[path = "extrude_edge_tests.rs"]
+mod extrude_edge_tests;
 #[cfg(test)]
 #[path = "thin_extrude_tests.rs"]
 mod thin_extrude_tests;

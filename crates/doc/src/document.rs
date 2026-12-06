@@ -1318,6 +1318,15 @@ pub enum FeatureKind {
         /// Thin: a wall along sketch curves instead of the profiles (which are then unused).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thin: Option<ThinWall>,
+        /// The body whose edges are extruded, instead of sketch profiles picked by hand.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_body: Option<BodyName>,
+        /// Points on that body's edges: one per edge of the chain, found again on each evaluation.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        profile_edges: Vec<Position>,
+        /// When the edge chain is open and not thin: extrude as an uncapped sheet (surface) body.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        surface: bool,
     },
     Revolve {
         sketch: SketchId,
@@ -5216,6 +5225,19 @@ mod opt_point_expr {
 }
 
 impl FeatureKind {
+    /// Solid extrude without a model-edge profile (the usual sketch or face input).
+    #[must_use]
+    pub fn solid_extrude(
+        sketch: SketchId,
+        profiles: ProfileSel,
+        extent: Extent,
+        operation: Operation,
+        targets: Vec<BodyName>,
+        thin: Option<ThinWall>,
+    ) -> Self {
+        Self::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body: None, profile_edges: Vec::new(), surface: false }
+    }
+
     /// A plastic part feature: a boss, lip, snap fit or rest (its result depends on the plastic
     /// rules).
     pub fn is_plastic(&self) -> bool {
