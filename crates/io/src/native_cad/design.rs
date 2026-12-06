@@ -402,9 +402,9 @@ impl Builder {
             operation,
             targets,
             thin: None,
-        profile_body: None,
-        profile_edges: vec![],
-        surface: false,
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
         };
         let id = self.add(kind, name)?;
         self.named(id, made);

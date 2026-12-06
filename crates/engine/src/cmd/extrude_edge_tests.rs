@@ -41,13 +41,7 @@ fn an_open_edge_chain_needs_thin_or_surface() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
     let edges = vec![json!([20.0, 0.0, 20.0]), json!([40.0, 15.0, 20.0])];
-    let err = s
-        .execute(
-            "solid.extrude",
-            &json!({"profile_body": "Block", "profile_edges": edges, "distance": 5}),
-        )
-        .unwrap_err()
-        .to_string();
+    let err = s.execute("solid.extrude", &json!({"profile_body": "Block", "profile_edges": edges, "distance": 5})).unwrap_err().to_string();
     assert!(err.contains("thin") || err.contains("surface"), "{err}");
 }
 
@@ -81,13 +75,7 @@ fn two_edge_extrudes_in_one_part_get_distinct_profile_sketches() {
             "operation": "new",
         }),
     );
-    let edge_sketches: Vec<_> = s
-        .doc
-        .features
-        .iter()
-        .filter(|f| f.name.starts_with("Edge profile"))
-        .map(|f| f.name.clone())
-        .collect();
+    let edge_sketches: Vec<_> = s.doc.features.iter().filter(|f| f.name.starts_with("Edge profile")).map(|f| f.name.clone()).collect();
     assert_eq!(edge_sketches.len(), 2, "{edge_sketches:?}");
     assert_ne!(edge_sketches[0], edge_sketches[1]);
     let extrudes = s.doc.features.iter().filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Extrude { .. })).count();

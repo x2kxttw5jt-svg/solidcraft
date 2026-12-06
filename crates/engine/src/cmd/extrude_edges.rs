@@ -2,9 +2,9 @@
 //! supporting plane, then extruded like sketch geometry.
 
 use serde_json::{Value, json};
-use solidcore_record::{Plane, Vec3};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
 use solidcraft_geom::prelude::*;
+use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
 use crate::{Result, Session};
@@ -25,9 +25,7 @@ pub(super) fn profile_edge_points(p: &Value, cmd: &str) -> Result<Vec<Position>>
     if a.is_empty() || a.len() > 1000 {
         return Err(bad(cmd, "the profile needs 1…1000 edges"));
     }
-    a.iter()
-        .map(|e| vec3(e).map(Position::from).ok_or_else(|| bad(cmd, "each `profile_edges` entry must be a point [x,y,z]")))
-        .collect()
+    a.iter().map(|e| vec3(e).map(Position::from).ok_or_else(|| bad(cmd, "each `profile_edges` entry must be a point [x,y,z]"))).collect()
 }
 
 /// Whether `profile_body` / `profile_edges` are set (model-edge extrude input).
@@ -121,11 +119,7 @@ fn chain_is_planar(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], plan
 
 fn plane_from_normal(origin: Vec3, normal: Vec3) -> Plane {
     let n = normal.normalized().unwrap_or(Vec3::Z);
-    let x = if n.cross(Vec3::X).len() > 1e-6 {
-        n.cross(Vec3::X).normalized().unwrap_or(Vec3::X)
-    } else {
-        Vec3::Y
-    };
+    let x = if n.cross(Vec3::X).len() > 1e-6 { n.cross(Vec3::X).normalized().unwrap_or(Vec3::X) } else { Vec3::Y };
     let y = n.cross(x).normalized().unwrap_or(Vec3::Y);
     Plane { origin, x, y }
 }
@@ -194,11 +188,7 @@ fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_
     let refs: Vec<Value> = edge_points.iter().map(|p| json!({"edge": [p.x, p.y, p.z], "body": body})).collect();
     let construction = s.project_construction;
     s.project_construction = false;
-    let pr = run(
-        s,
-        "sketch.project",
-        json!({"refs": refs, "projection_link": true, "construction": false}),
-    );
+    let pr = run(s, "sketch.project", json!({"refs": refs, "projection_link": true, "construction": false}));
     s.project_construction = construction;
     let pr = pr?;
     // Nested `sketch.project` runs skip `Session::with_created`; curve ids live on `links`.
@@ -207,13 +197,7 @@ fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .flat_map(|link| {
-            link.get("curves")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_str().map(str::to_string))
-        })
+        .flat_map(|link| link.get("curves").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)))
         .collect();
     if curves.is_empty() {
         return Err(bad(cmd, "could not project the picked edges into a sketch"));

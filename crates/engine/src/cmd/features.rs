@@ -1589,12 +1589,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
     let edge_plan = super::extrude_edges::edge_profile_extrude(s, p, cmd)?;
     // A planar body face extrudes like a profile: its boundary is copied into a sketch on it.
     let (sketch, face_profile, face_body, edge_model) = if let Some(plan) = edge_plan {
-        (
-            plan.sketch,
-            Some(plan.profiles),
-            Some(plan.body),
-            Some((plan.thin, plan.surface, plan.edges)),
-        )
+        (plan.sketch, Some(plan.profiles), Some(plan.body), Some((plan.thin, plan.surface, plan.edges)))
     } else if let Some(grouped) = grouped {
         let (sk, prof, body) = grouped;
         (sk, prof, body, None)
@@ -8230,11 +8225,11 @@ mod solid_move_copy_tests;
 #[path = "move_in_sketch_tests.rs"]
 mod move_in_sketch_tests;
 
+#[path = "extrude_edge_tests.rs"]
+mod extrude_edge_tests;
 #[cfg(test)]
 #[path = "thin_extrude_tests.rs"]
 mod thin_extrude_tests;
-#[path = "extrude_edge_tests.rs"]
-mod extrude_edge_tests;
 
 #[cfg(test)]
 #[path = "extrude_convention_tests.rs"]
