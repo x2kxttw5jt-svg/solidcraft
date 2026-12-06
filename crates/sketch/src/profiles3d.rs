@@ -211,6 +211,9 @@ pub fn find_planar_3d_profiles(sk: &Sketch, plane: Plane) -> Vec<Profile3D> {
                 infinite: false,
                 spline_handle_of: None,
                 spline_control_polygon_of: None,
+                color: None,
+                weight: None,
+                line_style: None,
             });
         }
         if bad {

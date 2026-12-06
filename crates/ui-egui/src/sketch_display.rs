@@ -57,7 +57,9 @@ fn display_segs(sketch: &Sketch, index: usize, plane: &Plane, proj: &Proj) -> Ve
 /// The line type and dash phase for one displayed piece. A projected or fixed curve keeps its
 /// own line type even when the viewport colours it by its status.
 pub fn stroke_pattern(sketch: &Sketch, index: usize, plane: &Plane, piece: &[Vec3]) -> (u8, f64) {
-    let mode = sketch.curves.get(index).map_or(0, |curve| if curve.centerline { 2 } else { u8::from(curve.construction) });
+    let mode = sketch.curves.get(index).map_or(0, |curve| {
+        solidcraft_engine::sketch::line_style::sketch_stroke_mode(curve.construction, curve.centerline, curve.infinite, curve.line_style)
+    });
     (mode, dash_phase(sketch, index, plane, piece))
 }
 

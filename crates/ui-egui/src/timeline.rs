@@ -452,6 +452,11 @@ pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
             PointDef::AlongPath { .. } => "point_along_path",
             PointDef::Average { .. } => "c_midpoint",
         },
+        FeatureKind::ModelCurve { def, .. } => match def {
+            solidcraft_engine::doc::curve::ModelCurveDef::Line { .. } => "line",
+            solidcraft_engine::doc::curve::ModelCurveDef::Spline { .. } => "spline",
+            solidcraft_engine::doc::curve::ModelCurveDef::Arc { .. } => "arc3",
+        },
         FeatureKind::Hole { hardware: Some(_), .. } => "press_in_hardware",
         FeatureKind::Hole { .. } => "hole",
         FeatureKind::Loft { .. } => "loft",

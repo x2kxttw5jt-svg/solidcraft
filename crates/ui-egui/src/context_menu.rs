@@ -1061,6 +1061,7 @@ fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
     let targets = crate::timeline::menu_targets(app, id);
     let rule = crate::timeline::menu_rule(app, id);
     let is_construction = feature.is_some_and(|f| f.kind.is_construction());
+    let is_model_curve = feature.is_some_and(|f| matches!(f.kind, FeatureKind::ModelCurve { .. }));
     let visible = feature.is_some_and(|f| !app.session.visibility.hidden_origin.contains(&f.name));
     // Suppress for every selected feature, in the single entry's place.
     let suppress = match crate::timeline::suppress_selected(app, id).filter(|_| rule.many) {
@@ -1085,6 +1086,16 @@ fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
     if is_construction {
         let name = feature.map_or("", |f| f.name.as_str());
         items.push(act("ui.originPart", "Show/Hide", "eye").key("V").with(json!({ "keys": [name], "show": !visible })));
+    }
+    if is_model_curve {
+        let curves: Vec<u64> = if rule.many {
+            targets.iter().filter(|id| app.session.doc.feature(**id).is_some_and(|f| matches!(f.kind, FeatureKind::ModelCurve { .. }))).copied().collect()
+        } else {
+            vec![id]
+        };
+        if !curves.is_empty() {
+            items.push(act("ui.appearance", "Appearance", "appearance").key("A").with(json!({ "features": curves })));
+        }
     }
     items.extend([
         suppress.on(exists),
@@ -1342,6 +1353,19 @@ fn viewport_items(app: &SolveApp) -> Vec<Item> {
         v.push(cmd(app, "inspect.measure", "Measure"));
         // What cannot act on these faces is left out.
         v.retain(|i| i.enabled || i.is_sep());
+    } else if !crate::model_curve_color::selected_curve_features(app).is_empty() {
+        let curves = crate::model_curve_color::selected_curve_features(app);
+        v.push(act("ui.appearance", "Appearance", "appearance").key("A"));
+        if curves.len() == 1 {
+            v.push(act("ui.editFeature", "Edit Feature", "edit").with(json!({ "feature": curves[0] })));
+        }
+        v.push(act("ui.delete", "Delete", "delete").key("Del"));
+        v.extend(viewport_visibility_items(app));
+        v.push(Item::sep());
+        v.push(act("ui.findBrowser", "Find in Browser", "list").with(json!({ "construction": curves[0] })));
+        if let [one] = curves.as_slice() {
+            v.push(act("ui.findTimeline", "Find in Timeline", "rollback").with(json!({ "feature": one })));
+        }
     } else if has(|s| matches!(s, Sel::Edge { .. })) {
         let body = sel.iter().find_map(|s| if let Sel::Edge { body, .. } = s { Some(body.clone()) } else { None }).unwrap_or_default();
         v.push(cmd(app, "solid.fillet", "Fillet"));
@@ -3218,7 +3242,15 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             }
         }
         "ui.appearance" => {
-            if item.params.is_some() {
+            if let Some(features) = p.get("features").and_then(Value::as_array) {
+                let items: Vec<Value> = features
+                    .iter()
+                    .filter_map(|id| id.as_u64().map(|id| json!({"type": "feature", "id": id})))
+                    .collect();
+                if !items.is_empty() {
+                    let _ = app.run("select.set", json!({ "items": items }));
+                }
+            } else if item.params.is_some() {
                 let items: Vec<Value> = bodies.iter().map(|b| json!({"type": "body", "name": b})).collect();
                 let _ = app.run("select.set", json!({ "items": items }));
             }

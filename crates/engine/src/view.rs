@@ -886,6 +886,7 @@ fn sketch_lines_in(
     mut sampler: impl FnMut(&Sketch, usize, &Plane) -> Vec<Vec<Vec3>>,
     p: &Palette,
 ) -> Vec<(Vec<Vec3>, Rgb, bool)> {
+    let status_colours = active && !sk.view.custom_curve_colours;
     let done = match own {
         Some([r, g, b]) if !active => Rgb(r, g, b),
         _ => p.sketch_done,
@@ -902,7 +903,9 @@ fn sketch_lines_in(
         }
         let determined_now = determined.get(i).copied().unwrap_or(false);
         let opened = open.as_ref().map(|inside| inside.get(i).copied().unwrap_or(false));
-        let col = if c.link.is_some() && !sk.is_text_curve(i) {
+        let col = if !status_colours {
+            sketch_curve_custom_colour(sk, i, c, active, determined_now, opened, &in_group, done, p)
+        } else if c.link.is_some() && !sk.is_text_curve(i) {
             if sk.is_lost_curve(i) { p.sketch_lost } else { p.sketch_projected }
         } else if c.fixed {
             p.sketch_locked
@@ -940,6 +943,8 @@ fn sketch_lines_in(
         // Curves drawn in a 3D sketch look like the sketch's own; included ones are references.
         let col = if w.fit.is_empty() {
             p.sketch_projected
+        } else if !status_colours {
+            if active { p.sketch } else { p.sketch_done }
         } else if active {
             p.sketch
         } else {
@@ -948,6 +953,58 @@ fn sketch_lines_in(
         out.push((w.pts.clone(), col, false));
     }
     out
+}
+
+/// Curve colour when the sketch uses custom colours (or is not being edited): per-curve
+/// [`solidcraft_sketch::Curve::color`] overrides replace the stroke colour here. While the sketch
+/// is edited with status colours (`custom_curve_colours` off), constraint status colours still
+/// win on the canvas so under-defined and fully-defined curves stay readable; overrides are stored
+/// in the document and shown after switching the sketch to custom colours, when finishing the
+/// sketch, or when applying colour from Appearance (which turns custom colours on for that sketch).
+fn sketch_curve_custom_colour(
+    sk: &Sketch,
+    index: usize,
+    c: &solidcraft_sketch::Curve,
+    active: bool,
+    _determined: bool,
+    opened: Option<bool>,
+    in_group: &std::collections::HashSet<&str>,
+    done: Rgb,
+    p: &Palette,
+) -> Rgb {
+    if let Some([r, g, b]) = c.color {
+        return Rgb(r, g, b);
+    }
+    if c.link.is_some() && !sk.is_text_curve(index) {
+        return if sk.is_lost_curve(index) { p.sketch_lost } else { p.sketch_projected };
+    }
+    if c.fixed {
+        return p.sketch_locked;
+    }
+    if opened == Some(true) {
+        return p.sketch_group;
+    }
+    if opened == Some(false) {
+        return done;
+    }
+    if active && in_group.contains(c.id.as_str()) {
+        return p.sketch_group;
+    }
+    if c.centerline {
+        return p.sketch_centerline;
+    }
+    if c.construction {
+        return p.sketch_construction;
+    }
+    if active { p.sketch } else { done }
+}
+
+/// Sketch stroke width for curve `index`: construction curves are thinner; `weight` scales both.
+pub fn sketch_curve_stroke_weight(sk: &Sketch, index: usize) -> f32 {
+    let base = sk.curves.get(index).is_some_and(|c| c.construction || c.centerline);
+    let base = if base { 1.2 } else { 2.0 };
+    let scale = sk.curves.get(index).and_then(|c| c.weight).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(1.0);
+    base * scale
 }
 
 /// Should sketch curve `i` be drawn and picked? The Sketch Palette's two geometry toggles each
@@ -1488,6 +1545,34 @@ fn build_scene(
             }
         }
     }
+    let construction_default = p.sketch_construction;
+    for c in &st.model_curves {
+        if !s.construction_visible(&c.name) {
+            continue;
+        }
+        let f = match s.doc.feature(c.feature).filter(|f| !f.suppressed) {
+            Some(f) => f,
+            None => continue,
+        };
+        let m = s.shown_component_transform(f.component);
+        let points: Vec<Vec3> = if solidcraft_doc::is_identity(&m) {
+            c.samples.clone()
+        } else {
+            c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
+        };
+        let color = model_curve_rgb(c.color, construction_default);
+        let mode = c.line_style.map(|s| s.segment_mode()).unwrap_or(0);
+        let width = f64::from(c.stroke_weight.unwrap_or_default().model_pixels(false));
+        let unit = 1.0;
+        let parts = if mode == 0 {
+            points.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()
+        } else {
+            solidcraft_render::stroke_segments(&points, mode, unit, 0.0)
+        };
+        for (a, b) in parts {
+            sc.lines.push(SceneLine { points: vec![a, b], color, alpha: 1.0, width, on_top: false, motion_slot: 0 });
+        }
+    }
     for (_, points) in s.shown_routes() {
         sc.lines.push(SceneLine { points, color: p.sketch_centerline, alpha: 1.0, width: 1.6, on_top: true, motion_slot: 0 });
     }
@@ -1993,6 +2078,38 @@ pub fn construction_axes(s: &Session) -> Vec<(u64, String, Vec3, Vec3)> {
             _ => None,
         })
         .collect()
+}
+
+/// Model curves, as evaluated and placed with their component.
+pub fn model_curves(
+    s: &Session,
+) -> Vec<(
+    u64,
+    String,
+    Vec<Vec3>,
+    Option<[u8; 3]>,
+    Option<solidcraft_sketch::CurveLineStyle>,
+    Option<solidcraft_sketch::CurveStrokeWeight>,
+)> {
+    let st = s.model.state();
+    st.model_curves
+        .iter()
+        .filter_map(|c| {
+            let f = s.doc.feature(c.feature).filter(|f| !f.suppressed)?;
+            let m = s.shown_component_transform(f.component);
+            let samples = if solidcraft_doc::is_identity(&m) {
+                c.samples.clone()
+            } else {
+                c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
+            };
+            Some((c.feature, c.name.clone(), samples, c.color, c.line_style, c.stroke_weight))
+        })
+        .collect()
+}
+
+/// The RGB a model curve draws in: its stored override, or `default`.
+pub fn model_curve_rgb(color: Option<[u8; 3]>, default: Rgb) -> Rgb {
+    color.map(|[r, g, b]| Rgb(r, g, b)).unwrap_or(default)
 }
 
 /// Construction points, as evaluated: (feature id, name, position).

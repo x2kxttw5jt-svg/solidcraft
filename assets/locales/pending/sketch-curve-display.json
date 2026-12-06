@@ -1,0 +1,8 @@
+{
+  "en": {
+    "ui.sketch_curve_display": "Curve display",
+    "ui.sketch_curve_display_status": "Status colours",
+    "ui.sketch_curve_display_custom": "Custom colours",
+    "cmd.sketch.curve_colour": "Curve Colour"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "en": {
+    "appearance.curve_line_type": "Line type",
+    "appearance.curve_weight": "Weight",
+    "appearance.curve_weight_px": "Width (px)",
+    "prefs.model_curve_line_style": "Default model curve line type",
+    "prefs.model_curve_line_style_note": "Line type for new model curves and for curves without their own override.",
+    "prefs.model_curve_stroke_weight": "Default model curve weight"
+  }
+}

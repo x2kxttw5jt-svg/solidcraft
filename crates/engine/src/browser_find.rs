@@ -231,6 +231,7 @@ pub fn construction_sel(f: &Feature) -> Sel {
     match f.kind {
         FeatureKind::ConstructionPoint { .. } => Sel::ConstructionPoint { name },
         FeatureKind::ConstructionAxis { .. } => Sel::Axis { name },
+        FeatureKind::ModelCurve { .. } => Sel::ModelCurve { name },
         _ => Sel::Plane { name },
     }
 }

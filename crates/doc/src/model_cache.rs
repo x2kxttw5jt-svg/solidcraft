@@ -743,6 +743,9 @@ impl Writer {
         if !st.member_ends.is_empty() {
             r["member_ends"] = serde_json::to_value(&st.member_ends).ok()?;
         }
+        if !st.model_curves.is_empty() {
+            r["model_curves"] = serde_json::to_value(&st.model_curves).ok()?;
+        }
         // A modelled thread is the body's groove, not a cosmetic marking: keep its record so
         // `model.threads` lists it after the design is opened again (#26387).
         if !st.modelled_threads.is_empty() {
@@ -1264,6 +1267,11 @@ impl SavedModel {
                     None => Vec::new(),
                 },
                 construct: serde_json::from_value(field("construct")?).map_err(invalid)?,
+                // Older saved models have none: their curves are evaluated again.
+                model_curves: match s.get("model_curves") {
+                    Some(v) => serde_json::from_value(v.clone()).map_err(invalid)?,
+                    None => Vec::new(),
+                },
                 threads: ids("threads", threads.len())?.into_iter().filter_map(|i| threads.get(i).cloned()).collect(),
                 // Older saved models have none: they were cut before the thread was recorded.
                 modelled_threads: match s.get("modelled_threads") {

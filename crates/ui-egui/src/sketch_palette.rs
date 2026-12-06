@@ -541,6 +541,8 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut chosen_open_view = None;
     let mut linetype = None;
     let mut construction = false;
+    let custom_curve_colours = opts.custom_curve_colours;
+    let mut curve_display_custom = None;
     let mut look = false;
     let mut finish = false;
     let mut finish_tool = false;
@@ -724,6 +726,13 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         // curves are drawn in, or what the construction line tool will draw.
         let names: Vec<&str> = LINE_TYPES.iter().zip(row_types).filter(|(_, on)| *on).map(|((_, _, name), _)| app.tr_label(name)).collect();
         crate::ui_kit::caption(ui, "Line Type", &names.join(", "));
+        crate::ui_kit::row(ui, &tr!(app, "ui.sketch_curve_display"), |ui| {
+            let labels = [tr!(app, "ui.sketch_curve_display_status"), tr!(app, "ui.sketch_curve_display_custom")];
+            let mut selected = usize::from(custom_curve_colours);
+            if crate::ui_kit::segmented(ui, &mut selected, &labels, crate::ui_kit::Segments::default()) {
+                curve_display_custom = Some(selected == 1);
+            }
+        });
         for key in ["show_constraints", "show_dimensions", "show_points", "snap"] {
             if let Some((_, label)) = TOGGLES.iter().find(|(k, _)| *k == key)
                 && crate::ui_kit::checkbox_row(ui, key, option_label(label), shown(key))
@@ -842,6 +851,11 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         let mut params = serde_json::Map::new();
         params.insert(key, Value::Bool(on));
         if let Err(error) = app.run("sketch.options", Value::Object(params)) {
+            app.set_status(error, true);
+        }
+    }
+    if let Some(custom) = curve_display_custom.filter(|&custom| custom != custom_curve_colours) {
+        if let Err(error) = app.run("sketch.options", json!({"custom_curve_colours": custom})) {
             app.set_status(error, true);
         }
     }

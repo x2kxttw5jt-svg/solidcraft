@@ -1619,6 +1619,12 @@ impl Lit {
                 Sel::Plane { name } => Thing::Plane(name.clone()),
                 Sel::Axis { name } => Thing::Axis(name.clone()),
                 Sel::ConstructionPoint { name } => Thing::Point(name.clone()),
+                Sel::ModelCurve { name } => {
+                    match app.session.doc.features.iter().find(|f| f.name == *name && matches!(f.kind, FeatureKind::ModelCurve { .. })) {
+                        Some(f) => Thing::Feature(f.id),
+                        None => continue,
+                    }
+                }
                 Sel::Occurrence { path } if !path.is_empty() => {
                     if follows {
                         paths.push(path.clone());
@@ -1642,6 +1648,13 @@ impl Lit {
             Some(Hit::Plane { name, .. }) => Some(Thing::Plane(name.clone())),
             Some(Hit::Axis { name }) => Some(Thing::Axis(name.clone())),
             Some(Hit::ConstructionPoint { name }) => Some(Thing::Point(name.clone())),
+            Some(Hit::ModelCurve { name }) => app
+                .session
+                .doc
+                .features
+                .iter()
+                .find(|f| f.name == *name && matches!(f.kind, FeatureKind::ModelCurve { .. }))
+                .map(|f| Thing::Feature(f.id)),
             Some(Hit::PointCloudPoint { .. }) => None,
             Some(Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. }) => None,
             None => {
@@ -3626,6 +3639,7 @@ impl Entry {
         let thing = match &sel {
             Sel::Axis { name } => Thing::Axis(name.clone()),
             Sel::ConstructionPoint { name } => Thing::Point(name.clone()),
+            Sel::ModelCurve { .. } => Thing::Feature(f.id),
             _ => Thing::Plane(f.name.clone()),
         };
         Self {
@@ -3654,7 +3668,9 @@ impl Entry {
             Some(Sel::Feature { id }) => sketch_visible(app, *id),
             // Construction planes, axes and points alike: the rows are cached per evaluation, and a
             // visibility change (an eye, Show/Hide Reference Geometry) evaluates nothing.
-            Some(Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name }) => !app.session.visibility.hidden_origin.contains(name),
+            Some(Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } | Sel::ModelCurve { name }) => {
+                !app.session.visibility.hidden_origin.contains(name)
+            }
             _ => self.visible,
         }
     }

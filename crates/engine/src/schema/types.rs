@@ -1650,6 +1650,23 @@ impl JsonSchema for RailFitParam {
     }
 }
 
+/// `model_curves` as a name or a list of names. The error is the message, without a command.
+fn model_curve_names(v: Option<&Value>) -> std::result::Result<(), String> {
+    let Some(v) = v else { return Err("`model_curves` must name model curves".into()) };
+    let items: Vec<&Value> = match v {
+        Value::String(_) => vec![v],
+        Value::Array(a) => a.iter().collect(),
+        _ => return Err("`model_curves` must be a feature name or a list of them".into()),
+    };
+    if items.is_empty() || items.len() > 32 {
+        return Err("`model_curves` needs 1…32 model curves".into());
+    }
+    if items.iter().any(|item| !item.is_string()) {
+        return Err("each `model_curves` entry must be a feature name or id".into());
+    }
+    Ok(())
+}
+
 /// What `features::guide_rails` says about a sweep's or a loft's `rails`, as given (not `null`),
 /// before it looks a sketch up: its message, or `None`. `count_for`: the command whose one or two
 /// rails to count; `None` leaves the count to the handler. `default_sketch`: a rail may
@@ -1662,6 +1679,20 @@ pub(super) fn guide_rails_problem(v: &Value, count_for: Option<&str>, default_sk
         return Some(whole(format!("a {what} takes one or two guide rails")));
     }
     for (i, rail) in given.iter().enumerate() {
+        if rail.get("model_curves").is_some() {
+            if rail.get("sketch").is_some_and(|v| !v.is_null()) || rail.get("curves").is_some() {
+                return Some(whole("a rail is model curves or sketch curves, not both"));
+            }
+            match model_curve_names(rail.get("model_curves")) {
+                Ok(_) => {}
+                Err(why) => return Some(whole(why)),
+            }
+            if let Some(key) = rail.as_object().and_then(|o| o.keys().find(|k| k.as_str() != "model_curves")) {
+                let key = super::check::truncate(key, 64);
+                return Some(whole(format!("unknown key `{key}` in `rails[{i}]`: a rail of model curves takes `model_curves`")));
+            }
+            continue;
+        }
         match rail.get("sketch").filter(|v| !v.is_null()) {
             None if !default_sketch => return Some(whole("each rail needs the `sketch` its curves are in")),
             Some(sketch) if crate::cmd::sketch_key(Some(sketch)).is_none() => return Some(whole("`rails[].sketch` must be a sketch id or name")),
@@ -1717,19 +1748,30 @@ impl JsonSchema for SweepRails {
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let sketch = generator.subschema_for::<SketchRef>();
         let curves = rail_curves_schema();
+        let names = json!({"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 32}]});
         json_schema!({
-            "description": "One or two guide rails, each {\"sketch\"?: the sketch its curves are in (default: the path's sketch), \"curves\": its curve ids in order, 1 to 1000 (one id may be given as text)}. A piece of the rail drawn in another sketch is given as {\"sketch\": <sketch>, \"curve\": <id>}; the pieces must meet end to end.",
+            "description": "One or two guide rails. A sketch rail is {\"sketch\"?: the sketch its curves are in (default: the path's sketch), \"curves\": its curve ids in order, 1 to 1000 (one id may be given as text)}. A piece of the rail drawn in another sketch is given as {\"sketch\": <sketch>, \"curve\": <id>}; the pieces must meet end to end. A model-curve rail is {\"model_curves\": feature names or ids}, lines, splines or arcs that belong to no sketch.",
             "type": "array",
             "minItems": 1,
             "maxItems": 2,
             "items": {
-                "type": "object",
-                "properties": {
-                    "sketch": {"anyOf": [sketch, {"type": "null"}]},
-                    "curves": curves
-                },
-                "required": ["curves"],
-                "additionalProperties": false
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "properties": {
+                            "sketch": {"anyOf": [sketch, {"type": "null"}]},
+                            "curves": curves
+                        },
+                        "required": ["curves"],
+                        "additionalProperties": false
+                    },
+                    {
+                        "type": "object",
+                        "properties": { "model_curves": names },
+                        "required": ["model_curves"],
+                        "additionalProperties": false
+                    }
+                ]
             }
         })
     }
