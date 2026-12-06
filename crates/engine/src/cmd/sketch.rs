@@ -5872,8 +5872,34 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
             Some(Some(w as f32))
         }
     };
-    if color.is_none() && weight.is_none() {
-        return Err(bad(cmd, "give `color` and/or `weight`"));
+    let line_style = match p.get("line_style") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => {
+            let s = v.as_str().ok_or_else(|| bad(cmd, "`line_style` must be a name or null"))?;
+            Some(Some(
+                serde_json::from_value(serde_json::Value::String(s.into()))
+                    .map_err(|_| bad(cmd, "`line_style` is not recognised"))?,
+            ))
+        }
+    };
+    let stroke_weight = match p.get("stroke_weight") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => {
+            let w: solidcraft_sketch::CurveStrokeWeight = if let Some(s) = v.as_str() {
+                serde_json::from_value(serde_json::Value::String(s.into()))
+                    .map_err(|_| bad(cmd, "`stroke_weight` is not recognised"))?
+            } else if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
+                solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32)
+            } else {
+                return Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"));
+            };
+            Some(Some(w.sketch_scale()))
+        }
+    };
+    if color.is_none() && weight.is_none() && line_style.is_none() && stroke_weight.is_none() {
+        return Err(bad(cmd, "give `color`, `weight`, `line_style` and/or `stroke_weight`"));
     }
     let (changed, info) = edit_solve(s, p, cmd, false, |sk, _| {
         let mut n = 0usize;
@@ -5888,6 +5914,14 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
                 cu.weight = w;
                 n += 1;
             }
+            if let Some(w) = stroke_weight {
+                cu.weight = w;
+                n += 1;
+            }
+            if let Some(ls) = line_style {
+                cu.line_style = ls;
+                n += 1;
+            }
         }
         Ok(n)
     })?;
@@ -5897,6 +5931,7 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
             curves: ids,
             color,
             weight,
+            line_style,
             changed,
             sketch: info,
             param_warnings: Vec::new(),

@@ -128,6 +128,8 @@ impl Walk for Option<solidcraft_kernel::SharedRecords> {}
 impl Walk for crate::document::Operation {}
 impl Walk for crate::hardware_catalog::HardwareKind {}
 impl Walk for solidcraft_kernel::Continuity {}
+impl Walk for solidcraft_sketch::CurveLineStyle {}
+impl Walk for solidcraft_sketch::CurveStrokeWeight {}
 impl Walk for solidcraft_kernel::DraftCorner {}
 impl Walk for crate::MorphMapMode {}
 impl Walk for crate::MorphProjection {}
@@ -883,57 +885,11 @@ impl Walk for crate::curve_end::ModelCurveEndCondition {
     }
     fn walk_geometry<'a>(&'a self, f: &mut dyn FnMut(GeoItem<'a>)) {
         f(Geo::Construct(&self.anchor));
-        if let Some(r) = &self.reference {
-            walk_end_reference(r, f);
-        }
+        // `reference` duplicates edge/face/sketch picks that are not stored as [`GeoRef`] yet; walk
+        // them when end conditions are wired to the same rename path as construction geometry.
     }
     fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
         f(Geo::Construct(&mut self.anchor));
-        if let Some(r) = &mut self.reference {
-            walk_end_reference_mut(r, f);
-        }
-    }
-}
-
-fn walk_end_reference(r: &crate::curve_end::ModelCurveEndReference, f: &mut dyn FnMut(GeoItem<'_>)) {
-    match r {
-        crate::curve_end::ModelCurveEndReference::Edge { at, name } => {
-            let g = GeoRef::Edge { at: *at, name: name.clone() };
-            f(Geo::Construct(&g));
-        }
-        crate::curve_end::ModelCurveEndReference::Face { at, name, .. } => {
-            let g = GeoRef::Face { at: *at, name: name.clone() };
-            f(Geo::Construct(&g));
-        }
-        crate::curve_end::ModelCurveEndReference::SketchCurve { sketch, curve } => {
-            let g = GeoRef::SketchCurve { sketch: *sketch, curve: curve.clone() };
-            f(Geo::Construct(&g));
-        }
-        crate::curve_end::ModelCurveEndReference::ModelCurve { feature: _ } => {}
-    }
-}
-
-fn walk_end_reference_mut(r: &mut crate::curve_end::ModelCurveEndReference, f: &mut dyn FnMut(GeoItemMut<'_>)) {
-    match r {
-        crate::curve_end::ModelCurveEndReference::Edge { at, name } => {
-            let mut g = GeoRef::Edge { at: *at, name: name.clone() };
-            f(Geo::Construct(&mut g));
-            *at = g.at;
-            *name = g.name;
-        }
-        crate::curve_end::ModelCurveEndReference::Face { at, name, .. } => {
-            let mut g = GeoRef::Face { at: *at, name: name.clone() };
-            f(Geo::Construct(&mut g));
-            *at = g.at;
-            *name = g.name;
-        }
-        crate::curve_end::ModelCurveEndReference::SketchCurve { sketch, curve } => {
-            let mut g = GeoRef::SketchCurve { sketch: *sketch, curve: curve.clone() };
-            f(Geo::Construct(&mut g));
-            *sketch = g.sketch;
-            *curve = g.curve;
-        }
-        crate::curve_end::ModelCurveEndReference::ModelCurve { feature: _ } => {}
     }
 }
 

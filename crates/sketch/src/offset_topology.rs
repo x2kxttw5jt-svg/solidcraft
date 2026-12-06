@@ -628,6 +628,7 @@ impl Sketch {
                     spline_control_polygon_of: None,
                     color: None,
                     weight: None,
+                    line_style: None,
                 });
                 outputs.push(output);
             }
@@ -786,6 +787,7 @@ impl Sketch {
                         spline_control_polygon_of: None,
                         color: None,
                         weight: None,
+                    line_style: None,
                     });
                 }
                 outputs.push(role.output.clone());

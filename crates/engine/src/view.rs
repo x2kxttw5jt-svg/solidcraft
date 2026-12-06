@@ -955,8 +955,12 @@ fn sketch_lines_in(
     out
 }
 
-/// Curve colour when the sketch uses custom colours (or is not being edited): overrides first,
-/// then line-type and reference colours, not constraint status.
+/// Curve colour when the sketch uses custom colours (or is not being edited): per-curve
+/// [`solidcraft_sketch::Curve::color`] overrides replace the stroke colour here. While the sketch
+/// is edited with status colours (`custom_curve_colours` off), constraint status colours still
+/// win on the canvas so under-defined and fully-defined curves stay readable; overrides are stored
+/// in the document and shown after switching the sketch to custom colours, when finishing the
+/// sketch, or when applying colour from Appearance (which turns custom colours on for that sketch).
 fn sketch_curve_custom_colour(
     sk: &Sketch,
     index: usize,
@@ -1557,8 +1561,16 @@ fn build_scene(
             c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
         };
         let color = model_curve_rgb(c.color, construction_default);
-        for seg in points.windows(2) {
-            sc.lines.push(SceneLine { points: seg.to_vec(), color, alpha: 1.0, width: 1.8, on_top: false, motion_slot: 0 });
+        let mode = c.line_style.map(|s| s.segment_mode()).unwrap_or(0);
+        let width = f64::from(c.stroke_weight.unwrap_or_default().model_pixels(false));
+        let unit = 1.0;
+        let parts = if mode == 0 {
+            points.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()
+        } else {
+            solidcraft_render::stroke_segments(&points, mode, unit, 0.0)
+        };
+        for (a, b) in parts {
+            sc.lines.push(SceneLine { points: vec![a, b], color, alpha: 1.0, width, on_top: false, motion_slot: 0 });
         }
     }
     for (_, points) in s.shown_routes() {
@@ -2068,8 +2080,17 @@ pub fn construction_axes(s: &Session) -> Vec<(u64, String, Vec3, Vec3)> {
         .collect()
 }
 
-/// Model curves, as evaluated and placed with their component: (feature id, name, polyline, colour override).
-pub fn model_curves(s: &Session) -> Vec<(u64, String, Vec<Vec3>, Option<[u8; 3]>)> {
+/// Model curves, as evaluated and placed with their component.
+pub fn model_curves(
+    s: &Session,
+) -> Vec<(
+    u64,
+    String,
+    Vec<Vec3>,
+    Option<[u8; 3]>,
+    Option<solidcraft_sketch::CurveLineStyle>,
+    Option<solidcraft_sketch::CurveStrokeWeight>,
+)> {
     let st = s.model.state();
     st.model_curves
         .iter()
@@ -2081,7 +2102,7 @@ pub fn model_curves(s: &Session) -> Vec<(u64, String, Vec<Vec3>, Option<[u8; 3]>
             } else {
                 c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
             };
-            Some((c.feature, c.name.clone(), samples, c.color))
+            Some((c.feature, c.name.clone(), samples, c.color, c.line_style, c.stroke_weight))
         })
         .collect()
 }

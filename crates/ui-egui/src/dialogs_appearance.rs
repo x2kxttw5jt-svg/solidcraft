@@ -195,7 +195,14 @@ pub struct Ap {
     pub faces: bool,
     /// Apply to model curves (construction path features) instead of bodies or faces.
     pub curves: bool,
+    /// Apply to sketch curves instead of bodies, faces or model curves.
+    pub sketch_curves: bool,
     pub color: [u8; 3],
+    /// Index into [`CURVE_LINE_STYLES`].
+    pub line_style_ix: usize,
+    /// 0 thin, 1 normal, 2 thick, 3 custom pixel width.
+    pub weight_ix: usize,
+    pub weight_px: f32,
     pub opacity: f64,
     pub pbr: Option<PbrParameters>,
     translucent_opacity: f64,
@@ -223,9 +230,13 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     (id == "appearance.assign").then(|| {
         let has_bodies = app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
         let faces = app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. })) && !has_bodies;
+        let sketch_curves = !has_bodies
+            && !faces
+            && crate::sketch_curve_appearance::items_are_sketch_curves(&app.session.selection, &app.session);
         let curves = !has_bodies
             && !faces
-            && !crate::model_curve_color::feature_ids_from_items(&app.session.selection, &app.session).is_empty();
+            && (sketch_curves
+                || !crate::model_curve_color::feature_ids_from_items(&app.session.selection, &app.session).is_empty());
         let state = crate::open_meshing::session_world(&app.session);
         let body_look = |body: &solidcraft_engine::doc::ModelBody| {
             app.session.doc.model_body_look(body).or_else(|| {
@@ -264,7 +275,11 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 local: Default::default(),
                 faces,
                 curves,
+                sketch_curves,
                 color,
+                line_style_ix: 0,
+                weight_ix: 1,
+                weight_px: 2.0,
                 opacity: existing.as_ref().map_or(1.0, |l| l.opacity),
                 pbr: existing.as_ref().and_then(|l| l.pbr),
                 translucent_opacity: existing.as_ref().map_or(1.0, |l| l.opacity),
@@ -287,17 +302,69 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     })
 }
 
-fn curve_params(items: &[Sel], color: Option<[u8; 3]>, session: &solidcraft_engine::Session) -> Option<Value> {
+const CURVE_LINE_STYLES: &[&str] = &["solid", "dashed", "dotted", "center", "phantom", "hidden"];
+const CURVE_LINE_STYLE_LABELS: &[&str] = &["Solid", "Dashed", "Dotted", "Center", "Phantom", "Hidden"];
+
+fn curve_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session, color: Option<Value>) -> Option<Value> {
+    let line_style = CURVE_LINE_STYLES.get(k.line_style_ix).copied();
+    let stroke_weight = stroke_weight_param(k);
+    if k.sketch_curves {
+        let refs = crate::sketch_curve_appearance::curve_refs_from_items(items, session);
+        if refs.is_empty() {
+            return None;
+        }
+        let curves: Vec<&str> = refs.iter().map(|r| r.curve.as_str()).collect();
+        let sketch = refs[0].sketch;
+        let mut p = json!({ "curves": curves, "sketch": sketch });
+        if let Some(c) = color {
+            p["color"] = c;
+        }
+        if let Some(name) = line_style {
+            p["line_style"] = json!(name);
+        }
+        if let Some(w) = stroke_weight {
+            p["stroke_weight"] = w;
+        }
+        return Some(p);
+    }
     let features = crate::model_curve_color::feature_ids_from_items(items, session);
     if features.is_empty() {
         return None;
     }
-    Some(json!({ "features": features, "color": color }))
+    let mut p = json!({ "features": features });
+    if let Some(c) = color {
+        p["color"] = c;
+    }
+    if let Some(name) = line_style {
+        p["line_style"] = json!(name);
+    }
+    if let Some(w) = stroke_weight {
+        p["stroke_weight"] = w;
+    }
+    Some(p)
+}
+
+fn stroke_weight_param(k: &Ap) -> Option<Value> {
+    match k.weight_ix {
+        0 => Some(json!("thin")),
+        1 => Some(json!("normal")),
+        2 => Some(json!("thick")),
+        3 if k.weight_px.is_finite() && k.weight_px > 0.0 => Some(json!(k.weight_px)),
+        _ => None,
+    }
 }
 
 fn run_assign(app: &mut SolveApp, k: &Ap, p: Value) -> Result<(), String> {
     if k.curves {
-        app.run("curve.set_color", p).map(|_| ())
+        if k.sketch_curves {
+            if p.get("color").is_some() && !p.get("color").unwrap().is_null() {
+                let sketch = p.get("sketch").cloned();
+                let _ = app.run("sketch.options", json!({"custom_curve_colours": true, "sketch": sketch}));
+            }
+            app.run("sketch.curve_colour", p).map(|_| ())
+        } else {
+            app.run("curve.set_color", p).map(|_| ())
+        }
     } else {
         app.run("appearance.assign", p).map(|_| ())
     }
@@ -347,13 +414,17 @@ pub fn commands(k: &Ap, inputs: &[SelInput], session: &solidcraft_engine::Sessio
     if p.as_ref().is_some_and(|p| k.applied.as_ref() == Some(p)) {
         return Vec::new();
     }
-    let cmd = if k.curves { "curve.set_color" } else { "appearance.assign" };
+    let cmd = if k.curves {
+        if k.sketch_curves { "sketch.curve_colour" } else { "curve.set_color" }
+    } else {
+        "appearance.assign"
+    };
     p.map(|p| vec![(cmd.to_string(), p)]).unwrap_or_default()
 }
 
 pub(super) fn selected_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session) -> Option<Value> {
     if k.curves {
-        return curve_params(items, Some(k.color), session);
+        return curve_params(k, items, session, Some(json!(k.color)));
     }
     let mut p = if let Some(component) = &k.component {
         Some(json!({"components": [component], "color": hex(k.color), "opacity": k.opacity, "name": k.look}))
@@ -374,7 +445,10 @@ pub(super) fn selected_params(k: &Ap, items: &[Sel], session: &solidcraft_engine
 /// Removing an override restores the inherited component or material appearance.
 fn clear_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session) -> Option<Value> {
     if k.curves {
-        return curve_params(items, None, session);
+        let mut p = curve_params(k, items, session, Some(Value::Null))?;
+        p["line_style"] = Value::Null;
+        p["stroke_weight"] = Value::Null;
+        return Some(p);
     }
     Some(without_look(selected_params(k, items, session)?))
 }
@@ -517,12 +591,29 @@ fn live_if_changed(app: &mut SolveApp, k: &mut Ap, inputs: &[SelInput], before: 
 }
 
 fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], before: &LookState) -> bool {
+    let style_before = k.line_style_ix;
+    let weight_before = k.weight_ix;
     if let Some(input) = inputs.first_mut() {
-        crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
+        if k.sketch_curves {
+            input.label = "Curves";
+            input.accept = crate::selection::SKETCH_LINES;
+        } else {
+            crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
+        }
     }
     let caption = hex(k.color);
     let previous = k.color;
     host.show([Field::accessory("colour", Accessory::Paint { label: "Colour", rgb: &mut k.color, alpha: None, caption: &caption })]);
+    host.show([Field::choice("line_style", "Line type", &mut k.line_style_ix, CURVE_LINE_STYLE_LABELS)]);
+    let weight_labels = ["Thin", "Normal", "Thick", "Custom (px)"];
+    host.show([Field::choice("stroke_weight", "Weight", &mut k.weight_ix, &weight_labels)]);
+    if k.weight_ix == 3 {
+        let mut px = f64::from(k.weight_px);
+        host.show([Field::numeric("weight_px", Numeric::Number("Width (px)", &mut px, 0.5..=12.0, 0.1, "px"))]);
+        if px.is_finite() {
+            k.weight_px = px as f32;
+        }
+    }
     if k.color != previous {
         k.remove_override = false;
     }
@@ -565,6 +656,12 @@ fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: 
         });
     }
     live_if_changed(app, k, inputs, before);
+    if (k.line_style_ix != style_before || k.weight_ix != weight_before) && !k.remove_override && !k.local.materials {
+        let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
+        if !picked.is_empty() {
+            live_apply(app, k, &picked);
+        }
+    }
     if let Some(n) = &k.note {
         host.show([Field::hint("appearance_status", n)]);
     }
@@ -580,16 +677,21 @@ pub(crate) fn rows(
     inputs: &mut [SelInput],
     drafts: &mut crate::dialogs::ModeDrafts,
 ) -> bool {
-    if let Some(input) = inputs.first_mut() {
-        crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
-    }
     let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
-    if k.component.is_none()
-        && crate::model_curve_color::items_are_model_curves(&picked, &app.session)
-    {
+    if k.component.is_none() && crate::sketch_curve_appearance::items_are_sketch_curves(&picked, &app.session) {
         k.curves = true;
+        k.sketch_curves = true;
         k.faces = false;
         if let Some(input) = inputs.first_mut() {
+            input.label = "Curves";
+            input.accept = crate::selection::SKETCH_LINES;
+        }
+    } else if let Some(input) = inputs.first_mut() {
+        crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
+        if k.component.is_none() && crate::model_curve_color::items_are_model_curves(&picked, &app.session) {
+            k.curves = true;
+            k.sketch_curves = false;
+            k.faces = false;
             input.label = "Curves";
             input.accept = MODEL_CURVES | selection::FEATURES;
         }

@@ -300,7 +300,10 @@ fn anchor_of(s: &Session, sel: &Sel) -> Option<Vec3> {
             }
         }
         // A model curve: its start, where a note can sit.
-        Sel::ModelCurve { name } => crate::view::model_curves(s).into_iter().find(|(_, n, _, _)| n == name).and_then(|(_, _, pts, _)| pts.first().copied()),
+        Sel::ModelCurve { name } => crate::view::model_curves(s)
+            .into_iter()
+            .find(|(_, n, _, _, _, _)| n == name)
+            .and_then(|(_, _, pts, _, _, _)| pts.first().copied()),
         // A datum plane or axis: the point it passes through.
         Sel::Plane { name } => super::measure_sel::plane_named(s, name).map(|(p, _)| p),
         Sel::Axis { name } => super::measure_sel::axis_named(s, name).map(|(p, _)| p),

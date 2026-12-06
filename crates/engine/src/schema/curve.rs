@@ -57,8 +57,15 @@ pub struct ArcParams {
 pub struct CurveColorResult {
     /// The model curves that were changed, by feature id.
     pub features: Vec<u64>,
-    /// The colour stored on them now; null means each uses the default model-curve colour.
-    pub color: Option<[u8; 3]>,
+    /// The colour stored when `color` was in the call; null means cleared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Option<[u8; 3]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub line_style: Option<Option<solidcraft_sketch::CurveLineStyle>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub stroke_weight: Option<Option<solidcraft_sketch::CurveStrokeWeight>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,
 }

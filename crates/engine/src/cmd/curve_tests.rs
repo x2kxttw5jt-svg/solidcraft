@@ -60,11 +60,11 @@ fn a_line_and_a_spline_are_model_features_and_not_sketches() {
     }
     assert!(s.doc.find_feature("Line1").unwrap().kind.is_construction());
     let curves = crate::view::model_curves(&s);
-    let line = curves.iter().find(|(_, name, _, _)| name == "Line1").unwrap();
+    let line = curves.iter().find(|(_, name, _, _, _, _)| name == "Line1").unwrap();
     assert_eq!(line.2.len(), 2);
     assert!((line.2[0].x).abs() < 1e-9 && (line.2[0].y).abs() < 1e-9 && (line.2[0].z).abs() < 1e-9);
     assert!((line.2[1].z - 20.0).abs() < 1e-9 && (line.2[1].x).abs() < 1e-9 && (line.2[1].y).abs() < 1e-9);
-    let spline = curves.iter().find(|(_, name, _, _)| name == "Spline1").unwrap();
+    let spline = curves.iter().find(|(_, name, _, _, _, _)| name == "Spline1").unwrap();
     // The fit spline passes through its middle point, off the straight line between the ends.
     assert!(spline.2.iter().any(|p| (p.y - 10.0).abs() < 1e-6 && (p.z - 10.0).abs() < 1e-6), "{:?}", spline.2);
     let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
@@ -210,4 +210,35 @@ fn model_curve_colour_round_trips_and_resets() {
     let legacy: Value = serde_json::from_str(&plain.doc.to_json()).unwrap();
     let row = legacy["features"].as_array().unwrap().first().unwrap();
     assert!(row.get("color").is_none(), "curves without an override omit colour: {row}");
+}
+
+#[test]
+fn model_curve_line_style_round_trips() {
+    let mut s = Session::default();
+    run(
+        &mut s,
+        "curve.line",
+        json!({"start": point([0.0, 0.0, 0.0]), "end": point([0.0, 0.0, 5.0]), "name": "Styled"}),
+    );
+    run(
+        &mut s,
+        "curve.set_color",
+        json!({"feature": "Styled", "line_style": "dashed", "stroke_weight": "thick"}),
+    );
+    match &s.doc.find_feature("Styled").unwrap().kind {
+        FeatureKind::ModelCurve { line_style: Some(solidcraft_sketch::CurveLineStyle::Dashed), stroke_weight: Some(w), .. } => {
+            assert_eq!(*w, solidcraft_sketch::CurveStrokeWeight::Thick);
+        }
+        other => panic!("{other:?}"),
+    }
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    match &reopened.doc.find_feature("Styled").unwrap().kind {
+        FeatureKind::ModelCurve { line_style: Some(solidcraft_sketch::CurveLineStyle::Dashed), .. } => {}
+        other => panic!("reopen: {other:?}"),
+    }
+    run(&mut s, "curve.set_color", json!({"feature": "Styled", "line_style": null, "stroke_weight": null}));
+    assert!(matches!(
+        &s.doc.find_feature("Styled").unwrap().kind,
+        FeatureKind::ModelCurve { line_style: None, stroke_weight: None, .. }
+    ));
 }

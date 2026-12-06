@@ -2061,6 +2061,12 @@ pub enum FeatureKind {
         /// construction geometry, or the preference override when set).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<[u8; 3]>,
+        /// Line type override; `None` draws solid.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_style: Option<solidcraft_sketch::CurveLineStyle>,
+        /// Stroke weight preset or pixel width.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
         /// Optional G0/G1/G2 constraint at the start (see [`crate::curve_end`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start: Option<crate::curve_end::ModelCurveEndCondition>,

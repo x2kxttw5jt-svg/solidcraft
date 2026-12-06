@@ -27155,7 +27155,7 @@ fn eval_feature_kind(
             });
             Ok(())
         }
-        FeatureKind::ModelCurve { def, color, start, end } => {
+        FeatureKind::ModelCurve { def, color, line_style, stroke_weight, start, end } => {
             let line = matches!(def, crate::curve::ModelCurveDef::Line { .. });
             let arc = matches!(def, crate::curve::ModelCurveDef::Arc { .. });
             let spline = matches!(def, crate::curve::ModelCurveDef::Spline { .. });
@@ -27182,6 +27182,8 @@ fn eval_feature_kind(
                 shape,
                 samples,
                 color: *color,
+                line_style: *line_style,
+                stroke_weight: *stroke_weight,
             });
             Ok(())
         }

@@ -292,6 +292,9 @@ pub struct Curve {
     /// Line width as a multiple of the default sketch stroke (0.25…4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f32>,
+    /// User line type (construction / centreline defaults apply when `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<crate::line_style::CurveLineStyle>,
 }
 
 impl Curve {
@@ -1228,6 +1231,7 @@ impl Sketch {
             spline_control_polygon_of: None,
             color: None,
             weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1270,6 +1274,7 @@ impl Sketch {
             spline_control_polygon_of: None,
             color: None,
             weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1309,6 +1314,7 @@ impl Sketch {
             spline_control_polygon_of: None,
             color: None,
             weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -2482,6 +2488,7 @@ impl Sketch {
             spline_control_polygon_of: None,
             color: None,
             weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }

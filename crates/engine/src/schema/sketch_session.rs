@@ -575,6 +575,12 @@ pub struct CurveColourParams {
     /// Line-width multiple 0.25…4, or null to clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<serde_json::Value>,
+    /// Line type name, or null to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// Preset (`thin`, `normal`, `thick`) or pixel width; null to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
     /// The sketch. Default: the one being edited.
     #[serde(default)]
     pub sketch: Option<SketchTarget>,
@@ -595,6 +601,9 @@ pub struct CurveColourResult {
     /// The weight applied when `weight` was given; omitted when `weight` was not in the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<Option<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub line_style: Option<Option<solidcraft_sketch::CurveLineStyle>>,
     /// How many curves were updated.
     pub changed: usize,
     /// The sketch's solve; null when it was not solved again.

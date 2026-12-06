@@ -729,7 +729,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::ui_kit::row(ui, &tr!(app, "ui.sketch_curve_display"), |ui| {
             let labels = [tr!(app, "ui.sketch_curve_display_status"), tr!(app, "ui.sketch_curve_display_custom")];
             let mut selected = usize::from(custom_curve_colours);
-            if ui_kit::segmented(ui, &mut selected, &labels, ui_kit::Segments::default()) {
+            if crate::ui_kit::segmented(ui, &mut selected, &labels, crate::ui_kit::Segments::default()) {
                 curve_display_custom = Some(selected == 1);
             }
         });

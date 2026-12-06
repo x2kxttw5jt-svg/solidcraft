@@ -162,6 +162,10 @@ pub struct SolvedModelCurve {
     /// Per-curve colour override; `None` uses the default model-curve colour at draw time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<solidcraft_sketch::CurveLineStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
 }
 
 /// `p`, stored in `from`'s frame, as `to`'s frame has it.

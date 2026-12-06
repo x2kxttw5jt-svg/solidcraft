@@ -8,10 +8,11 @@ use crate::construct::GeoRef;
 use crate::Dir;
 
 /// How curves are swept or dropped onto targets before trimming to face boundaries.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum CurveProjectionDirection {
     /// Along the face normal at each point on the target (default for planar faces).
+    #[default]
     AlongFaceNormal,
     /// Along a fixed direction: edge tangent, axis, plane normal, world axis, or explicit vector.
     AlongVector {

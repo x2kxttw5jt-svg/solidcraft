@@ -4955,12 +4955,7 @@ fn shadow_ellipse(sc: &mut GpuScene, dark: u32, at: impl Fn(f64, f64) -> [f32; 3
 /// is where the pattern stands at the first point ([`crate::sketch_display::dash_phase`]), so a
 /// line cut to the view keeps its dashes in place while the view pans.
 pub(crate) fn sketch_segments(pts: &[Vec3], mode: u8, unit: f64, phase: f64) -> Vec<(Vec3, Vec3)> {
-    match mode {
-        // Construction, and infinite lines (#1359), which are construction too.
-        1 | 3 => dashes(pts, &[0.3 * unit, 0.2 * unit], phase),
-        2 => dashes(pts, &[0.6 * unit, 0.15 * unit, 0.05 * unit, 0.15 * unit], phase),
-        _ => pts.windows(2).map(|w| (w[0], w[1])).collect(),
-    }
+    solidcraft_engine::render::stroke_segments(pts, mode, unit, phase)
 }
 
 /// The drawn pieces of a polyline in a dash pattern (on, off, on, off… lengths), its first point
@@ -5398,12 +5393,20 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
 
 /// Model curves shown: (name, polyline in the world). Hidden construction geometry is left out,
 /// the same way a construction point's eye hides it.
-fn model_curve_polylines(app: &SolveApp) -> Vec<(String, Vec<Vec3>, Option<[u8; 3]>)> {
+fn model_curve_polylines(
+    app: &SolveApp,
+) -> Vec<(
+    String,
+    Vec<Vec3>,
+    Option<[u8; 3]>,
+    Option<solidcraft_engine::sketch::CurveLineStyle>,
+    Option<solidcraft_engine::sketch::CurveStrokeWeight>,
+)> {
     let scratch = interaction_session(app);
     solidcraft_engine::view::model_curves(scratch.as_ref().unwrap_or(&app.session))
         .into_iter()
-        .filter(|(_, name, _, _)| app.session.construction_visible(name))
-        .map(|(_, name, pts, color)| (name, pts, color))
+        .filter(|(_, name, _, _, _, _)| app.session.construction_visible(name))
+        .map(|(_, name, pts, color, line_style, stroke_weight)| (name, pts, color, line_style, stroke_weight))
         .collect()
 }
 
@@ -6319,7 +6322,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
             }
         }
     }
-    for (name, samples, _) in model_curve_polylines(app) {
+    for (name, samples, _, _, _) in model_curve_polylines(app) {
         let mut dd = f32::INFINITY;
         for span in samples.windows(2) {
             let (Some(a), Some(b)) = (proj.to_screen(span[0]), proj.to_screen(span[1])) else { continue };
@@ -9363,15 +9366,22 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 sc.line((p - d * r).to_f32(), (p + d * r).to_f32(), col, 2.0, true);
             }
         }
-        for (name, samples, override_color) in model_curve_polylines(app) {
+        let (unit, _) = grid_step(app.cam.half_height());
+        for (name, samples, override_color, line_style, stroke_weight) in model_curve_polylines(app) {
             let on = sel.iter().any(|x| matches!(x, Sel::ModelCurve { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ModelCurve { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
             let base = crate::model_curve_color::color32(app, override_color);
             let col = c4(if on { t.sel_edge } else { base });
-            let w = if on { 3.0 } else { 1.8 };
-            for wseg in samples.windows(2) {
-                reference_line(&mut sc, wseg[0].to_f32(), wseg[1].to_f32(), col, w, true);
+            let w = stroke_weight.unwrap_or_default().model_pixels(on);
+            let mode = line_style.unwrap_or_default().segment_mode();
+            let segments = if mode == 0 {
+                samples.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()
+            } else {
+                crate::viewport::sketch_segments(&samples, mode, unit, 0.0)
+            };
+            for (a, b) in segments {
+                reference_line(&mut sc, a.to_f32(), b.to_f32(), col, w, true);
             }
         }
         // The saved cable routes' centrelines follow the joints as the view shows them

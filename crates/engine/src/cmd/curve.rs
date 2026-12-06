@@ -50,8 +50,23 @@ pub static COMMANDS: &[CommandSpec] = &[
         .at("SOLID", "CONSTRUCT")
         .icon("construction")
         .output(output_schema_for::<CurveColorResult>)
-        .params("feature?: name or id; features?: [names or ids] (one model curve or several); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to reset to the default model-curve colour."),
+        .params("feature?: name or id; features?: [names or ids] (one model curve or several); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to reset to the default model-curve colour; line_style?: solid|dashed|dotted|center|phantom|hidden or null to reset; stroke_weight?: thin|normal|thick, a pixel width, or null to reset."),
 ];
+
+fn line_style_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch::CurveLineStyle> {
+    let s = v.as_str().ok_or_else(|| bad(cmd, "`line_style` must be a name or null"))?;
+    serde_json::from_value(Value::String(s.into())).map_err(|_| bad(cmd, "`line_style` is not recognised"))
+}
+
+fn stroke_weight_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch::CurveStrokeWeight> {
+    if let Some(s) = v.as_str() {
+        return serde_json::from_value(Value::String(s.into())).map_err(|_| bad(cmd, "`stroke_weight` is not recognised"));
+    }
+  if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
+        return Ok(solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32));
+    }
+    Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"))
+}
 
 fn color_from_param(p: &Value, cmd: &str, key: &str) -> Result<Option<[u8; 3]>> {
     match p.get(key) {
@@ -62,7 +77,7 @@ fn color_from_param(p: &Value, cmd: &str, key: &str) -> Result<Option<[u8; 3]>> 
 }
 
 fn model_curve_kind(def: ModelCurveDef, color: Option<[u8; 3]>) -> FeatureKind {
-    FeatureKind::ModelCurve { def, color, start: None, end: None }
+    FeatureKind::ModelCurve { def, color, line_style: None, stroke_weight: None, start: None, end: None }
 }
 
 fn merge_color_on_create(p: &Value, cmd: &str, def: ModelCurveDef) -> Result<FeatureKind> {
@@ -149,15 +164,42 @@ fn resolve_model_curve(s: &Session, cmd: &str, v: &Value) -> Result<u64> {
 
 fn set_color(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "curve.set_color";
-    let color = color_from_param(p, cmd, "color")?;
+    let color = match p.get("color") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => Some(
+            Some(color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))?),
+        ),
+    };
+    let line_style = match p.get("line_style") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => Some(Some(line_style_param(v, cmd)?)),
+    };
+    let stroke_weight = match p.get("stroke_weight") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => Some(Some(stroke_weight_param(v, cmd)?)),
+    };
+    if color.is_none() && line_style.is_none() && stroke_weight.is_none() {
+        return Err(bad(cmd, "give `color`, `line_style` and/or `stroke_weight`"));
+    }
     let ids = model_curve_feature_ids(s, cmd, p)?;
     for id in &ids {
         let Some(f) = s.doc_mut().feature_mut(*id) else { continue };
-        if let FeatureKind::ModelCurve { color: stored, .. } = &mut f.kind {
-            *stored = color;
+        if let FeatureKind::ModelCurve { color: stored, line_style: ls, stroke_weight: sw, .. } = &mut f.kind {
+            if let Some(c) = color {
+                *stored = c;
+            }
+            if let Some(v) = line_style {
+                *ls = v;
+            }
+            if let Some(v) = stroke_weight {
+                *sw = v;
+            }
         }
     }
-    reply(CurveColorResult { features: ids, color, param_warnings: Vec::new() })
+    reply(CurveColorResult { features: ids, color, line_style, stroke_weight, param_warnings: Vec::new() })
 }
 
 fn reply<T: serde::Serialize>(value: T) -> Result<Value> {

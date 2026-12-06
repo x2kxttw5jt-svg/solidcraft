@@ -22,7 +22,10 @@ pub fn model_curve_id(session: &Session, name: &str) -> Option<u64> {
     if let Some(f) = session.doc.find_feature(name).filter(|f| is_model_curve(f)) {
         return Some(f.id);
     }
-    solidcraft_engine::view::model_curves(session).into_iter().find(|(_, n, _, _)| n == name).map(|(id, _, _, _)| id)
+    solidcraft_engine::view::model_curves(session)
+        .into_iter()
+        .find(|(_, n, _, _, _, _)| n == name)
+        .map(|(id, _, _, _, _, _)| id)
 }
 
 fn id_from_sel(sel: &Sel, session: &Session) -> Option<u64> {
