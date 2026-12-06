@@ -923,6 +923,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
         | FeatureKind::BoundingSolid { .. }
         | FeatureKind::FrameGusset { .. }
         | FeatureKind::FrameEndCap { .. }
+        | FeatureKind::FrameEndPlate { .. }
         | FeatureKind::FramePlate { .. }
         | FeatureKind::Emboss { .. }
         | FeatureKind::Rib { .. }
@@ -932,6 +933,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
         | FeatureKind::TabSlot { .. }
         | FeatureKind::ShaftSpline { .. }
         | FeatureKind::SheetCornerJoin { .. }
+        | FeatureKind::SheetJog { .. }
         | FeatureKind::SheetConvert { .. }
         | FeatureKind::SheetSurfaceConvert { .. }
         | FeatureKind::SheetRecognize { .. }
@@ -991,11 +993,14 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         components,
         occurrences: _,
         assembly: _,
+        // Route centrelines read placements; no feature reads the routes.
+        cable_routes: _,
         // Drawings draw the model; they feed none of it.
         drawings: _,
         sheet,
         plastic,
         parts,
+        gears,
         links,
         // What a file keeps of its links; a design in memory holds their bodies either way.
         linked_bodies_left_out: _,
@@ -1019,6 +1024,8 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         timeline_groups,
         browser_order,
         named_views,
+        // What is selected again never feeds geometry (#18716).
+        named_selections: _,
         home_view,
         saved_sections,
         visibility,
@@ -1055,6 +1062,7 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         && *sheet == b.sheet
         && *plastic == b.plastic
         && *parts == b.parts
+        && *gears == b.gears
         && *links == b.links
         && *configs == b.configs
         && *favorites == b.favorites
@@ -1106,6 +1114,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         requested_body_names: _, // Naming provenance never changes evaluated geometry.
         param_names,
         component,
+        started_component,
         edge_refs,
         edge_names,
         face_names,
@@ -1129,6 +1138,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *body_names == b.body_names
         && *param_names == b.param_names
         && *component == b.component
+        && *started_component == b.started_component
         && *edge_refs == b.edge_refs
         && *edge_names == b.edge_names
         && *face_names == b.face_names
@@ -1149,12 +1159,13 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
                 a == b
                     && meshes.len() == other.len()
                     && meshes.iter().zip(other).all(|(a, b)| {
-                        let crate::MeshData { name, positions, triangles, corner_normals, color } = a;
+                        let crate::MeshData { name, positions, triangles, corner_normals, fan_diagonals, color } = a;
                         *name == b.name
                             && *color == b.color
                             && Arc::ptr_eq(positions, &b.positions)
                             && Arc::ptr_eq(triangles, &b.triangles)
                             && Arc::ptr_eq(corner_normals, &b.corner_normals)
+                            && Arc::ptr_eq(fan_diagonals, &b.fan_diagonals)
                     })
             }
             (
