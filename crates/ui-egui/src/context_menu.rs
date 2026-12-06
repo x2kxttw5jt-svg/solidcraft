@@ -263,8 +263,6 @@ pub struct MenuState {
     pub rename: Option<Rename>,
     /// The Custom Opacity card, asking for a percentage.
     pub(crate) opacity: Option<crate::opacity_menu::Prompt>,
-    /// The Curve Colour card for selected model curves.
-    pub(crate) curve_color: Option<crate::model_curve_color::Prompt>,
     /// A delete waiting for its confirmation (it takes or breaks other features).
     pub confirm: Option<crate::delete::Pending>,
     /// A selected part has no free joint value for the explicit assembly Move command.
@@ -1053,7 +1051,7 @@ fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
             vec![id]
         };
         if !curves.is_empty() {
-            items.push(crate::model_curve_color::menu_item(app, &curves));
+            items.push(act("ui.appearance", "Appearance", "appearance").key("A").with(json!({ "features": curves })));
         }
     }
     items.extend([
@@ -1306,7 +1304,7 @@ fn viewport_items(app: &SolveApp) -> Vec<Item> {
         v.retain(|i| i.enabled || i.is_sep());
     } else if !crate::model_curve_color::selected_curve_features(app).is_empty() {
         let curves = crate::model_curve_color::selected_curve_features(app);
-        v.push(crate::model_curve_color::menu_item(app, &curves));
+        v.push(act("ui.appearance", "Appearance", "appearance").key("A"));
         if curves.len() == 1 {
             v.push(act("ui.editFeature", "Edit Feature", "edit").with(json!({ "feature": curves[0] })));
         }
@@ -3278,7 +3276,15 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             }
         }
         "ui.appearance" => {
-            if item.params.is_some() {
+            if let Some(features) = p.get("features").and_then(Value::as_array) {
+                let items: Vec<Value> = features
+                    .iter()
+                    .filter_map(|id| id.as_u64().map(|id| json!({"type": "feature", "id": id})))
+                    .collect();
+                if !items.is_empty() {
+                    let _ = app.run("select.set", json!({ "items": items }));
+                }
+            } else if item.params.is_some() {
                 let items: Vec<Value> = bodies.iter().map(|b| json!({"type": "body", "name": b})).collect();
                 let _ = app.run("select.set", json!({ "items": items }));
             }
@@ -3382,14 +3388,6 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             }
         }
         "ui.customOpacity" => crate::opacity_menu::ask(app, &p),
-        "ui.curveColor" => {
-            let features: Vec<u64> = p
-                .get("features")
-                .and_then(Value::as_array)
-                .map(|list| list.iter().filter_map(Value::as_u64).collect())
-                .unwrap_or_else(|| crate::model_curve_color::selected_curve_features(app));
-            crate::model_curve_color::ask(app, features);
-        }
         "ui.newGroup" | "ui.ungroup" | "ui.groupSelected" => crate::browser::group_action(app, &item.id, &p),
         "mesh.convert" | "mesh.reduce" if item.params.is_some() => {
             if let Some(body) = p.get("body").and_then(Value::as_str)

@@ -11,7 +11,7 @@ use solidcraft_engine::doc::pbr_appearance::PbrParameters;
 
 use crate::SolveApp;
 use crate::dialogs::Kind;
-use crate::selection::{BODIES, FACES, SelInput};
+use crate::selection::{self, BODIES, FACES, MODEL_CURVES, SelInput};
 use crate::viewport::Hit;
 
 /// A named look: colour and opacity.
@@ -193,6 +193,8 @@ pub struct Ap {
     pub local: crate::dialogs_library::LocalLibrary,
     /// Apply to faces instead of bodies.
     pub faces: bool,
+    /// Apply to model curves (construction path features) instead of bodies or faces.
+    pub curves: bool,
     pub color: [u8; 3],
     pub opacity: f64,
     pub pbr: Option<PbrParameters>,
@@ -219,8 +221,11 @@ pub struct Ap {
 /// The dialog for the Appearance command.
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     (id == "appearance.assign").then(|| {
-        let faces = app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. }))
-            && !app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
+        let has_bodies = app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
+        let faces = app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. })) && !has_bodies;
+        let curves = !has_bodies
+            && !faces
+            && !crate::model_curve_color::feature_ids_from_items(&app.session.selection, &app.session.doc).is_empty();
         let state = crate::open_meshing::session_world(&app.session);
         let body_look = |body: &solidcraft_engine::doc::ModelBody| {
             app.session.doc.model_body_look(body).or_else(|| {
@@ -238,18 +243,31 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 .and_then(|b| app.session.doc.face_colors(b).into_iter().find(|(i, _)| i == index).map(|(_, look)| look).or_else(|| body_look(b))),
             _ => None,
         });
+        let curve_override = curves.then(|| {
+            app.session.selection.iter().find_map(|sel| match sel {
+                Sel::ModelCurve { name } => app.session.doc.find_feature(name).and_then(crate::model_curve_color::stored_color),
+                Sel::Feature { id } => app.session.doc.feature(*id).and_then(crate::model_curve_color::stored_color),
+                _ => None,
+            })
+        }).flatten();
+        let color = if curves {
+            curve_override.unwrap_or_else(|| crate::model_curve_color::display_rgb(app, None))
+        } else {
+            existing.as_ref().map_or([196, 199, 204], |l| l.color)
+        };
         (
             Kind::Appearance(Ap {
                 preset_id: None,
                 only_available: false,
                 local: Default::default(),
                 faces,
-                color: existing.as_ref().map_or([196, 199, 204], |l| l.color),
+                curves,
+                color,
                 opacity: existing.as_ref().map_or(1.0, |l| l.opacity),
                 pbr: existing.as_ref().and_then(|l| l.pbr),
                 translucent_opacity: existing.as_ref().map_or(1.0, |l| l.opacity),
                 opaque_parameters: existing.as_ref().and_then(|l| l.pbr).unwrap_or_default(),
-                look: existing.map(|l| l.name),
+                look: if curves { None } else { existing.map(|l| l.name) },
                 category: 0,
                 search: String::new(),
                 component: None,
@@ -258,9 +276,33 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 live: false,
                 note: None,
             }),
-            vec![SelInput::new(if faces { "Faces" } else { "Bodies" }, if faces { FACES } else { BODIES }, true)],
+            vec![SelInput::new(
+                if curves { "Curves" } else if faces { "Faces" } else { "Bodies" },
+                if curves { MODEL_CURVES | selection::FEATURES } else if faces { FACES } else { BODIES },
+                true,
+            )],
         )
     })
+}
+
+fn curve_feature_ids(items: &[Sel], doc: &solidcraft_engine::doc::Document) -> Vec<u64> {
+    crate::model_curve_color::feature_ids_from_items(items, doc)
+}
+
+fn curve_params(items: &[Sel], color: Option<[u8; 3]>, doc: &solidcraft_engine::doc::Document) -> Option<Value> {
+    let features = curve_feature_ids(items, doc);
+    if features.is_empty() {
+        return None;
+    }
+    Some(json!({ "features": features, "color": color }))
+}
+
+fn run_assign(app: &mut SolveApp, k: &Ap, p: Value) -> Result<(), String> {
+    if k.curves {
+        app.run("curve.set_color", p).map(|_| ())
+    } else {
+        app.run("appearance.assign", p).map(|_| ())
+    }
 }
 
 /// The command giving `targets` (bodies or faces) a look.
@@ -295,7 +337,7 @@ pub(crate) fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: 
 }
 
 /// The commands OK runs: the current look on the picked objects (nothing when none are picked).
-pub fn commands(k: &Ap, inputs: &[SelInput]) -> Vec<(String, Value)> {
+pub fn commands(k: &Ap, inputs: &[SelInput], doc: &solidcraft_engine::doc::Document) -> Vec<(String, Value)> {
     // Explicit library material imports only copy definitions. Closing their mode
     // must not also assign an unrelated appearance draft to the selected bodies.
     // Remove override already ran immediately, so it also has no second undo step.
@@ -303,14 +345,18 @@ pub fn commands(k: &Ap, inputs: &[SelInput]) -> Vec<(String, Value)> {
         return Vec::new();
     }
     let items = inputs.first().map(|i| i.items.as_slice()).unwrap_or(&[]);
-    let p = selected_params(k, items);
+    let p = selected_params(k, items, doc);
     if p.as_ref().is_some_and(|p| k.applied.as_ref() == Some(p)) {
         return Vec::new();
     }
-    p.map(|p| vec![("appearance.assign".to_string(), p)]).unwrap_or_default()
+  let cmd = if k.curves { "curve.set_color" } else { "appearance.assign" };
+    p.map(|p| vec![(cmd.to_string(), p)]).unwrap_or_default()
 }
 
-pub(super) fn selected_params(k: &Ap, items: &[Sel]) -> Option<Value> {
+pub(super) fn selected_params(k: &Ap, items: &[Sel], doc: &solidcraft_engine::doc::Document) -> Option<Value> {
+    if k.curves {
+        return curve_params(items, Some(k.color), doc);
+    }
     let mut p = if let Some(component) = &k.component {
         Some(json!({"components": [component], "color": hex(k.color), "opacity": k.opacity, "name": k.look}))
     } else {
@@ -328,8 +374,11 @@ pub(super) fn selected_params(k: &Ap, items: &[Sel]) -> Option<Value> {
 }
 
 /// Removing an override restores the inherited component or material appearance.
-fn clear_params(k: &Ap, items: &[Sel]) -> Option<Value> {
-    Some(without_look(selected_params(k, items)?))
+fn clear_params(k: &Ap, items: &[Sel], doc: &solidcraft_engine::doc::Document) -> Option<Value> {
+    if k.curves {
+        return curve_params(items, None, doc);
+    }
+    Some(without_look(selected_params(k, items, doc)?))
 }
 
 /// Shared clear form for dialogs and the selection Inspector.
@@ -435,17 +484,17 @@ fn look_state(k: &Ap) -> LookState {
 /// Shows the look on the picked objects now (as Fusion does): the earlier preview is taken back
 /// first, so the whole dialog is one undo step.
 fn live_apply(app: &mut SolveApp, k: &mut Ap, picked: &[Sel]) {
-    let Some(p) = selected_params(k, picked) else { return };
+    let Some(p) = selected_params(k, picked, &app.session.doc) else { return };
     if k.live {
         let _ = app.run("edit.undo", json!({}));
         k.live = false;
         k.applied = None;
     }
-    k.note = Some(match app.run("appearance.assign", p.clone()) {
+    k.note = Some(match run_assign(app, k, p.clone()) {
         Ok(_) => {
             k.applied = Some(p);
             k.live = true;
-            "Appearance applied".into()
+            if k.curves { "Curve colour applied".into() } else { "Appearance applied".into() }
         }
         Err(e) => e,
     });
@@ -460,12 +509,65 @@ pub fn cancelled(app: &mut SolveApp, k: &mut Ap) {
 
 /// Previews the look on the picked objects if the user changed it since `before`.
 fn live_if_changed(app: &mut SolveApp, k: &mut Ap, inputs: &[SelInput], before: &LookState) {
-    if look_state(k) != *before && !k.remove_override && !k.local.materials {
+    let changed = if k.curves { look_state(k).0 != before.0 } else { look_state(k) != *before };
+    if changed && !k.remove_override && !k.local.materials {
         let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
         if !picked.is_empty() || k.component.is_some() {
             live_apply(app, k, &picked);
         }
     }
+}
+
+fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &[SelInput], before: &LookState) -> bool {
+    let caption = hex(k.color);
+    let previous = k.color;
+    host.show([Field::accessory("colour", Accessory::Paint { label: "Colour", rgb: &mut k.color, alpha: None, caption: &caption })]);
+    if k.color != previous {
+        k.remove_override = false;
+    }
+    let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
+    let has_target = !picked.is_empty();
+    let (mut apply, mut remove) = (false, false);
+    let reset_help = solidcraft_ui_text::tr_label("Restore the default model curve colour from Preferences");
+    host.show([
+        Field::action("apply_selection", "Apply to selection", has_target, &mut apply),
+        Field::action("remove_override", "Remove override", has_target, &mut remove).with_help(reset_help),
+    ]);
+    let assign_p = apply.then(|| selected_params(k, &picked, &app.session.doc)).flatten();
+    if let Some(p) = assign_p {
+        k.remove_override = false;
+        if k.applied.as_ref() == Some(&p) {
+            k.live = false;
+            k.note = Some("Curve colour applied".into());
+        } else {
+            k.note = Some(match run_assign(app, k, p.clone()) {
+                Ok(_) => {
+                    k.applied = Some(p);
+                    k.live = false;
+                    "Curve colour applied".into()
+                }
+                Err(e) => e,
+            });
+        }
+    }
+    let clear_p = remove.then(|| clear_params(k, &picked, &app.session.doc)).flatten();
+    if let Some(p) = clear_p {
+        k.note = Some(match run_assign(app, k, p) {
+            Ok(_) => {
+                k.remove_override = true;
+                k.applied = None;
+                k.live = false;
+                k.color = crate::model_curve_color::display_rgb(app, None);
+                "Inherited curve colour restored".into()
+            }
+            Err(e) => e,
+        });
+    }
+    live_if_changed(app, k, inputs, before);
+    if let Some(n) = &k.note {
+        host.show([Field::hint("appearance_status", n)]);
+    }
+    false
 }
 
 /// The dialog's rows (after the Objects input); applies drops and Apply at once, and previews a
@@ -478,6 +580,9 @@ pub(crate) fn rows(
     drafts: &mut crate::dialogs::ModeDrafts,
 ) -> bool {
     let before = look_state(k);
+    if k.curves {
+        return curve_rows(app, host, k, inputs, &before);
+    }
     // Apply To: bodies or faces (the input follows).
     if let Some(component) = &k.component {
         let mut switch = false;
@@ -572,13 +677,14 @@ pub(crate) fn rows(
             Field::action("remove_override", "Remove override", has_target, &mut remove)
                 .with_help(solidcraft_ui_text::tr_label("Restore the inherited component or physical material appearance")),
         ]);
-        if apply && let Some(p) = selected_params(k, &picked) {
+        let assign_p = apply.then(|| selected_params(k, &picked, &app.session.doc)).flatten();
+        if let Some(p) = assign_p {
             k.remove_override = false;
             if k.applied.as_ref() == Some(&p) {
                 k.live = false;
                 k.note = Some("Appearance applied".into());
             } else {
-                k.note = Some(match app.run("appearance.assign", p.clone()) {
+                k.note = Some(match run_assign(app, k, p.clone()) {
                     Ok(_) => {
                         k.applied = Some(p);
                         k.live = false;
@@ -588,8 +694,9 @@ pub(crate) fn rows(
                 });
             }
         }
-        if remove && let Some(p) = clear_params(k, &picked) {
-            k.note = Some(match app.run("appearance.assign", p) {
+        let clear_p = remove.then(|| clear_params(k, &picked, &app.session.doc)).flatten();
+        if let Some(p) = clear_p {
+            k.note = Some(match run_assign(app, k, p) {
                 Ok(_) => {
                     k.remove_override = true;
                     k.applied = None;
@@ -715,6 +822,7 @@ fn target_names(targets: &[Sel]) -> String {
 mod tests {
     use solidcore_record::Vec3;
     use solidcraft_engine::Session;
+    use solidcraft_engine::doc::FeatureKind;
 
     use super::*;
     use crate::Services;
@@ -749,8 +857,44 @@ mod tests {
         let Kind::Appearance(k) = &h.app.dialog.as_ref().unwrap().kind else { panic!("appearance editor") };
         assert_eq!(k.pbr, Some(PbrParameters::default()));
         assert_eq!(k.opacity, 1.0);
-        let params = selected_params(k, &h.app.dialog.as_ref().unwrap().inputs[0].items).unwrap();
+        let params = selected_params(k, &h.app.dialog.as_ref().unwrap().inputs[0].items, &h.app.session.doc).unwrap();
         assert_eq!(params["pbr"]["roughness"], 0.5);
+    }
+
+    #[test]
+    fn model_curve_selection_uses_curve_colour_commands() {
+        let mut s = Session::default();
+        s.execute(
+            "curve.line",
+            &json!({"start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}}),
+        )
+        .unwrap();
+        let name = s.doc.features.last().unwrap().name.clone();
+        let mut a = SolveApp::new(s, Services::default());
+        a.session.selection = vec![Sel::ModelCurve { name }];
+        a.start("appearance.assign");
+        let d = a.dialog.clone().unwrap();
+        let Kind::Appearance(k) = &d.kind else { panic!("appearance editor") };
+        assert!(k.curves);
+        let mut d = d;
+        if let Kind::Appearance(k) = &mut d.kind {
+            k.color = [200, 40, 80];
+        }
+        let cmds = apply_commands(&a, &d).unwrap();
+        assert_eq!(cmds[0].0, "curve.set_color");
+        a.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
+        let color = match &a.session.doc.features.last().unwrap().kind {
+            FeatureKind::ModelCurve { color: Some(c), .. } => *c,
+            _ => panic!("colour stored on curve"),
+        };
+        assert_eq!(color, [200, 40, 80]);
+        let Kind::Appearance(k) = &d.kind else { panic!("appearance editor") };
+        let clear = clear_params(k, &d.inputs[0].items, &a.session.doc).unwrap();
+        a.run("curve.set_color", clear).unwrap();
+        assert!(matches!(
+            a.session.doc.features.last().unwrap().kind,
+            FeatureKind::ModelCurve { color: None, .. }
+        ));
     }
 
     #[test]
@@ -824,14 +968,14 @@ mod tests {
         assert!(k.faces);
         k.color = [10, 20, 30];
         k.opacity = 0.25;
-        for (id, p) in commands(k, &d.inputs) {
+        for (id, p) in commands(k, &d.inputs, &a.session.doc) {
             a.run(&id, p).unwrap();
         }
         assert_eq!(a.session.doc.appearances.faces.len(), 1);
         assert!(a.session.doc.appearances.bodies.is_empty());
-        a.run("appearance.assign", clear_params(k, &d.inputs[0].items).unwrap()).unwrap();
+        a.run("appearance.assign", clear_params(k, &d.inputs[0].items, &a.session.doc).unwrap()).unwrap();
         k.remove_override = true;
-        assert!(commands(k, &d.inputs).is_empty());
+        assert!(commands(k, &d.inputs, &a.session.doc).is_empty());
         assert!(a.session.doc.appearances.faces.is_empty());
         a.run("edit.undo", json!({})).unwrap();
         assert_eq!(a.session.doc.appearances.faces.len(), 1);
@@ -964,21 +1108,21 @@ mod tests {
         a.start("appearance.assign");
         let mut d = a.dialog.clone().unwrap();
         let Kind::Appearance(k) = &mut d.kind else { panic!("appearance dialog") };
-        assert_eq!(commands(k, &d.inputs)[0].1["opacity"], json!(0.123456));
+        assert_eq!(commands(k, &d.inputs, &a.session.doc)[0].1["opacity"], json!(0.123456));
         k.color = [1, 2, 3];
-        let p = selected_params(k, &d.inputs[0].items).unwrap();
+        let p = selected_params(k, &d.inputs[0].items, &a.session.doc).unwrap();
         a.run("appearance.assign", p.clone()).unwrap();
         k.applied = Some(p);
-        assert!(commands(k, &d.inputs).is_empty());
+        assert!(commands(k, &d.inputs, &a.session.doc).is_empty());
         a.run("edit.undo", json!({})).unwrap();
         let restored = a.session.doc.appearances.bodies.get("Body1").unwrap();
         assert_eq!(restored.color, [171, 205, 239]);
         assert_eq!(restored.opacity, 0.123456);
         k.opacity = 0.5;
-        assert_eq!(commands(k, &d.inputs).len(), 1, "changed look still applies on OK");
+        assert_eq!(commands(k, &d.inputs, &a.session.doc).len(), 1, "changed look still applies on OK");
         k.opacity = 0.123456;
         d.inputs[0].items = vec![Sel::Body { name: "Body2".into() }];
-        assert_eq!(commands(k, &d.inputs).len(), 1, "changed target still applies on OK");
+        assert_eq!(commands(k, &d.inputs, &a.session.doc).len(), 1, "changed target still applies on OK");
     }
 
     #[test]
@@ -1076,7 +1220,7 @@ mod tests {
         choose_look(k, &look).unwrap();
         assert_eq!(k.look.as_deref(), Some("Uniform wood preview"));
         assert!(k.note.as_ref().unwrap().contains("no grain maps"));
-        let params = selected_params(k, &[Sel::Body { name: "Body1".into() }]).unwrap();
+        let params = selected_params(k, &[Sel::Body { name: "Body1".into() }], &app.session.doc).unwrap();
         assert_eq!(params["appearance"], "starter.wood.test-preview");
         assert_eq!(params["opacity"], 1.0);
         assert_eq!(params["pbr"]["roughness"], 0.6);
@@ -1122,11 +1266,11 @@ mod tests {
         let mut dialog = app.dialog.clone().unwrap();
         let Kind::Appearance(k) = &mut dialog.kind else { panic!("appearance editor") };
         choose_look(k, &look).unwrap();
-        let params = selected_params(k, &dialog.inputs[0].items).unwrap();
+        let params = selected_params(k, &dialog.inputs[0].items, &app.session.doc).unwrap();
         assert_eq!(params["appearance"], look.preset.as_ref().unwrap().id);
         app.run("appearance.assign", params.clone()).unwrap();
         k.applied = Some(params);
-        assert!(commands(k, &dialog.inputs).is_empty(), "OK must not duplicate immediate Apply");
+        assert!(commands(k, &dialog.inputs, &app.session.doc).is_empty(), "OK must not duplicate immediate Apply");
         assert_eq!(app.session.undo.len(), before + 1);
         assert_eq!(app.session.execute("component.properties", &json!({})).unwrap(), physical);
         app.run("edit.undo", json!({})).unwrap();
@@ -1192,7 +1336,7 @@ mod tests {
             detach_preset(k);
             k.pbr = None;
             k.opacity = 0.5;
-            let params = selected_params(k, &dialog.inputs[0].items).unwrap();
+            let params = selected_params(k, &dialog.inputs[0].items, &app.session.doc).unwrap();
             assert!(params.get("appearance").is_none());
             app.run("appearance.assign", params).unwrap();
             let result = app.session.doc.appearances.bodies.get("Body1").unwrap();
@@ -1223,7 +1367,7 @@ mod tests {
                 assert!(k.preset_id.is_none());
                 k.pbr = None;
                 k.opacity = 0.5;
-                let params = selected_params(k, &dialog.inputs[0].items).unwrap();
+                let params = selected_params(k, &dialog.inputs[0].items, &app.session.doc).unwrap();
                 assert_eq!(params["name"], name);
                 assert!(params.get("color").is_some());
                 let undo = app.session.undo.len();
@@ -1336,8 +1480,8 @@ mod tests {
             h.app.start("appearance.assign");
             let dialog = h.app.dialog.as_ref().unwrap();
             let Kind::Appearance(state) = &dialog.kind else { panic!("appearance editor expected") };
-            let params = selected_params(state, &dialog.inputs[0].items).unwrap();
-            let clear = clear_params(state, &dialog.inputs[0].items).unwrap();
+            let params = selected_params(state, &dialog.inputs[0].items, &h.app.session.doc).unwrap();
+            let clear = clear_params(state, &dialog.inputs[0].items, &h.app.session.doc).unwrap();
             assert_eq!(params["name"], name);
             assert!(params.get("appearance").is_none());
             assert_eq!(params["pbr"], Value::Null);
@@ -1369,7 +1513,7 @@ mod tests {
             a.run("appearance.assign", params.clone()).unwrap();
             state.applied = Some(params);
             assert_eq!(a.session.undo.len(), undo + 1);
-            assert!(commands(state, &dialog.inputs).is_empty(), "OK after a drop is not another edit");
+            assert!(commands(state, &dialog.inputs, &a.session.doc).is_empty(), "OK after a drop is not another edit");
             a.run("edit.undo", json!({})).unwrap();
             assert_eq!(a.session.doc, original);
         }

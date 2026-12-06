@@ -1,23 +1,56 @@
-//! Per-model-curve colour: the construct dialog, the viewport/browser menu, and the default in
-//! Preferences › Appearance.
+//! Model curve display colour: the preference default and resolving overrides for the viewport.
 
 use egui::Color32;
-use serde_json::{Value, json};
-use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::Sel;
+use solidcraft_engine::doc::{Feature, FeatureKind};
 use solidcraft_theme::Tokens;
 use solidcraft_ui_text::tr;
 
-use crate::SolveApp;
-use crate::context_menu::act;
-use crate::dialogs::tool_body::{ToolBody, render};
-use crate::dialogs::{Dialog, Kind};
-use crate::dialogs_appearance;
-use crate::model_curve_pick::is_curve_command;
-use crate::tool_form::{Accessory, Field};
-use crate::ui_kit::{self, Action, Confirm, Item};
+use serde_json::json;
 
-const EXTRA: &str = "curve_color";
+use crate::SolveApp;
+use crate::dialogs_appearance;
+use crate::ui_kit;
+
+/// Stored per-curve override, when the feature has one.
+pub fn stored_color(feature: &Feature) -> Option<[u8; 3]> {
+    match &feature.kind {
+        FeatureKind::ModelCurve { color, .. } => *color,
+        _ => None,
+    }
+}
+
+/// Model-curve feature ids from a selection list.
+pub fn feature_ids_from_items(items: &[Sel], doc: &solidcraft_engine::doc::Document) -> Vec<u64> {
+    let mut ids = Vec::new();
+    for s in items {
+        match s {
+            Sel::ModelCurve { name } => {
+                if let Some(f) = doc.find_feature(name)
+                    && matches!(f.kind, FeatureKind::ModelCurve { .. })
+                    && !ids.contains(&f.id)
+                {
+                    ids.push(f.id);
+                }
+            }
+            Sel::Feature { id } => {
+                if let Some(f) = doc.feature(*id)
+                    && matches!(f.kind, FeatureKind::ModelCurve { .. })
+                    && !ids.contains(id)
+                {
+                    ids.push(*id);
+                }
+            }
+            _ => {}
+        }
+    }
+    ids
+}
+
+/// Model-curve feature ids from the current selection (viewport and browser).
+pub fn selected_curve_features(app: &SolveApp) -> Vec<u64> {
+    feature_ids_from_items(&app.session.selection, &app.session.doc)
+}
 
 /// The colour a model curve draws when not selected: preference override, else theme construction.
 pub fn display_rgb(app: &SolveApp, override_color: Option<[u8; 3]>) -> [u8; 3] {
@@ -34,180 +67,6 @@ pub fn display_rgb(app: &SolveApp, override_color: Option<[u8; 3]>) -> [u8; 3] {
 pub fn color32(app: &SolveApp, override_color: Option<[u8; 3]>) -> Color32 {
     let [r, g, b] = display_rgb(app, override_color);
     Color32::from_rgb(r, g, b)
-}
-
-fn feature_color(feature: &solidcraft_engine::doc::Feature) -> Option<[u8; 3]> {
-    match &feature.kind {
-        FeatureKind::ModelCurve { color, .. } => *color,
-        _ => None,
-    }
-}
-
-/// Model-curve feature ids from the current selection (and browser picks of curve rows).
-pub fn selected_curve_features(app: &SolveApp) -> Vec<u64> {
-    let mut ids = Vec::new();
-    for s in &app.session.selection {
-        if let Sel::ModelCurve { name } = s
-            && let Some(f) = app.session.doc.features.iter().find(|f| f.name == *name && matches!(f.kind, FeatureKind::ModelCurve { .. }))
-            && !ids.contains(&f.id)
-        {
-            ids.push(f.id);
-        }
-    }
-    for s in &app.session.selection {
-        if let Sel::Feature { id } = s
-            && let Some(f) = app.session.doc.feature(*id)
-            && matches!(f.kind, FeatureKind::ModelCurve { .. })
-            && !ids.contains(id)
-        {
-            ids.push(*id);
-        }
-    }
-    ids
-}
-
-fn merge_extra_color(extra: &mut serde_json::Map<String, Value>, color: Option<[u8; 3]>) {
-    match color {
-        Some(c) => extra.insert(EXTRA.into(), json!(c)),
-        None => extra.remove(EXTRA),
-    };
-}
-
-pub(crate) fn fill_dialog_from_feature(d: &mut Dialog, feature: &solidcraft_engine::doc::Feature) {
-    merge_extra_color(&mut d.extra, feature_color(feature));
-}
-
-pub(crate) fn color_for_command(d: &Dialog) -> Option<Value> {
-    let Kind::Construct { command, .. } = &d.kind else {
-        return None;
-    };
-    if !is_curve_command(command) {
-        return None;
-    }
-    Some(d.extra.get(EXTRA).cloned().unwrap_or(Value::Null))
-}
-
-pub(crate) fn dialog_rows(host: &mut impl ToolBody, app: &mut SolveApp, d: &mut Dialog) -> bool {
-    let Kind::Construct { command, .. } = &d.kind else {
-        return false;
-    };
-    if !is_curve_command(command) {
-        return false;
-    }
-    let theme = Tokens::get().construction_geom;
-    let theme_rgb = [theme.r(), theme.g(), theme.b()];
-    let default_rgb = app.preferences.model_curve_colour.unwrap_or(theme_rgb);
-    let mut rgb = d
-        .extra
-        .get(EXTRA)
-        .and_then(|v| serde_json::from_value::<[u8; 3]>(v.clone()).ok())
-        .unwrap_or(default_rgb);
-    let mut custom = d.extra.contains_key(EXTRA);
-    let label = tr!("dialog.model_curve_colour");
-    let mut enter = false;
-    let mode_labels = [tr!("prefs.model_curve_colour_theme"), tr!("prefs.model_curve_colour_custom")];
-    let mut mode = usize::from(custom);
-    enter |= render(host, [Field::segments("curve_colour_mode", &label, &mut mode, &mode_labels, &[])]);
-    if mode == 0 && custom {
-        d.extra.remove(EXTRA);
-        custom = false;
-        enter = true;
-    } else if mode == 1 && !custom {
-        merge_extra_color(&mut d.extra, Some(default_rgb));
-        rgb = default_rgb;
-        custom = true;
-        enter = true;
-    }
-    if custom {
-        let mut activated = false;
-        let before = rgb;
-        enter |= render(host, [Field::accessory("curve_colour_picker", Accessory::ColorWheel { label: &label, rgb: &mut rgb, activated: &mut activated })]);
-        if rgb != before {
-            merge_extra_color(&mut d.extra, Some(rgb));
-            enter = true;
-        }
-        let mut reset = false;
-        enter |= render(host, [Field::action("curve_colour_reset", tr!("dialog.model_curve_colour_reset"), true, &mut reset)]);
-        if reset {
-            d.extra.remove(EXTRA);
-            enter = true;
-        }
-    }
-    enter
-}
-
-/// A viewport or browser menu entry: Curve Colour…
-pub fn menu_item(_app: &SolveApp, features: &[u64]) -> Item {
-    act("ui.curveColor", tr!("ui.curve_colour"), "construction")
-        .with(json!({ "features": features }))
-        .on(!features.is_empty())
-}
-
-#[derive(Clone)]
-pub(crate) struct Prompt {
-    session: u64,
-    features: Vec<u64>,
-    rgb: [u8; 3],
-    custom: bool,
-}
-
-pub(crate) fn ask(app: &mut SolveApp, features: Vec<u64>) {
-    if features.is_empty() {
-        app.set_status(tr!("ui.curve_colour_select_first"), true);
-        return;
-    }
-    let theme = Tokens::get().construction_geom;
-    let theme_rgb = [theme.r(), theme.g(), theme.b()];
-    let default_rgb = app.preferences.model_curve_colour.unwrap_or(theme_rgb);
-    let rgb = features
-        .iter()
-        .filter_map(|id| app.session.doc.feature(*id))
-        .find_map(|f| feature_color(f))
-        .unwrap_or(default_rgb);
-    let custom = features.iter().filter_map(|id| app.session.doc.feature(*id)).any(|f| feature_color(f).is_some());
-    app.menu.curve_color = Some(Prompt { session: app.session.uid, features, rgb, custom });
-}
-
-pub(crate) fn asking(app: &SolveApp) -> bool {
-    app.menu.curve_color.is_some()
-}
-
-pub(crate) fn show(app: &mut SolveApp, ctx: &egui::Context) {
-    let Some(mut prompt) = app.menu.curve_color.take().filter(|p| p.session == app.session.uid) else {
-        return;
-    };
-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-        return;
-    }
-    let title = tr!("ui.curve_colour");
-    let (closed, action) = Confirm::new(egui::Id::unique("sc_curve_colour"), "construction", &title)
-        .actions("OK", "Cancel", None)
-        .show(ctx, true, |ui| {
-            let labels = [tr!("prefs.model_curve_colour_theme"), tr!("prefs.model_curve_colour_custom")];
-            let mut mode = usize::from(prompt.custom);
-            if ui_kit::settings_segments(ui, &title, &mut mode, &labels) {
-                prompt.custom = mode == 1;
-            }
-            if prompt.custom {
-                let response = ui_kit::color_field(ui, &mut prompt.rgb);
-                let _ = response;
-            }
-            if ui.button(tr!("dialog.model_curve_colour_reset")).clicked() {
-                prompt.custom = false;
-            }
-        });
-    if closed || action == Action::Cancel {
-        return;
-    }
-    if action == Action::Ok {
-        let color = if prompt.custom { Some(prompt.rgb) } else { None };
-        let params = json!({ "features": prompt.features, "color": color });
-        if let Err(error) = app.run("curve.set_color", params) {
-            app.set_status(crate::friendly_error("curve.set_color", &error), true);
-        }
-        return;
-    }
-    app.menu.curve_color = Some(prompt);
 }
 
 pub(crate) fn appearance_settings(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
@@ -254,9 +113,8 @@ pub(crate) fn appearance_settings(app: &mut SolveApp, ui: &mut egui::Ui, label_w
 
 #[cfg(test)]
 mod tests {
-    use super::display_rgb;
+    use super::*;
     use crate::scenario::Harness;
-    use serde_json::json;
 
     #[test]
     fn preference_default_overrides_theme_when_curve_has_no_colour() {
@@ -264,5 +122,22 @@ mod tests {
         h.call("ui.prefs", json!({"model_curve_colour": [10, 20, 30]}));
         assert_eq!(display_rgb(&h.app, None), [10, 20, 30]);
         assert_eq!(display_rgb(&h.app, Some([1, 2, 3])), [1, 2, 3]);
+    }
+
+    #[test]
+    fn feature_ids_from_model_curve_and_feature_selection() {
+        let mut s = solidcraft_engine::Session::default();
+        s.execute(
+            "curve.line",
+            &serde_json::json!({"start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}}),
+        )
+        .unwrap();
+        let name = s.doc.features.last().unwrap().name.clone();
+        let id = s.doc.features.last().unwrap().id;
+        assert_eq!(
+            feature_ids_from_items(&[Sel::ModelCurve { name: name.clone() }], &s.doc),
+            vec![id]
+        );
+        assert_eq!(feature_ids_from_items(&[Sel::Feature { id }], &s.doc), vec![id]);
     }
 }

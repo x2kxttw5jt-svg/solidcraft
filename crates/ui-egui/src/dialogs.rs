@@ -9363,9 +9363,6 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             if let Some(t) = t {
                 p.insert("t".into(), json!(t));
             }
-            if let Some(color) = crate::model_curve_color::color_for_command(d) {
-                p.insert("color".into(), color);
-            }
             (*command, Value::Object(p))
         }
         Kind::ConstructAuto { .. } => return Err(auto::refusal(d)),
@@ -10231,7 +10228,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         Kind::Gusset(k) => return crate::dialogs_gusset::commands(app, k, &d.inputs, &d.extra),
         Kind::FramePlate(k) => return crate::dialogs_frame_plate::commands(app, k, &d.inputs, &d.extra),
         Kind::CapturePosition(k) => return crate::dialogs_capture::commands(app, k),
-        Kind::Appearance(k) => return Ok(crate::dialogs_appearance::commands(k, &d.inputs)),
+        Kind::Appearance(k) => return Ok(crate::dialogs_appearance::commands(k, &d.inputs, &app.session.doc)),
         Kind::Motion(k) => return crate::dialogs_motion::commands(app, k, &d.inputs),
         Kind::Part(k) => return crate::dialogs_parts::commands(app, k, &d.inputs),
         Kind::PartSize(k) => return crate::dialogs_part_size::commands(app, k),
@@ -12712,7 +12709,6 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     d
                 }
             };
-            crate::model_curve_color::fill_dialog_from_feature(&mut d, &f);
             d
         }
         FeatureKind::ConstructionPoint { def: solidcraft_engine::doc::construct::PointDef::AlongPath { path, t } } => {
