@@ -3,6 +3,8 @@
 
 use serde_json::{Value, json};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
+use solidcraft_geom::PlaneGeom;
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
@@ -32,6 +34,32 @@ pub(super) fn has_profile_edges(p: &Value) -> bool {
     p.get("profile_body").is_some_and(|b| !b.is_null()) || p.get("profile_edges").is_some_and(|e| !e.is_null())
 }
 
+/// Where an extrude from model edges starts and which way is positive, for previews and `operation: auto`.
+pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
+    const STEP_MM: f64 = 0.1;
+    let cmd = "solid.extrude";
+    if !has_profile_edges(p) {
+        return None;
+    }
+    let body_name = str_(p, "profile_body")?;
+    let picks = profile_edge_points(p, cmd).ok()?;
+    if picks.is_empty() {
+        return None;
+    }
+    let st = s.model.state();
+    let mb = st.body(body_name)?;
+    let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
+    let chain = solidcraft_kernel::chain(&mb.body, &points).ok()?;
+    let plane = planar_chain(&mb.body, &chain, cmd).ok()?;
+    let mut n = plane.normal();
+    let count = points.len() as f64;
+    let base = points.iter().fold(Vec3::ZERO, |a, p| a + *p) / count;
+    let outward = base + n * STEP_MM;
+    if matches!(mb.body.classify_point(outward), Ok(solidcraft_kernel::PointClass::Inside)) {
+        n = -n;
+    }
+    Some((base, n))
+}
 /// Refuse mixed profile inputs.
 pub(super) fn refuse_mixed_profile_inputs(p: &Value, cmd: &str) -> Result<()> {
     if !has_profile_edges(p) {
@@ -62,23 +90,21 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
     let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
     let chain = solidcraft_kernel::chain(&mb.body, &points).map_err(|e| bad(cmd, e.to_string()))?;
     let closed = solidcraft_kernel::chain_closes(&mb.body, &chain);
-    let plane = support_plane(&mb.body, &chain, cmd)?;
-    let planar = edges_lie_on_plane(&mb.body, &plane, &chain);
+    let planar = planar_chain(&mb.body, &chain, cmd).is_ok();
     let want_thin = p.get("thin").and_then(Value::as_bool) == Some(true);
     let want_surface = p.get("surface").and_then(Value::as_bool) == Some(true);
     let open = !closed;
-    if open && !want_thin && !want_surface {
+    if open && planar && !want_thin && !want_surface {
         return Err(bad(
             cmd,
             "an open chain of edges needs a thin extrude (`thin: true`) or a surface extrude (`surface: true`); closed planar loops can make a solid",
         ));
     }
-    if !planar && !open && !want_thin && !want_surface {
-        return Err(bad(
-            cmd,
-            "a non-planar closed loop cannot be extruded as a solid profile yet; use `thin: true` or `surface: true`, or pick edges that lie in one plane",
-        ));
-    }
+    let plane = if planar {
+        planar_chain(&mb.body, &chain, cmd)?
+    } else {
+        approximate_plane(&points, cmd)?
+    };
     let (sketch, curve_ids) = sketch_with_projected_edges(s, body, &plane, &points, cmd)?;
     let surface = want_surface || (open && !want_thin);
     let thin = if want_thin || (open && !surface) {
@@ -110,7 +136,7 @@ fn edges_lie_on_plane(body: &solidcraft_kernel::Body, plane: &Plane, chain: &[(u
     body.planar_edges(plane, &edge_indices(chain)).into_iter().all(|pieces| pieces.is_some())
 }
 
-fn support_plane(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], cmd: &str) -> Result<Plane> {
+fn planar_chain(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], cmd: &str) -> Result<Plane> {
     let mut face_votes: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
     for (e, _) in chain {
         for f in edge_faces(body, *e) {
@@ -127,6 +153,20 @@ fn support_plane(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], cmd: &
         return Ok(plane);
     }
     Err(bad(cmd, "the picked edges do not lie on one planar face; use `thin: true` or `surface: true` for a non-planar chain"))
+}
+
+fn approximate_plane(points: &[Vec3], cmd: &str) -> Result<Plane> {
+    if points.len() < 3 {
+        return Err(bad(cmd, "pick at least three edges for a non-planar chain"));
+    }
+    let origin = points.iter().fold(Vec3::ZERO, |a, p| a + *p) / points.len() as f64;
+    let mut n = Vec3::ZERO;
+    for i in 0..points.len() {
+        let a = points[i] - origin;
+        let b = points[(i + 1) % points.len()] - origin;
+        n = n + a.cross(b);
+    }
+    <Plane as PlaneGeom>::from_normal(origin, n).ok_or_else(|| bad(cmd, "could not place a sketch for the non-planar edge chain"))
 }
 
 fn sketch_with_projected_edges(s: &mut Session, body: &str, plane: &Plane, edge_points: &[Vec3], cmd: &str) -> Result<(u64, Vec<String>)> {

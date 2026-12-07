@@ -44,6 +44,7 @@ pub mod datum;
 #[cfg(test)]
 mod datum_tests;
 mod delete_face;
+mod edge_region_extrude;
 mod distance;
 mod draft_corners;
 pub use solidcore_ops::endpoint_incidence;
@@ -309,6 +310,7 @@ pub use bridge::bridge;
 pub use bridge::chain;
 pub use bridge::chain_closes;
 pub use bridge::connected_chain_of_edges;
+pub use edge_region_extrude::{extrude_edge_chain_sheet, extrude_edge_region_solid, region_faces};
 pub use bridge::curve_chain_of_edges;
 pub use selection_chain::adjacent_edge_ring;
 pub use selection_chain::corner_edge_adjacency;
