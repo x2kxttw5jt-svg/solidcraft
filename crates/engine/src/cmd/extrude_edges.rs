@@ -57,7 +57,8 @@ pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, V
     if matches!(mb.body.classify_point(outward), Ok(solidcraft_kernel::PointClass::Inside)) {
         n = -n;
     }
-    Some((base, n))
+    let axis = super::features::extrude_probe_normal(s, p, n).unwrap_or(n);
+    Some((base, axis))
 }
 
 /// Refuse mixed profile inputs.

@@ -109,6 +109,27 @@ fn closed_edge_loop_into_body_auto_operation_is_cut() {
 }
 
 #[test]
+fn edge_extrude_along_vector_into_body_auto_operation_is_cut() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    p["along"] = json!([0.0, 0.0, -1.0]);
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("cut"));
+}
+
+#[test]
+fn edge_extrude_along_vector_reversed_auto_operation_is_join() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    p["along"] = json!([0.0, 0.0, -1.0]);
+    p["direction"] = json!("negative");
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("join"));
+}
+
+#[test]
 fn extrude_from_edges_with_auto_operation_makes_a_solid() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
