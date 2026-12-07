@@ -5722,12 +5722,8 @@ impl FeatureKind {
             "SplitFaceFeature" => "split_face",
             "ConstructionAxis" => "construction_axis",
             "ConstructionPoint" => "construction_point",
-<<<<<<< HEAD
             "CoordinateSystem" => "coordinate_system",
-            "ModelLine" | "ModelSpline" | "ModelArc" => "model_curve",
-=======
             "ModelLine" | "ModelSpline" | "ModelArc" | "ModelHelix" => "model_curve",
->>>>>>> 363c3bb854 (Add helix model curve with analytic eval and STEP B-spline export)
             "MoveFeature" => "move",
             "ScaleFeature" => "scale",
             "OffsetFacesFeature" => "offset_face",
