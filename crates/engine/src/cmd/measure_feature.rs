@@ -83,14 +83,14 @@ fn parse_direction(s: &Session, v: &Value) -> Result<MeasureDirection> {
 }
 
 /// `inspect.measure` preview items: resolve construction picks to typed items with stable body names.
-fn preview_measure_items(s: &Session, items: &[Value]) -> Result<Vec<Value>, String> {
-    let st = s.world_state().map_err(|e| e.to_string())?;
+fn preview_measure_items(s: &Session, items: &[Value]) -> Result<Vec<Value>> {
+    let st = s.world_state()?;
     items
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            let g = super::construct::geo(s, Some(v), CMD, &format!("items[{i}]")).map_err(|e| e.to_string())?;
-            solidcraft_doc::construct::measure_item_json(&st, &g).map_err(|e| e.to_string())
+            let g = super::construct::geo(s, Some(v), CMD, &format!("items[{i}]"))?;
+            solidcraft_doc::construct::measure_item_json(&st, &g).map_err(|e| bad(CMD, e.to_string()))
         })
         .collect()
 }
