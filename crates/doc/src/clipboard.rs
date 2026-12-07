@@ -775,7 +775,7 @@ mod clone_tests {
     #[test]
     fn remapping_in_place_keeps_mirror_datum_and_distinguishes_body_and_feature_sources() {
         use crate::construct::{DatumItem, DatumRef};
-        let datum = DatumRef { path: vec![4, 9], item: DatumItem::XY };
+        let datum = DatumRef::origin(vec![4, 9], DatumItem::XY);
         let mut doc = crate::Document::new("Mirror");
         let id = doc
             .add_feature(

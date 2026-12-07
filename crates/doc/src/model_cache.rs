@@ -2287,6 +2287,9 @@ mod tests {
                     extent: serde_json::from_value(json!({"distance": "20"})).unwrap(),
                     operation: Operation::NewBody,
                     targets: Vec::new(),
+                    profile_body: None,
+                    profile_edges: Vec::new(),
+                    surface: false,
                 },
                 None,
             )
