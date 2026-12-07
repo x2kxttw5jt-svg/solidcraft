@@ -545,7 +545,7 @@ fn extrude_along_unit(s: &Session, along: &ExtrudeAlong, cmd: &str) -> Option<Ve
     u.normalized().filter(|d| d.is_finite())
 }
 
-/// [`extrude_base`] uses this for auto-operation and preview probes. `None` means use the
+/// [`extrude_axis`] uses this for auto-operation and preview probes. `None` means use the
 /// profile or edge-plane `fallback` normal (outward for model edges). `direction` / reverse flip
 /// travel via [`extrude_reach`], not this axis.
 pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> Option<Vec3> {
@@ -553,10 +553,11 @@ pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> O
     if p.get("along").is_none() {
         return None;
     }
-    if let Ok(sk) = feature_sketch(s, p, "Extrude") {
-        if let Ok(Some(along)) = along_param(s, sk, p, CMD) {
-            return extrude_along_unit(s, &along, CMD);
-        }
+  let sketch = feature_sketch(s, p, "Extrude")
+        .ok()
+        .or_else(|| super::extrude_edges::has_profile_edges(p).then_some(0))?;
+    if let Ok(Some(along)) = along_param(s, sketch, p, CMD) {
+        return extrude_along_unit(s, &along, CMD);
     }
     let v = p.get("along")?;
     if let Ok(d) = axis_dir_form(v) {
@@ -570,7 +571,8 @@ pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> O
 
 /// Where an extrude starts and which way is positive: a point inside the (first) profile or
 /// face, and the unit direction material is probed along ([`extrude_probe_normal`] when `along` is set).
-fn extrude_base(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
+/// Base point and positive extrude axis for previews, auto-operation probes, and the value arrow.
+pub fn extrude_axis(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
     if let Some(fp) = p.get("face").or_else(|| p.get("faces").and_then(Value::as_array).and_then(|faces| faces.first())).and_then(vec3) {
         let n = super::face::face_normal_in(s, fp, str_(p, "face_body"))?;
         let axis = extrude_probe_normal(s, p, n).unwrap_or(n);
@@ -616,7 +618,7 @@ fn extrude_base(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
 /// round for the negative direction.
 pub fn extrude_reach(s: &Session, p: &Value) -> Option<f64> {
     if let Some(to) = p.get("to") {
-        let (base, n) = extrude_base(s, p)?;
+        let (base, n) = extrude_axis(s, p)?;
         let h = match object_target(s, to, base, n, s.active_component)? {
             ObjectTarget::Point(t) => (t - base).dot(n),
             ObjectTarget::Level(h) => h,
@@ -689,7 +691,7 @@ fn auto_operation_in(s: &Session, p: &Value, st: &solidcraft_doc::ModelState, fr
             hidden_face = hidden_face_body(s, sketch);
             started_on = face_body_reached(s, sketch).ok().flatten().filter(|_| hidden_face.is_none());
         }
-        extrude_base(s, p)?
+        extrude_axis(s, p)?
     };
     // The extrude starts at its From Object or start offset, not at the profile: probe from
     // there (#467). To an object it then reaches only from that start.

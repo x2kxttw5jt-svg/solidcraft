@@ -98,6 +98,7 @@ pub use cmd::auto_operation;
 pub use cmd::command_specs;
 pub use cmd::dimension_roles;
 pub use cmd::drawing_export::{PrintedPdf, print_pdf};
+pub use cmd::extrude_axis;
 pub use cmd::extrude_reach;
 pub use cmd::feature_to_object_target;
 pub use cmd::find_command;

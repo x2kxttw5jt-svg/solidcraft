@@ -110,7 +110,7 @@ impl StraightPreview {
             .as_ref()
             .is_none_or(|cache| cache.revision != app.session.revision || !Arc::ptr_eq(&cache.document, &app.session.doc) || cache.inputs != *inputs)
         {
-            self.cached = prepare(app, inputs);
+            self.cached = prepare(app, inputs, params);
         }
         let cache = self.cached.as_ref()?;
         let mut scene = GpuScene::default();
@@ -206,7 +206,7 @@ impl StraightPreview {
     }
 }
 
-fn prepare(app: &SolveApp, inputs: &[Sel]) -> Option<Cached> {
+fn prepare(app: &SolveApp, inputs: &[Sel], params: &Value) -> Option<Cached> {
     let state = crate::open_meshing::session_world(&app.session);
     let mut surfaces = Vec::new();
     let mut budget = 65_536usize;
@@ -244,6 +244,22 @@ fn prepare(app: &SolveApp, inputs: &[Sel]) -> Option<Cached> {
             let sides = walls(&edges, sketch.plane.normal(), &|_| true)?;
             surfaces.push(Surface { normal: sketch.plane.normal(), triangles, edges, sides });
         }
+    } else if inputs.iter().all(|input| matches!(input, Sel::Edge { .. }))
+        && solidcraft_engine::extrude_axis(&app.session, params).is_some()
+    {
+        let (_, axis) = solidcraft_engine::extrude_axis(&app.session, params)?;
+        let mut edges = Vec::new();
+        for input in inputs {
+            let Sel::Edge { body, index, .. } = input else { return None };
+            let mesh = state.body(body)?.mesh();
+            let edge = mesh.edges.get(*index)?;
+            if edge.len() < 2 {
+                return None;
+            }
+            edges.push([edge[0], edge[edge.len() - 1]]);
+        }
+        let sides = walls(&edges, axis, &|_| true)?;
+        surfaces.push(Surface { normal: axis, triangles: Vec::new(), edges, sides });
     } else if inputs.iter().all(|input| matches!(input, Sel::Face { .. })) {
         let mut vertices: HashMap<usize, (Vec<Vec3>, f64)> = HashMap::new();
         // One pass over each selected body's triangles, rather than one full scan per pick.
