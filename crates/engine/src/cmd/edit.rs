@@ -3985,7 +3985,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         parameters.entry("stays_surface").or_insert_with(|| json!(stays));
     }
     if let FeatureKind::ModelCurve { color: stored, .. } = &old.kind
-        && matches!(cid, "curve.line" | "curve.spline" | "curve.arc")
+        && matches!(cid, "curve.line" | "curve.spline" | "curve.arc" | "curve.helix")
         && let Some(parameters) = params.as_object_mut()
         && !parameters.contains_key("color")
         && let Some(color) = stored

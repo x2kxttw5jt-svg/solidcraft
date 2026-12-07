@@ -184,6 +184,7 @@ mod step_in;
 mod step_out;
 #[cfg(test)]
 mod step_wire_tests;
+mod step_helix_tests;
 mod stitch_split;
 mod surface_extend;
 mod surface_kind;

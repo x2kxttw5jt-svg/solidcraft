@@ -32,6 +32,7 @@ pub mod construct;
 pub mod csv;
 pub mod curve;
 pub mod curve_end;
+pub mod curve_helix;
 pub mod model_curve_projection;
 pub mod display_opacity;
 pub mod display_quality;

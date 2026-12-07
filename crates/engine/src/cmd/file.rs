@@ -876,7 +876,7 @@ fn add_read_step(
     let layers: Vec<Option<String>> = sf.import.bodies.iter().map(|b| b.layer.clone()).collect();
     let surface_bodies = surfaced_bodies(&sf.import, &body_names);
     let (id, placed) = import::add_in_component(s, sf.kind, &fname, body_names, &sf.invisible, &layers, &cname, tree, options.seed_metadata)?;
-    let active_before = s.doc.active_component();
+    let active_before = s.active_component;
     if placed.component != active_before {
         s.execute("component.activate", &json!({"component": placed.component}))?;
     }

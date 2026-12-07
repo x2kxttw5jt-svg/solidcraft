@@ -18,6 +18,8 @@ pub enum WireShape {
     Line { start: P3, end: P3 },
     Arc { start: P3, through: P3, end: P3 },
     Spline { fit: Vec<P3> },
+    /// A B-spline curve with explicit knots (for example a fitted helix).
+    Bspline(BSplineCurve),
     Polyline(Vec<P3>),
 }
 
@@ -413,6 +415,7 @@ fn shape_to_curve(shape: &WireShape) -> R<Curve> {
         WireShape::Line { start, end } => trimmed_line(*start, *end),
         WireShape::Arc { start, through, end } => trimmed_arc(*start, *through, *end)?,
         WireShape::Spline { fit } => Curve::BSpline(Box::new(spline_to_bspline(fit)?)),
+        WireShape::Bspline(b) => Curve::BSpline(Box::new(b.clone())),
         WireShape::Polyline(pts) => {
             if pts.len() < 2 || pts.len() > MAX_POLYLINE_POINTS {
                 return Err("polyline points".into());

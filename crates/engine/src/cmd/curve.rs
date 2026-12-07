@@ -5,6 +5,7 @@
 //! `{sketch, point}` or any other construction point reference (`construct::geo`).
 
 use serde_json::Value;
+use solidcraft_doc::{AxisRef, Expr};
 use solidcraft_doc::FeatureKind;
 use solidcraft_doc::curve::{MAX_CURVE_POINTS, ModelCurveDef};
 
@@ -13,7 +14,7 @@ use super::construct::geo;
 use super::features::add_feature;
 use crate::cmd::inspect::color_param;
 use crate::params::bad;
-use crate::schema::curve::{ArcParams, CurveColorResult, LineParams, SplineParams};
+use crate::schema::curve::{ArcParams, CurveColorResult, HelixParams, LineParams, SplineParams};
 use crate::schema::features::FeatureResult;
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Session};
@@ -21,6 +22,7 @@ use crate::{Result, Session};
 const LINE_CONTRACT: TypedContract<LineParams> = TypedContract::new();
 const SPLINE_CONTRACT: TypedContract<SplineParams> = TypedContract::new();
 const ARC_CONTRACT: TypedContract<ArcParams> = TypedContract::new();
+const HELIX_CONTRACT: TypedContract<HelixParams> = TypedContract::new();
 
 const POINT: &str = "vertex, construction point, sketch point or {point: [x, y, z]}";
 
@@ -46,6 +48,15 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&ARC_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("start, through, end: point refs (a vertex, a construction point, a sketch point, or {point: [x, y, z]} in mm); color?: as for curve.line; name? The circular arc from start through `through` to end, in the model, not inside a sketch. A sweep or loft can follow it."),
+    CommandSpec::new("curve.helix", "3D Helix", crate::checked!("curve.helix", helix))
+        .begins_edit()
+        .at("SOLID", "CONSTRUCT")
+        .icon("helix")
+        .contract(&HELIX_CONTRACT)
+        .output(output_schema_for::<FeatureResult>)
+        .params(
+            "base: point on the helix axis; axis_ref?: as for revolve/coil; axis_point?: axis direction from base when axis_ref is omitted; radius; exactly two of pitch, turns and height; clockwise?, start_angle?; appearance fields as for curve.line. STEP export fits a B-spline within helix_step_fit_tolerance_mm on the design (default 0.001 mm).",
+        ),
     CommandSpec::new("curve.set_color", "Curve Color", crate::checked!("curve.set_color", set_color))
         .at("SOLID", "CONSTRUCT")
         .icon("construction")
@@ -131,6 +142,56 @@ fn arc(s: &mut Session, p: &Value) -> Result<Value> {
     let through = geo(s, p.get("through"), cmd, "through")?;
     let end = geo(s, p.get("end"), cmd, "end")?;
     add_feature(s, p, merge_color_on_create(p, cmd, ModelCurveDef::Arc { start, through, end })?)
+}
+
+fn helix(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "curve.helix";
+    let base = geo(s, p.get("base"), cmd, "base")?;
+    let axis_ref = match p.get("axis_ref") {
+        None => None,
+        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| bad(cmd, "`axis_ref` is not a valid axis reference"))?),
+    };
+    let axis_point = match p.get("axis_point") {
+        None => None,
+        Some(v) => Some(geo(s, Some(v), cmd, "axis_point")?),
+    };
+    if axis_ref.is_none() && axis_point.is_none() {
+        return Err(bad(cmd, "`axis_ref` or `axis_point` is required"));
+    }
+    let radius = p
+        .get("radius")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(cmd, "`radius` is required (a length expression)"))?;
+    let pitch = optional_expr(p.get("pitch"));
+    let turns = optional_expr(p.get("turns"));
+    let height = optional_expr(p.get("height"));
+    let count = [pitch.as_ref(), turns.as_ref(), height.as_ref()].iter().filter(|v| v.is_some()).count();
+    if count != 2 {
+        return Err(bad(cmd, "exactly two of `pitch`, `turns` and `height` are required"));
+    }
+    let clockwise = p.get("clockwise").and_then(Value::as_bool).unwrap_or(false);
+    let start_angle = optional_expr(p.get("start_angle"));
+    let def = ModelCurveDef::Helix {
+        base,
+        axis_ref,
+        axis_point,
+        radius: Expr::new(radius),
+        pitch,
+        turns,
+        height,
+        clockwise,
+        start_angle,
+    };
+    add_feature(s, p, merge_color_on_create(p, cmd, def)?)
+}
+
+fn optional_expr(v: Option<&Value>) -> Option<Expr> {
+    v.and_then(|v| match v {
+        Value::Null => None,
+        Value::String(s) => Some(Expr::new(s.clone())),
+        Value::Number(n) => Some(Expr::new(n.to_string())),
+        _ => None,
+    })
 }
 
 fn model_curve_feature_ids(s: &Session, cmd: &str, p: &Value) -> Result<Vec<u64>> {

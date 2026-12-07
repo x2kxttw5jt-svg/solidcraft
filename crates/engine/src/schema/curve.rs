@@ -36,6 +36,32 @@ pub struct SplineParams {
     pub common: ConstructionCommon,
 }
 
+/// Add a helix model curve.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct HelixParams {
+    pub base: GeoRefParam,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis_ref: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis_point: Option<GeoRefParam>,
+    pub radius: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clockwise: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_angle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
+    #[serde(flatten, deserialize_with = "feature_common")]
+    pub common: ConstructionCommon,
+}
+
 /// Add a circular arc in the model from `start` through `through` to `end`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]

@@ -423,6 +423,10 @@ fn transform_wire_shape(shape: &solidcore_step::wireframe::WireShape, m: &M4) ->
             end: transform_point(m, *end),
         },
         WireShape::Spline { fit } => WireShape::Spline { fit: fit.iter().map(|p| transform_point(m, *p)).collect() },
+        WireShape::Bspline(b) => WireShape::Bspline(solidcore_step::geom::BSplineCurve {
+            points: b.points.iter().map(|p| transform_point(m, *p)).collect(),
+            ..b.clone()
+        }),
         WireShape::Polyline(pts) => WireShape::Polyline(pts.iter().map(|p| transform_point(m, *p)).collect()),
     }
 }
