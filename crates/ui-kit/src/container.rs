@@ -618,8 +618,21 @@ impl Container {
         pivot: egui::Align2,
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::InnerResponse<R> {
+        Self::navigation_card_order(ctx, id, anchor, pivot, egui::Order::Middle, add)
+    }
+
+    /// Like [`navigation_card`], on the given egui layer (use [`egui::Order::Foreground`] for HUDs
+    /// that must register clicks before the viewport's full-area interact in the same frame).
+    pub fn navigation_card_order<R>(
+        ctx: &Context,
+        id: Id,
+        anchor: egui::Pos2,
+        pivot: egui::Align2,
+        order: egui::Order,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::InnerResponse<R> {
         let container = Self::new(ctx, Surface::Navigation);
-        container.area(id).movable(false).pivot(pivot).fixed_pos(anchor).order(egui::Order::Middle).show(ctx, |ui| {
+        container.area(id).movable(false).pivot(pivot).fixed_pos(anchor).order(order).show(ctx, |ui| {
             let frame = container.frame(ctx, Tokens::get().overlay, Side::Left).inner_margin(Tokens::get().space_4);
             container.show_frame(ui, frame, ctx.content_rect(), |ui| super::scope(ui, add)).inner
         })

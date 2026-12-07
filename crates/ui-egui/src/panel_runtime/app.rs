@@ -1860,6 +1860,10 @@ impl crate::SolveApp {
         let prepared = self.prepare_workspace_panels(ui, render_domain, true);
         self.shell.content = Some(render_domain);
         if render_domain.is_positive() && render_domain.is_finite() {
+            self.viewport.rect = Some(render_domain);
+            if !crate::render_workspace::active(self) {
+                crate::edge_chain_bar::show(self, ui);
+            }
             crate::preview::update(self, ui.ctx());
             let mut scene = ui.new_child(egui::UiBuilder::new().id_salt("universal_panel_viewport").max_rect(render_domain));
             scene.set_clip_rect(scene.clip_rect().intersect(render_domain));

@@ -5991,9 +5991,6 @@ impl SolveApp {
         // actively receiving identifier-editing input (#24011).
         params_dialog::publish_if_typing(self, ui.ctx());
         self.universal_workspace_ui(ui);
-        if !render_workspace::active(self) {
-            edge_chain_bar::show(self, ui);
-        }
         semantic_content::finalize(self, ui.ctx());
         browser::editors(self, ui);
         if render_workspace::active(self) {

@@ -11067,6 +11067,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         ui.ctx().request_repaint();
     }
     if let Some(p) = hover.filter(|_| inside && !finger_double_tap) {
+        let model_click = resp.clicked() && !crate::shell::covered(app, p);
         let pen_select = resp.clicked_by(egui::PointerButton::Primary) && crate::pencil::is_pen_release(app.pen_release, p);
         if app.tool.is_some() && !freehand {
             crate::tools::on_hover(app, &proj, p, mods.shift);
@@ -11129,7 +11130,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         // A side button pressed under the held middle one is CATIA's turn or zoom (#14589): its
         // release picks nothing, accepts no dimension and opens no menu.
         let (left_chord, right_chord) = side_chord_presses(app, ui);
-        let reference_pick = (resp.clicked() || resp.double_clicked())
+        let reference_pick = (model_click || resp.double_clicked())
             && !left_chord
             && !midpoint_geometry
             && !held
@@ -11140,7 +11141,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         // clicked into until a click picks something (#10428).
         if !held
             && app.tool.is_none()
-            && (resp.clicked() || (resp.contains_pointer() && ui.input(|i| i.pointer.primary_pressed())))
+            && (model_click || (resp.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) && !crate::shell::covered(app, p)))
             && let Some(dialog) = app.dialog.as_mut().filter(|d| !d.awaiting_pick)
         {
             dialog.restore_value_focus = true;
@@ -11151,8 +11152,9 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
             && !reference_pick
             && !joint_handle_pointer
             && !app.viewport.draw_drag_handled
+            && !crate::shell::covered(app, p)
             && crate::dim_view::accept_outside_click(app);
-        if resp.clicked()
+        if model_click
             && !left_chord
             && !finish_tap
             && !ink_color_pick
