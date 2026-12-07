@@ -25,7 +25,7 @@ fn measure_feature_distance_drives_extrude() {
 
 #[test]
 fn measure_feature_construct_ref_preview_round_trip() {
-    let mut s = Session::new();
+    let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
     let top = json!({"face": [20.0, 15.0, 20.0]});
     let bottom = json!({"face": [20.0, 15.0, 0.0]});
@@ -45,7 +45,7 @@ fn measure_feature_construct_ref_preview_round_trip() {
 
 #[test]
 fn measure_feature_body_in_browser_group() {
-    let mut s = Session::new();
+    let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "A"})).unwrap();
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "corner": [30, 0, 0], "body_name": "B", "operation": "join"})).unwrap();
     run(&mut s, "browser.group", json!({"folder": "bodies", "name": "Group1", "items": ["A", "B"]})).unwrap();
@@ -62,7 +62,7 @@ fn measure_feature_body_in_browser_group() {
 
 #[test]
 fn measure_feature_vertex_and_face_construct_refs() {
-    let mut s = Session::new();
+    let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
     let vtx = json!({"vertex": [0.0, 0.0, 0.0]});
     let face = json!({"face": [10.0, 5.0, 5.0]});

@@ -2867,7 +2867,7 @@ fn arc3d_with_a_radius_or_diameter_keeps_its_ends_and_holds_its_size() {
     run(&mut s, "sketch.create3d", json!({"curve": true}));
     let sketch = s.active_sketch.unwrap();
     for (size, through, long) in [
-        (json!({"radius": 8}), [5.0, 1.0, 0.0], false),
+        (json!({"radius": 8}), [5.0_f64, 1.0, 0.0], false),
         (json!({"diameter": 16}), [5.0, -1.0, 0.0], false),
         (json!({"radius": "4 mm * 2"}), [5.0, 20.0, 0.0], true),
     ] {
