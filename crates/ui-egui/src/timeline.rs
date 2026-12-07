@@ -400,6 +400,8 @@ pub(crate) fn edit_label(kind: TimelineKind) -> (&'static str, &'static str) {
 
 pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
     match k {
+        // A 3D sketch that stands for its curves shows as a curve.
+        FeatureKind::Sketch { sketch, .. } if sketch.view.curve => "spline",
         FeatureKind::Sketch { .. } => "sketch",
         // A cut reads apart from a join in History (#16273).
         FeatureKind::Extrude { operation: solidcraft_engine::doc::Operation::Cut, .. } => "extrude_cut",
@@ -741,7 +743,10 @@ pub(crate) fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
     let refined_weld = matches!(&feature.kind, FeatureKind::Stitch { form_seam: Some(_), .. });
     let mut v = Vec::new();
     if !refined_weld {
-        let (edit, icon) = edit_label(TimelineKind::of(&feature.kind));
+        let (edit, icon) = match feature.kind.sketch_folder() {
+            Some("curves") => (tr!(app, "ui.edit_curve"), "spline"),
+            _ => edit_label(TimelineKind::of(&feature.kind)),
+        };
         v.push(rule.one(Item::action("ui.editFeature", edit, icon).with(json!({ "feature": id }))));
     }
     if matches!(feature.kind, FeatureKind::Sketch { .. }) {

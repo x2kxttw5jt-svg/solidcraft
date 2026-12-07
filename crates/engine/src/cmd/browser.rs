@@ -89,7 +89,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("folder")
         .contract(&GROUP_CONTRACT)
         .output(output_schema_for::<BrowserGroupMade>)
-        .params("folder?: bodies|sketches|construction; component?: id (default 0); parent?: group id (the new group nests in it, taking its component and folder; at most 8 levels); name?; items?: [keys] (they leave other groups)"),
+        .params("folder?: bodies|sketches|curves|construction; component?: id (default 0); parent?: group id (the new group nests in it, taking its component and folder; at most 8 levels); name?; items?: [keys] (they leave other groups)"),
     CommandSpec::new("browser.ungroup", "Ungroup", crate::checked!("browser.ungroup", ungroup))
         .icon("folder")
         .contract(&UNGROUP_CONTRACT)
@@ -176,7 +176,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("reorder")
         .contract(&ORDER_CONTRACT)
         .output(output_schema_for::<BrowserOrdered>)
-        .params("folder: bodies|sketches|construction|components, component?, order: [keys (strings) and top-level group ids (numbers)] (display order; for `components`, the ids of the components placed in it)"),
+        .params("folder: bodies|sketches|curves|construction|components, component?, order: [keys (strings) and top-level group ids (numbers)] (display order; for `components`, the ids of the components placed in it)"),
     CommandSpec::new("browser.show_hidden_at", "Show Hidden Body Under Cursor", crate::checked!("browser.show_hidden_at", show_hidden_at))
         .icon("eye")
         .contract(&SHOW_HIDDEN_AT_CONTRACT)
@@ -190,7 +190,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         "visible: bool; items?: [sketch id (a number) or name | body name | construction name | joint name | O|X|Y|Z|XY|XZ|YZ] (text is a name first, so a body named 1 is that body; text that names nothing is read as an id); \
          or joints?: [joint id or name] (their glyphs; they still constrain and move parts); \
          or features?: [feature id or name] (the bodies they made; path?: [occurrence ids] for only that placement's); \
-         or folder?: bodies|sketches|construction|origin|joints|all (all of it; showing also shows its browser folders and groups, and `all` takes in the occurrence hides too); \
+         or folder?: bodies|sketches|curves|construction|origin|joints|all (all of it; showing also shows its browser folders and groups, and `all` takes in the occurrence hides too); \
          or tree_folders?: [browser folder or group key: c0/bodies, o:4/sketches, o:4/origin, c0/g7, c0/joints, c0/canvases, c0/point_clouds] (the folder or group itself: its items keep their own state; component origin items use o:4/origin/XY etc. in items), \
          contents?: bool (with tree_folders of groups only: also the groups inside them and every item in them, in one step); \
          or paths?: [[occurrence ids]] (exact placements and descendants), isolate?: bool (with paths or items of bodies, and visible:true: everything else is hidden, other placements as placements); \
@@ -253,7 +253,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(output_schema_for::<BrowserFoldResult>)
         .params(
         "path?: [occurrence ids] (that placement and its descendants); component?: id (that component's own folders); \
-         folder?: bodies|sketches|construction (that folder and its groups, scoped by path or component); \
+         folder?: bodies|sketches|curves|construction (that folder and its groups, scoped by path or component); \
          group?: id (that group and its nested subgroups, optionally scoped by path or component); \
          omit all for the whole tree, including folders that start closed (Origin, Named Views, Features). \
          Display only: open/closed rows are not saved in the design and are not an undo step → open, open_by_default, closed_by_default",
@@ -265,7 +265,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&FOLD_CONTRACT)
         .output(output_schema_for::<BrowserFoldResult>)
         .params(
-        "path?: [occurrence ids] (that placement's branch); component?: id; folder?: bodies|sketches|construction; group?: id; \
+        "path?: [occurrence ids] (that placement's branch); component?: id; folder?: bodies|sketches|curves|construction; group?: id; \
          omit all for the whole tree: every placement, folder and group at every level. The row it starts from (the design row for the whole tree) stays open, so its first level remains visible. \
          Display only; not an undo step → open, open_by_default, closed_by_default",
     ),
@@ -282,12 +282,12 @@ pub static COMMANDS: &[CommandSpec] = &[
     ),
 ];
 
-const FOLDERS: [&str; 3] = ["bodies", "sketches", "construction"];
+const FOLDERS: [&str; 4] = ["bodies", "sketches", "curves", "construction"];
 
 fn folder_of(p: &Value, cmd: &str) -> Result<String> {
     match str_(p, "folder") {
         Some(f) if FOLDERS.contains(&f) => Ok(f.to_string()),
-        _ => Err(bad(cmd, "`folder` must be bodies, sketches or construction")),
+        _ => Err(bad(cmd, "`folder` must be bodies, sketches, curves or construction")),
     }
 }
 
@@ -1100,7 +1100,14 @@ fn visibility(s: &mut Session, p: &Value) -> Result<Value> {
         }
         (Some(_), Some(_)) => return Err(bad(cmd, "give `items` or `folder`, not both")),
         (Some("bodies"), None) => s.world_state()?.bodies.iter().map(|b| Shown::Body(b.name.clone())).collect(),
-        (Some("sketches"), None) => s.model.state().sketches.iter().map(|x| Shown::Sketch(x.feature)).collect(),
+        (Some(folder @ ("sketches" | "curves")), None) => s
+            .model
+            .state()
+            .sketches
+            .iter()
+            .filter(|x| s.doc.feature(x.feature).and_then(|f| f.kind.sketch_folder()) == Some(folder))
+            .map(|x| Shown::Sketch(x.feature))
+            .collect(),
         (Some("construction"), None) => s.doc.features.iter().filter(|f| f.kind.is_construction()).map(|f| Shown::Origin(f.name.clone())).collect(),
         (Some("origin"), None) => crate::origins::ITEMS.iter().map(|o| Shown::Origin(o.to_string())).collect(),
         (Some("joints"), None) => s.doc.assembly.joints.iter().map(|j| Shown::Joint(j.id)).collect(),
@@ -1114,7 +1121,7 @@ fn visibility(s: &mut Session, p: &Value) -> Result<Value> {
             all.extend(s.doc.assembly.joints.iter().map(|j| Shown::Joint(j.id)));
             all
         }
-        (Some(f), None) => return Err(bad(cmd, format!("unknown folder `{f}` (bodies, sketches, construction, origin, joints, all)"))),
+        (Some(f), None) => return Err(bad(cmd, format!("unknown folder `{f}` (bodies, sketches, curves, construction, origin, joints, all)"))),
         (None, Some(_)) => {
             let keys = item_keys(p, cmd)?;
             if keys.is_empty() {
@@ -1253,10 +1260,10 @@ fn group_contents(s: &Session, keys: &[String], cmd: &str) -> Result<(Vec<String
                         };
                         body(&name).then_some(Shown::Body(name))
                     }
-                    "sketches" => item
+                    folder @ ("sketches" | "curves") => item
                         .parse::<u64>()
                         .ok()
-                        .filter(|id| s.doc.feature(*id).is_some_and(|f| matches!(f.kind, FeatureKind::Sketch { .. })))
+                        .filter(|id| s.doc.feature(*id).is_some_and(|f| f.kind.sketch_folder() == Some(folder)))
                         .map(Shown::Sketch),
                     _ => item
                         .parse::<u64>()
@@ -1403,7 +1410,7 @@ fn toggle_category(s: &mut Session, cmd: &str, names: &[String], sketches: bool)
 /// `sketches` the Sketches folder, and groups of theirs), and the construction items outside
 /// `names` those keys hide, which stay hidden on their own.
 fn category_folders(s: &Session, names: &[String], sketches: bool) -> (Vec<String>, Vec<String>) {
-    let folders: &[&str] = if sketches { &["construction", "sketches"] } else { &["construction"] };
+    let folders: &[&str] = if sketches { &["construction", "sketches", "curves"] } else { &["construction"] };
     let ours = |key: &str| {
         let Some(last) = key.rsplit('/').next() else { return false };
         folders.contains(&last)
@@ -1482,8 +1489,8 @@ fn fold_scope(s: &Session, p: &Value, cmd: &str) -> Result<FoldScope> {
         None
     };
     if has_folder {
-        let raw = p.get("folder").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`folder` must be bodies, sketches or construction"))?;
-        let folder = FOLDERS.into_iter().find(|f| *f == raw).ok_or_else(|| bad(cmd, "`folder` must be bodies, sketches or construction"))?;
+        let raw = p.get("folder").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`folder` must be bodies, sketches, curves or construction"))?;
+        let folder = FOLDERS.into_iter().find(|f| *f == raw).ok_or_else(|| bad(cmd, "`folder` must be bodies, sketches, curves or construction"))?;
         let (prefix, comp) = match (&path, component) {
             (Some(path), _) => (occurrence_fold_key(path), s.occurrence_placement(path)?.component),
             (None, Some(id)) => (format!("c{id}"), id),
@@ -1526,7 +1533,7 @@ fn folder_has_items(s: &Session, component: u64, folder: &str) -> bool {
     has_groups
         || match folder {
             "bodies" => s.model.state().bodies.iter().any(|b| s.doc.model_body_component(b) == component),
-            "sketches" => s.doc.features.iter().any(|f| f.component == component && matches!(f.kind, FeatureKind::Sketch { .. })),
+            "sketches" | "curves" => s.doc.features.iter().any(|f| f.component == component && f.kind.sketch_folder() == Some(folder)),
             "construction" => s.doc.features.iter().any(|f| f.component == component && f.kind.is_construction()),
             _ => false,
         }

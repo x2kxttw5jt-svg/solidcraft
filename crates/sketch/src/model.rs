@@ -878,6 +878,11 @@ pub struct SketchView {
     /// 3D sketch: drawing may leave the sketch plane.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub three_d: bool,
+    /// A 3D sketch that stands for the curves it holds: the Browser lists it in a component's
+    /// Curves folder and the History shows it as a curve, not a sketch. Its curves are ordinary
+    /// 3D sketch curves, so every tool that takes sketch curves takes them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub curve: bool,
     /// Curves are drawn in their own colours while this sketch is being edited, instead of
     /// constraint-status colours. Finished sketches always use their own colours.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

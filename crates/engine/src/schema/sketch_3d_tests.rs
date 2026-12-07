@@ -283,7 +283,7 @@ fn replies_match_the_output_schema() {
 #[test]
 fn create3d_reply_matches_its_schema_and_a_plane_is_no_key() {
     let mut s = Session { param_check: ParamCheck::Warn, ..Session::default() };
-    for p in [json!({}), json!({"name": "Rail"}), json!({"name": null, "view": null})] {
+    for p in [json!({}), json!({"name": "Rail"}), json!({"name": null, "view": null}), json!({"curve": true})] {
         let made = s.execute("sketch.create3d", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
         assert!(made["sketch"].as_u64().is_some() && made["sketching_view"].as_u64().is_some(), "{made}");
         matches(output_schema_for::<Create3dResult>(), "sketch.create3d", &made);

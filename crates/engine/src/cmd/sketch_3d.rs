@@ -49,7 +49,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("sketch3d")
         .contract(&CREATE3D_CONTRACT)
         .output(output_schema_for::<Create3dResult>)
-        .params("name?; view?: open Model view id (defaults to focused or most recent Model). Starts a 3D sketch with no plane to choose: a new sketch with 3D Sketch on, opened for editing, so sketch.line3d, sketch.spline3d, sketch.arc3d and sketch.point3d draw in it at once. It rests on the active component's XY origin plane and its curves may leave that plane. One undo step"),
+        .params("name?; view?: open Model view id (defaults to focused or most recent Model); curve?: bool (default false: a sketch that stands for its curves, listed in the Browser's Curves folder and shown in the History as a curve; named Curve1, Curve2… by default). Starts a 3D sketch with no plane to choose: a new sketch with 3D Sketch on, opened for editing, so sketch.line3d, sketch.spline3d, sketch.arc3d and sketch.point3d draw in it at once. It rests on the active component's XY origin plane and its curves may leave that plane. One undo step"),
     CommandSpec::new("sketch.line3d", "3D Line", crate::checked!("sketch.line3d", line3d))
         .icon("line")
         .enabled(in_sketch_3d)
@@ -80,7 +80,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&ARC3D_CONTRACT)
         .output(output_schema_for::<Curves3dResult>)
         .params(concat!(
-            "start, through, end: [x,y,z] world points (coordinates numbers or expressions as for sketch.line3d): an exact circular arc through them, from start through through to end (needs 3D Sketch on). Stored exactly (centre, radius, angles), so path consumers can treat it as a true arc",
+            "start, through, end: [x,y,z] world points (coordinates numbers or expressions as for sketch.line3d): an exact circular arc through them, from start through through to end (needs 3D Sketch on). Stored exactly (centre, radius, angles), so path consumers can treat it as a true arc. radius? or diameter? (a length; not both): the arc has that size, held by a radius dimension with a parameter of its own; the ends stay and through only sets the side it bends to (refused when the size cannot reach between the ends). start_tangent? (a 3D curve's end, such as `w1.end`, in place of start and through): the arc continues that curve from its end, tangent (G1) to it, and ends on end; with a radius or diameter too, end only says how far round it goes. One input per slot, so the arc is never over-defined; a combination with no arc is refused with the reason",
             created_doc!()
         )),
     CommandSpec::new("sketch.blend_curve3d", "3D Blend Curve", crate::checked!("sketch.blend_curve3d", blend_curve3d))
@@ -355,9 +355,17 @@ fn create3d(s: &mut Session, p: &Value) -> Result<Value> {
             keys.insert(key.into(), value.clone());
         }
     }
+    let curve = match p.get("curve") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad(cmd, "`curve` must be true or false"))?,
+    };
+    if curve && !keys.contains_key("name") {
+        keys.insert("name".into(), Value::String(s.doc.unique_name("Curve")));
+    }
     let made = super::sketch::sketch_on_plane(s, &Value::Object(keys), solidcraft_doc::PlaneRef::Origin { name: "XY".into() }, None)?;
     sketch_store::update(s, made.sketch, |_, _, sk| {
         sk.view.three_d = true;
+        sk.view.curve = curve;
         Ok(())
     })?;
     reply(cmd, Create3dResult { sketching_view: made.sketching_view, sketch: made.sketch, name: made.name, param_warnings: Vec::new() })
@@ -433,7 +441,25 @@ fn arc3d(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "sketch.arc3d";
     let inverse = inverse_owner_frame(s, p, cmd)?;
     let target = sketch_store::target(s, p, cmd)?;
-    let given: Vec<(&Value, String)> = ["start", "through", "end"]
+    let size = arc_size(p, cmd)?;
+    // The arc's start is a point or the end of a curve it continues, tangent to it: one or the
+    // other, so the start is never given twice.
+    let tangent = match p.get("start_tangent") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(CurveEnd::read(v).ok_or_else(|| bad(cmd, format!("`start_tangent` {CURVE_END_MUST}")))?),
+    };
+    if tangent.is_some() {
+        for key in ["start", "through"] {
+            if p.get(key).is_some_and(|v| !v.is_null()) {
+                return Err(bad(
+                    cmd,
+                    format!("`start_tangent` sets the arc's start and its direction there: leave out `{key}` (give `radius` or `diameter` for its size)"),
+                ));
+            }
+        }
+    }
+    let keys: &[&str] = if tangent.is_some() { &["end"] } else { &["start", "through", "end"] };
+    let given: Vec<(&Value, String)> = keys
         .iter()
         .map(|k| {
             let shape = format!("`{k}` must be a point [x, y, z]");
@@ -443,15 +469,111 @@ fn arc3d(s: &mut Session, p: &Value) -> Result<Value> {
     let pts = points3(s, cmd, &given, &inverse)?;
     let ((id, placed), info) = edit(s, p, cmd, false, |sk, doc| {
         needs_3d(sk, cmd)?;
-        let at: Vec<Vec3> = pts.iter().map(|(at, _)| *at).collect();
+        let mut at: Vec<Vec3> = pts.iter().map(|(at, _)| *at).collect();
+        let radius = match &size {
+            Some((expr, diameter)) => {
+                let key = arc_size_key(*diameter);
+                let value = doc.eval(expr, solidcraft_doc::expr::Kind::Length).map_err(|e| bad(cmd, format!("{key}: {e}")))?;
+                let radius = if *diameter { value * 0.5 } else { value };
+                if !(radius > 1e-9 && radius < 1e8) {
+                    return Err(bad(cmd, format!("{key} must be positive")));
+                }
+                Some((radius_expr(expr, *diameter), radius))
+            }
+            None => None,
+        };
+        // Which of the given points are where the arc is: a point that only says the side or how
+        // far round the arc goes is moved onto it, and is not held where it was given.
+        let mut held_at: Vec<usize> = Vec::new();
+        match &tangent {
+            Some(end) => {
+                let w = sk.wires.iter().find(|w| w.id == end.curve).ok_or_else(|| bad(cmd, format!("`{}` is not a 3D curve of the sketch", end.curve)))?;
+                if w.space != WireSpace::Component {
+                    return Err(bad(cmd, format!("`{}` stays in the world while a new arc follows its component: draw it again to continue it", end.curve)));
+                }
+                let which = if end.at_end { WireEnd::End } else { WireEnd::Start };
+                let (from, leaving) = w.end_leaving(which).ok_or_else(|| bad(cmd, format!("`{}` has no direction at that end", end.curve)))?;
+                let toward = at.first().copied().ok_or_else(|| bad(cmd, "`end` must be a point [x, y, z]"))?;
+                at = solidcraft_sketch::tangent_arc_points(from, leaving, toward, radius.as_ref().map(|(_, r)| *r)).map_err(|why| bad(cmd, why))?.to_vec();
+                if radius.is_none() {
+                    held_at.push(2);
+                }
+            }
+            None => {
+                if let Some((_, r)) = &radius {
+                    if pts.get(1).is_some_and(|(_, e)| e.is_some()) {
+                        return Err(bad(cmd, "`through` follows parameters while the size sets where the arc bends: give one or the other"));
+                    }
+                    let (Some(start), Some(hint), Some(end)) = (at.first().copied(), at.get(1).copied(), at.get(2).copied()) else {
+                        return Err(bad(cmd, "a 3D arc needs `start`, `through` and `end`"));
+                    };
+                    let through = solidcraft_sketch::arc_through_for_radius(start, hint, end, *r).map_err(|why| bad(cmd, why))?;
+                    if let Some(slot) = at.get_mut(1) {
+                        *slot = through;
+                    }
+                    held_at.extend([0, 2]);
+                } else {
+                    held_at.extend([0, 1, 2]);
+                }
+            }
+        }
         let id = sk.add_drawn_arc_in(&at, WireSpace::Component)?;
-        let held: Vec<(WirePoint, Option<PointExprs3>)> =
-            pts.iter().enumerate().map(|(index, (_, e))| (WirePoint { wire: id.clone(), index }, e.clone())).collect();
+        // Each given point's expressions, where the arc keeps that point.
+        let offset = if tangent.is_some() { 2 } else { 0 };
+        let held: Vec<(WirePoint, Option<PointExprs3>)> = pts
+            .iter()
+            .enumerate()
+            .map(|(i, (_, e))| (i + offset, e))
+            .filter(|(index, _)| held_at.contains(index))
+            .map(|(index, e)| (WirePoint { wire: id.clone(), index }, e.clone()))
+            .collect();
         let mut placed = join_in(sk, doc, target, std::slice::from_ref(&id))?;
         placed.extend(place_points(sk, cmd, &held)?);
+        if let Some(end) = &tangent {
+            // A drawn 3D line stays tangent to the arc; the arc's start is joined to the curve's
+            // end as any drawn end is.
+            if sk.is_drawn_line(&end.curve) {
+                let kind = WireConstraintKind::Tangent { line: end.curve.clone(), arc: id.clone(), line_end: usize::from(end.at_end), arc_end: 0 };
+                placed.push(sk.add_wire_constraint(kind)?);
+            }
+        }
+        if let Some((expr, r)) = radius {
+            let param = doc.new_model_param(&expr, "mm")?;
+            placed.push(sk.add_wire_dimension(WireConstraintKind::Radius { arc: id.clone(), value: r }, Some(param), false)?);
+        }
         Ok((id, placed))
     })?;
     reply(cmd, Curves3dResult { curves: vec![id], sketch: info, constraints: placed, created: None, param_warnings: Vec::new() })
+}
+
+/// The name of the size key an arc was given.
+fn arc_size_key(diameter: bool) -> &'static str {
+    if diameter { "diameter" } else { "radius" }
+}
+
+/// `sketch.arc3d`'s size, when it has one: the expression of `radius` or `diameter`, and whether
+/// it is the diameter. Both given is refused, as two sizes would conflict.
+fn arc_size(p: &Value, cmd: &str) -> Result<Option<(String, bool)>> {
+    let read = |key: &str| -> Result<Option<String>> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Number(n)) => n.as_f64().filter(|v| v.is_finite()).map(|v| Some(v.to_string())).ok_or_else(|| bad(cmd, format!("`{key}` must be a length"))),
+            Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(text.clone())),
+            Some(_) => Err(bad(cmd, format!("`{key}` must be a length: a number or an expression"))),
+        }
+    };
+    match (read("radius")?, read("diameter")?) {
+        (Some(_), Some(_)) => Err(bad(cmd, "give the arc's `radius` or its `diameter`, not both")),
+        (Some(r), None) => Ok(Some((r, false))),
+        (None, Some(d)) => Ok(Some((d, true))),
+        (None, None) => Ok(None),
+    }
+}
+
+/// The radius expression of a size: a diameter's is halved, so the dimension and its parameter
+/// keep following what was typed.
+fn radius_expr(expr: &str, diameter: bool) -> String {
+    if diameter { format!("({expr}) / 2") } else { expr.to_string() }
 }
 
 /// `sketch.blend_curve3d` (#7831): one curve from end `a` of a 3D curve to end `b` of another,

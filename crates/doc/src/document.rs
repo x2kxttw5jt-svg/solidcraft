@@ -5421,6 +5421,16 @@ impl FeatureKind {
         )
     }
 
+    /// The Browser folder a sketch is listed in: a 3D sketch that stands for its curves
+    /// ([`solidcraft_sketch::SketchView::curve`]) is in Curves, any other sketch in Sketches.
+    /// `None` for a feature that is no sketch.
+    pub fn sketch_folder(&self) -> Option<&'static str> {
+        match self {
+            FeatureKind::Sketch { sketch, .. } => Some(if sketch.view.curve { "curves" } else { "sketches" }),
+            _ => None,
+        }
+    }
+
     /// A sheet metal feature (its result depends on the sheet metal rules).
     pub fn is_sheet(&self) -> bool {
         matches!(

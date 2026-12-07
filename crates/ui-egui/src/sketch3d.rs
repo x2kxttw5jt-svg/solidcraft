@@ -42,6 +42,8 @@ thread_local! {
     static BLEND_FIRST: RefCell<Option<CurveEnd>> = const { RefCell::new(None) };
     /// The curve end under the cursor while the 3D Blend Curve tool is on.
     static BLEND_HOVER: RefCell<Option<CurveEnd>> = const { RefCell::new(None) };
+    /// The curve end a 3D Arc with a tangent start continues, once clicked.
+    static ARC_TANGENT: RefCell<Option<CurveEnd>> = const { RefCell::new(None) };
 }
 
 /// The 3D Blend Curve tool's command: it takes two curve ends, not points.
@@ -234,6 +236,90 @@ fn set_chain(cmd: Option<&'static str>, pts: Vec<Vec3>) {
     CHAIN.with(|c| *c.borrow_mut() = (cmd, pts));
 }
 
+/// Start the curve being drawn again: its points and a tangent start taken (the arc's slots
+/// changed, so the clicks so far meant something else).
+pub(crate) fn reset_chain() {
+    CHAIN.with(|c| c.borrow_mut().1.clear());
+    ARC_TANGENT.with(|t| *t.borrow_mut() = None);
+}
+
+/// The tangent start a 3D Arc continues: the end clicked, where it is now, and the direction the
+/// curve runs on past it.
+fn tangent_start(app: &SolveApp) -> Option<(CurveEnd, Vec3)> {
+    let taken = ARC_TANGENT.with(|t| t.borrow().clone())?;
+    let st = crate::open_meshing::session_world(&app.session);
+    let ss = st.sketch(taken.sketch).filter(|_| app.session.active_sketch == Some(taken.sketch))?;
+    let w = ss.sketch.wires.iter().find(|w| w.id == taken.curve)?;
+    let (at, leaving) = w.end_leaving(taken.end)?;
+    Some((CurveEnd { at, ..taken }, leaving))
+}
+
+/// The arc a 3D Arc in a curve would make from the points clicked and `cursor`, by its slots
+/// ([`crate::curve_sketch::ArcOptions`]): `None` while it has none, so the default preview draws.
+fn slotted_arc_preview(app: &SolveApp, pts: &[Vec3], cursor: Vec3) -> Option<Vec<Vec3>> {
+    if !crate::curve_sketch::active(app) {
+        return None;
+    }
+    let options = &app.curve_arc;
+    let radius = options.preview_radius();
+    let three = if options.start == 1 {
+        let (end, leaving) = tangent_start(app)?;
+        solidcraft_engine::sketch::tangent_arc_points(end.at, leaving, cursor, radius).ok()?
+    } else {
+        let r = radius?;
+        let [a, e] = pts else { return None };
+        let through = solidcraft_engine::sketch::arc_through_for_radius(*a, cursor, *e, r).ok()?;
+        [*a, through, *e]
+    };
+    let arc = solidcraft_engine::sketch::arc_from_3_points(three[0], three[1], three[2])?;
+    Some(solidcraft_engine::sketch::arc_polyline(&arc, 0.2))
+}
+
+/// A click of the 3D Arc in a curve whose slots are not three points (true: handled here).
+fn slotted_arc_click(app: &mut SolveApp, proj: &Proj, pos: Pos2, p: Vec3) -> bool {
+    if !crate::curve_sketch::active(app) {
+        return false;
+    }
+    let options = app.curve_arc.clone();
+    let size = options.size_param();
+    if options.start == 1 {
+        let Some((end, _)) = tangent_start(app) else {
+            // The first click takes the curve end the arc continues.
+            match end_at(app, proj, pos) {
+                Some(end) => {
+                    set_chain(Some("sketch.arc3d"), vec![end.at]);
+                    ARC_TANGENT.with(|t| *t.borrow_mut() = Some(end));
+                }
+                None => app.set_status(tr!(app, "ui.curve_arc_pick_end"), true),
+            }
+            return true;
+        };
+        let role = if end.end == WireEnd::Start { "start" } else { "end" };
+        let mut params = json!({"start_tangent": format!("{}.{role}", end.curve), "end": [p.x, p.y, p.z]});
+        if let Some((key, text)) = size {
+            params[key] = json!(text);
+        }
+        let r = app.run("sketch.arc3d", params);
+        report(app, r);
+        reset_chain();
+        return true;
+    }
+    let Some((key, text)) = size else { return false };
+    let mut c = chain();
+    c.push(p);
+    if c.len() >= 3 {
+        // Start, end, then the side the arc bends to.
+        let (a, e, side) = (c[0], c[1], c[2]);
+        let mut params = json!({"start": [a.x, a.y, a.z], "through": [side.x, side.y, side.z], "end": [e.x, e.y, e.z]});
+        params[key] = json!(text);
+        let r = app.run("sketch.arc3d", params);
+        report(app, r);
+        c.clear();
+    }
+    set_chain(Some("sketch.arc3d"), c);
+    true
+}
+
 /// The end of a 3D curve of the sketch being edited that is nearest `pos`, within [`END_REACH`]:
 /// an end of a curve drawn in 3D or of a model edge included in the sketch.
 fn end_at(app: &SolveApp, proj: &Proj, pos: Pos2) -> Option<CurveEnd> {
@@ -396,6 +482,7 @@ pub fn on_click(app: &mut SolveApp, tool: &mut Tool, proj: &Proj, pos: Pos2) -> 
             c.push(p);
             set_chain(Some(tool.cmd), c);
         }
+        "sketch.arc3d" if slotted_arc_click(app, proj, pos, p) => {}
         "sketch.arc.three_point" | "sketch.arc3d" => {
             let mut c = chain();
             c.push(p);
@@ -528,7 +615,10 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) -
             tk.text_dim,
         );
     }
-    if matches!(t.cmd, "sketch.arc.three_point" | "sketch.arc3d") && pts.len() == 2 {
+    if let Some(poly) = (t.cmd == "sketch.arc3d").then(|| hover.and_then(|(h, _)| slotted_arc_preview(app, &pts, h))).flatten() {
+        let screen: Vec<Pos2> = poly.into_iter().filter_map(|p| proj.to_screen(p)).collect();
+        painter.add(Shape::line(screen, stroke));
+    } else if matches!(t.cmd, "sketch.arc.three_point" | "sketch.arc3d") && pts.len() == 2 {
         // The arc the third click would finish: from the first point to the second, through the cursor.
         let poly = match hover.map(|(h, _)| h) {
             Some(h) => match solidcraft_engine::sketch::arc_from_3_points(pts[0], h, pts[1]) {

@@ -101,8 +101,8 @@ pub(crate) struct Hits {
     sketch: Option<u64>,
     pub(crate) search: Search,
     /// The matching rows of each placement (the design itself at the empty path): their keys
-    /// in Bodies, Sketches and Construction.
-    rows: HashMap<Vec<u64>, [HashSet<String>; 3]>,
+    /// in Bodies, Sketches, Curves and Construction.
+    rows: HashMap<Vec<u64>, [HashSet<String>; 4]>,
     /// The placements listed: the matching ones and every one that holds a match.
     placements: HashSet<Vec<u64>>,
     /// The placements that match themselves.
@@ -113,15 +113,16 @@ pub(crate) struct Hits {
     joints: HashSet<u64>,
     canvases: HashSet<u64>,
     features: HashMap<Vec<u64>, HashSet<u64>>,
-    /// Matching browser group ids of each placement, in Bodies, Sketches and Construction.
-    groups: HashMap<Vec<u64>, [HashSet<u64>; 3]>,
+    /// Matching browser group ids of each placement, in Bodies, Sketches, Curves and Construction.
+    groups: HashMap<Vec<u64>, [HashSet<u64>; 4]>,
 }
 
 fn folder_index(folder: &str) -> usize {
     match folder {
         "bodies" => 0,
         "sketches" => 1,
-        _ => 2,
+        "curves" => 2,
+        _ => 3,
     }
 }
 
@@ -185,8 +186,11 @@ impl Hits {
                     continue;
                 }
                 Kind::Body => 0,
-                Kind::Sketch => 1,
-                Kind::Construction => 2,
+                Kind::Sketch => {
+                    let curve = f.key.parse::<u64>().ok().and_then(|id| hits.doc.feature(id)).and_then(|f| f.kind.sketch_folder());
+                    folder_index(curve.unwrap_or("sketches"))
+                }
+                Kind::Construction => 3,
             };
             hits.holds.insert(f.path.clone());
             if let Some(keys) = hits.rows.entry(f.path.clone()).or_default().get_mut(folder) {
@@ -319,7 +323,7 @@ fn kinds_present(app: &SolveApp) -> Vec<Kind> {
         Kind::Joint => !doc.assembly.joints.is_empty(),
         Kind::Canvas => !doc.canvases.is_empty(),
         Kind::Feature => doc.features.iter().any(|f| !matches!(f.kind, FeatureKind::Sketch { .. }) && !f.kind.is_construction()),
-        Kind::Group => doc.browser_groups.iter().any(|g| matches!(g.folder.as_str(), "bodies" | "sketches" | "construction")),
+        Kind::Group => doc.browser_groups.iter().any(|g| matches!(g.folder.as_str(), "bodies" | "sketches" | "curves" | "construction")),
     };
     Kind::ALL.into_iter().filter(|k| has(*k) || app.tree.search.kinds.contains(k)).collect()
 }

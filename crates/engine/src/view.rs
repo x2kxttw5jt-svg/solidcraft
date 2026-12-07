@@ -1896,9 +1896,11 @@ pub fn sketch_shown_at(s: &Session, id: u64, path: &[u64]) -> bool {
 
 fn sketch_shown_in(s: &Session, id: u64, path: Option<&[u64]>) -> bool {
     let v = &s.visibility;
+    // A curve's sketch is in the Curves folder, any other in Sketches: that folder's eye counts.
+    let folder = s.doc.feature(id).and_then(|f| f.kind.sketch_folder()).unwrap_or("sketches");
     let placement_hidden = match path {
-        None => !s.feature_placement_visible(id) || s.feature_folder_hidden(id, "sketches"),
-        Some(path) => !s.occurrence_visible(path) || s.feature_folder_hidden_at(id, path, "sketches"),
+        None => !s.feature_placement_visible(id) || s.feature_folder_hidden(id, folder),
+        Some(path) => !s.occurrence_visible(path) || s.feature_folder_hidden_at(id, path, folder),
     };
     if s.active_sketch == Some(id) || s.feature_edit_sketch == Some(id) {
         // The open sketch is drawn where it is edited, its copies where their parts are shown.

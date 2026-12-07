@@ -688,6 +688,59 @@ fn live_if_changed(app: &mut SolveApp, k: &mut Ap, inputs: &[SelInput], before: 
     }
 }
 
+/// What Apply To offers: the input takes what it names.
+const APPLY_TO: &[&str] = &["Bodies", "Faces", "Reference geometry", "Curves"];
+/// Apply To's Curves: sketch curves (3D curves too) and model curves.
+const APPLY_TO_CURVES: usize = 3;
+
+/// Apply To: what the input picks. Curves can be chosen with nothing picked yet, so a curve can be
+/// coloured when the tool was opened first.
+fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], drafts: &mut crate::dialogs::ModeDrafts) {
+    let current = if k.curves {
+        APPLY_TO_CURVES
+    } else if k.reference {
+        2
+    } else if k.faces {
+        1
+    } else {
+        0
+    };
+    let mut mode = current;
+    host.show([Field::choice("ap_mode", "Apply To", &mut mode, APPLY_TO)]);
+    if mode == current {
+        return;
+    }
+    let was_curves = k.curves;
+    k.curves = mode == APPLY_TO_CURVES;
+    k.reference = mode == 2;
+    k.faces = mode == 1;
+    k.sketch_curves = false;
+    if (k.reference || k.curves) && k.pbr.is_some() {
+        if let Some(parameters) = k.pbr.take() {
+            k.opaque_parameters = parameters;
+        }
+        k.opacity = k.translucent_opacity;
+    }
+    if k.curves {
+        k.color = crate::model_curve_color::display_rgb(app, None);
+        k.look = None;
+    } else if was_curves {
+        k.color = [196, 199, 204];
+    }
+    k.applied = None;
+    k.live = false;
+    k.note = None;
+    if let Some(input) = inputs.first_mut() {
+        let (label, accept) = match mode {
+            APPLY_TO_CURVES => ("Curves", selection::SKETCH_LINES | MODEL_CURVES | selection::FEATURES),
+            2 => ("Reference geometry", REFERENCE_ACCEPT),
+            1 => ("Faces", FACES),
+            _ => ("Bodies", BODIES),
+        };
+        drafts.replace_pick(input, label, accept);
+    }
+}
+
 fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], before: &LookState) -> bool {
     let style_before = k.line_style_ix;
     let weight_before = k.weight_ix;
@@ -796,6 +849,9 @@ pub(crate) fn rows(
             input.accept = MODEL_CURVES | selection::FEATURES;
         }
     }
+    if k.component.is_none() {
+        apply_to(app, host, k, inputs, drafts);
+    }
     let before = look_state(k);
     if k.curves {
         return curve_rows(app, host, k, inputs, &before);
@@ -809,34 +865,6 @@ pub(crate) fn rows(
         ]);
         if switch {
             k.component = None;
-        }
-    } else {
-        const APPLY_TO: &[&str] = &["Bodies", "Faces", "Reference geometry"];
-        let mut mode = if k.reference { 2 } else if k.faces { 1 } else { 0 };
-        host.show([Field::choice("ap_mode", "Apply To", &mut mode, APPLY_TO)]);
-        let reference = mode == 2;
-        let faces = mode == 1;
-        if reference != k.reference || faces != k.faces {
-            k.reference = reference;
-            k.faces = faces && !reference;
-            k.curves = false;
-            k.sketch_curves = false;
-            if reference && k.pbr.is_some() {
-                if let Some(parameters) = k.pbr.take() {
-                    k.opaque_parameters = parameters;
-                }
-                k.opacity = k.translucent_opacity;
-            }
-            if let Some(input) = inputs.first_mut() {
-                let (label, accept) = if k.reference {
-                    ("Reference geometry", REFERENCE_ACCEPT)
-                } else if k.faces {
-                    ("Faces", FACES)
-                } else {
-                    ("Bodies", BODIES)
-                };
-                drafts.replace_pick(input, label, accept);
-            }
         }
     }
     let previous = (k.color, k.opacity);

@@ -437,6 +437,9 @@ pub(crate) fn shared_presentation(app: &SolveApp) -> Option<crate::panel_runtime
     if !editing(app) {
         return image_tool_presentation(app);
     }
+    if crate::curve_sketch::active(app) {
+        return crate::curve_sketch::presentation(app);
+    }
     if crate::brush_3d::active(app) {
         return Some(crate::panel_runtime::PanelPresentation {
             title: tr!(app, "cmd.sketch.brush_3d").into(),
@@ -475,6 +478,10 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         if image_tool(app) {
             image_tool_body(app, ui);
         }
+        return;
+    }
+    if crate::curve_sketch::active(app) {
+        crate::curve_sketch::body(app, ui);
         return;
     }
     if crate::brush_3d::active(app) {

@@ -125,7 +125,9 @@ pub(crate) fn reveal_sketch(app: &mut SolveApp, id: u64) {
         reveal_in_history(app, id);
         return;
     }
-    let Some(component) = app.session.doc.feature(id).map(|f| f.component) else { return };
+    let Some((component, folder)) = app.session.doc.feature(id).map(|f| (f.component, f.kind.sketch_folder().unwrap_or("sketches"))) else {
+        return;
+    };
     let path = if component == 0 {
         Vec::new()
     } else {
@@ -143,7 +145,7 @@ pub(crate) fn reveal_sketch(app: &mut SolveApp, id: u64) {
     app.tree.reveal_construction = None;
     app.tree.reveal_feature = None;
     app.tree.found = None;
-    open_found_item_rows(app, component, &path, "sketches", &id.to_string());
+    open_found_item_rows(app, component, &path, folder, &id.to_string());
 }
 
 /// Show the Browser and open the root Joints folder.
@@ -753,7 +755,7 @@ fn group_item_shown(
     match (g.folder.as_str(), placed) {
         ("bodies", Some((names, path))) => !v.hidden_bodies.contains(&names.name(key, g.component, path)),
         ("bodies", None) => !v.hidden_bodies.iter().any(|b| b == key),
-        ("sketches", _) => key.parse().is_ok_and(|id| sketch_visible(app, id)),
+        ("sketches" | "curves", _) => key.parse().is_ok_and(|id| sketch_visible(app, id)),
         _ => key.parse().ok().and_then(|id| app.session.doc.feature(id)).is_none_or(|f| !v.hidden_origin.contains(&f.name)),
     }
 }
@@ -790,7 +792,7 @@ fn paste_item(app: &SolveApp, component: u64, scope: &str, folder: &str, group: 
     let mut item = Item::action("ui.paste", "Paste", "paste")
         .key(&crate::ui_kit::chord_label("Ctrl+V"))
         .with(json!({ "component": component, "path": scope_path(scope), "group": group, "folder": folder }));
-    item.enabled = if folder == "sketches" { crate::edit_clipboard::pasting_features(app) } else { crate::edit_clipboard::pasting_bodies(app) };
+    item.enabled = if sketch_like(folder) { crate::edit_clipboard::pasting_features(app) } else { crate::edit_clipboard::pasting_bodies(app) };
     item
 }
 
@@ -799,7 +801,7 @@ pub fn group_items(app: &SolveApp, id: u64, scope: &str) -> Vec<Item> {
     let Some(g) = find_group(app, id) else { return Vec::new() };
     let mut v = Vec::new();
     // Paste beside Rename, as the clipboard sits beside Delete and Rename in every menu.
-    if g.folder == "bodies" || g.folder == "sketches" {
+    if g.folder == "bodies" || sketch_like(&g.folder) {
         v.push(paste_item(app, g.component, scope, &g.folder, Some(id)));
     }
     // A group inside this one, unless it is already as deep as groups go.
@@ -849,7 +851,7 @@ pub fn folder_items(app: &SolveApp, component: u64, folder: &str, scope: &str) -
         v.push(paste_item(app, component, scope, folder, None));
         v.push(Item::action("component.from_bodies", "Create Components from Bodies", "component").with(json!({ "bodies": bodies })));
     }
-    if folder == "sketches" {
+    if sketch_like(folder) {
         v.push(paste_item(app, component, scope, folder, None));
         // The folder's selected sketches, or all of them, go to the part whose face they are on (#10218).
         if !app.session.doc.components.is_empty() && !all.is_empty() {
@@ -864,7 +866,7 @@ pub fn folder_items(app: &SolveApp, component: u64, folder: &str, scope: &str) -
     v.push(Item::sep());
     v.push(Item::action("ui.folderVisible", "Show/Hide", "eye").key("V").with(json!({ "key": format!("{scope}/{folder}") })));
     v.push(Item::action("ui.showAll", "Show All", "eye"));
-    if matches!(folder, "bodies" | "sketches" | "construction") {
+    if matches!(folder, "bodies" | "sketches" | "curves" | "construction") {
         let path = scope_path(scope);
         let fold_params =
             if path.is_empty() { json!({ "component": component, "folder": folder }) } else { json!({ "path": path, "folder": folder }) };
@@ -1027,7 +1029,7 @@ fn groupable_item(app: &SolveApp, target: &Target) -> Option<(u64, &'static str,
         }
         Target::Sketch { id } => {
             let feature = app.session.doc.feature(*id)?;
-            matches!(feature.kind, FeatureKind::Sketch { .. }).then(|| (feature.component, "sketches", id.to_string()))
+            feature.kind.sketch_folder().map(|folder| (feature.component, folder, id.to_string()))
         }
         Target::Plane { id } => {
             let feature = app.session.doc.feature(*id)?;
@@ -1976,9 +1978,16 @@ fn model_body_indices(app: &SolveApp, component: u64) -> Vec<usize> {
     }
 }
 
-fn model_feature_indices(app: &SolveApp, component: u64, sketches: bool) -> Vec<usize> {
+fn model_feature_indices(app: &SolveApp, component: u64, folder: &str) -> Vec<usize> {
     match app.tree.model.as_ref().filter(|model| model.matches(&app.session)) {
-        Some(model) => (if sketches { &model.sketches } else { &model.planes }).get(&component).cloned().unwrap_or_default(),
+        Some(model) => (match folder {
+            "sketches" => &model.sketches,
+            "curves" => &model.curves,
+            _ => &model.planes,
+        })
+        .get(&component)
+        .cloned()
+        .unwrap_or_default(),
         None => app
             .session
             .doc
@@ -1987,7 +1996,10 @@ fn model_feature_indices(app: &SolveApp, component: u64, sketches: bool) -> Vec<
             .take(app.session.doc.marker.unwrap_or(app.session.doc.features.len()))
             .enumerate()
             .filter_map(|(i, f)| {
-                let kind = if sketches { matches!(f.kind, FeatureKind::Sketch { .. }) } else { f.kind.is_construction() };
+                let kind = match f.kind.sketch_folder() {
+                    Some(sketch) => sketch == folder,
+                    None => folder == "construction" && f.kind.is_construction(),
+                };
                 (f.component == component && kind).then_some(i)
             })
             .collect(),
@@ -2375,7 +2387,7 @@ fn component_rows_inner(
             analysis_rows(app, rows, d, acts);
         }
     }
-    for (slot, folder) in root.folders.iter_mut().zip(["bodies", "sketches", "construction"]) {
+    for (slot, folder) in root.folders.iter_mut().zip(FOLDERS) {
         if render && folder != "bodies" {
             continue;
         }
@@ -2634,7 +2646,7 @@ fn occurrence_rows_inner(
     if !render {
         origin_rows_at(app, rows, depth + 1, acts, path);
     }
-    for (slot, folder) in placement.folders.iter_mut().zip(["bodies", "sketches", "construction"]) {
+    for (slot, folder) in placement.folders.iter_mut().zip(FOLDERS) {
         if render && folder != "bodies" {
             continue;
         }
@@ -3638,7 +3650,7 @@ impl Entry {
             } else {
                 f.name.clone()
             },
-            icon: "sketch",
+            icon: if f.kind.sketch_folder() == Some("curves") { "spline" } else { "sketch" },
             tip: None,
             visible: sketch_visible(app, f.id),
             selected: active || app.session.selection.iter().any(|s| matches!(s, Sel::Feature { id } if *id == f.id)),
@@ -3738,8 +3750,10 @@ fn entries(app: &SolveApp, comp: u64, folder: &str) -> Vec<Entry> {
             .filter(|b| !app.session.body_removed_later(&b.name))
             .map(|b| Entry::body(app, b, b.name.clone()))
             .collect(),
-        "sketches" => model_feature_indices(app, comp, true).into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::sketch(app, f)).collect(),
-        _ => model_feature_indices(app, comp, false).into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::plane(app, f)).collect(),
+        "sketches" | "curves" => {
+            model_feature_indices(app, comp, folder).into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::sketch(app, f)).collect()
+        }
+        _ => model_feature_indices(app, comp, "construction").into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::plane(app, f)).collect(),
     }
 }
 
@@ -3804,7 +3818,7 @@ fn set_visible(app: &mut SolveApp, folder: &str, items: &[&Entry], on: bool) {
                     let _ = app.run("browser.visibility", json!({ "items": e.bodies.clone(), "visible": on }));
                 }
             }
-            "sketches" => {
+            "sketches" | "curves" => {
                 if let Ok(id) = e.key.parse() {
                     set_sketch_visible(app, id, on);
                 }
@@ -3820,6 +3834,7 @@ fn folder_label(folder: &str) -> &'static str {
     match folder {
         "bodies" => "Bodies",
         "sketches" => "Sketches",
+        "curves" => "Curves",
         _ => "Construction",
     }
 }
@@ -3828,8 +3843,17 @@ fn folder_static(folder: &str) -> &'static str {
     match folder {
         "bodies" => "bodies",
         "sketches" => "sketches",
+        "curves" => "curves",
         _ => "construction",
     }
+}
+
+/// The component folders the Browser draws, in order: each component's and placement's slots.
+const FOLDERS: [&str; 4] = ["bodies", "sketches", "curves", "construction"];
+
+/// Does this folder hold sketches: Sketches, or Curves (3D sketches that stand for their curves)?
+fn sketch_like(folder: &str) -> bool {
+    matches!(folder, "sketches" | "curves")
 }
 
 /// Whether a component's Bodies folder is folded away, its bodies (and groups) listed straight
@@ -4326,7 +4350,7 @@ fn entry_row(
         }
     }
     if r.double
-        && folder == "sketches"
+        && sketch_like(folder)
         && let Ok(id) = e.key.parse()
     {
         app.edit_sketch_in(id, path.map(|path| (comp, path)));
@@ -4335,14 +4359,14 @@ fn entry_row(
     // With no dialog open, a construction row is selected like any other and renames.
     let shift = rows.ui().input(|i| i.modifiers.shift);
     let mut dialog_pick = r.clicked && app.dialog.is_some() && (folder == "construction" || (folder == "bodies" && !shift));
-    if r.clicked && !(r.double && folder == "sketches") {
+    if r.clicked && !(r.double && sketch_like(folder)) {
         // A body row with a dialog open is a pick, as Combine does (#4452), unless Shift is
         // asking for the rows between this one and the anchor.
         if folder == "construction" || (folder == "bodies" && !shift && app.dialog.is_some()) {
             if let Some(s) = e.sel.clone() {
                 pick_from_browser(app, s);
             }
-        } else if folder == "sketches"
+        } else if sketch_like(folder)
             && !rows.ui().input(|i| i.modifiers.any())
             && let Some(Sel::Feature { id }) = e.sel
             && pick_sketch_into_dialog(app, id)
@@ -4543,7 +4567,7 @@ fn apply_drop(app: &mut SolveApp, d: DropAction) {
                     }
                     app.run("component.move_bodies", params)
                 }
-                "sketches" => {
+                "sketches" | "curves" => {
                     // Ids, as numbers: a string is a sketch's name first, and a sketch may be named like another one's id.
                     let ids: Vec<u64> = keys.iter().filter_map(|k| k.parse().ok()).collect();
                     app.run("component.move_sketches", json!({ "sketches": ids, "component": to }))

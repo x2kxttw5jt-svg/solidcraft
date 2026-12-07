@@ -299,7 +299,7 @@ impl Walk<'_> {
             }
         }
         for g in
-            s.doc.browser_groups.iter().filter(|g| g.component == component && matches!(g.folder.as_str(), "bodies" | "sketches" | "construction"))
+            s.doc.browser_groups.iter().filter(|g| g.component == component && matches!(g.folder.as_str(), "bodies" | "sketches" | "curves" | "construction"))
         {
             self.hit(Kind::Group, &g.name, || (g.id.to_string(), None), path);
         }

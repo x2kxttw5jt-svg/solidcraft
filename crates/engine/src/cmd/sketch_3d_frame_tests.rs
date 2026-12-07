@@ -404,6 +404,11 @@ fn arc3d_hostile_inputs_rollback_full_session() {
         ("sketch.arc3d", json!({"start":[0,0,0],"through":[5,5,0]})), // missing end
         ("sketch.arc3d", json!({"start":[0,0,0],"through":["x",5,0],"end":[10,0,0]})),
         ("sketch.arc3d", json!({"through":[5,5,0],"end":[10,0,0]})), // missing start
+        // A size that cannot reach between the ends, and two sizes at once.
+        ("sketch.arc3d", json!({"start":[0,0,0],"through":[5,1,0],"end":[10,0,0],"radius":4})),
+        ("sketch.arc3d", json!({"start":[0,0,0],"through":[5,1,0],"end":[10,0,0],"radius":8,"diameter":16})),
+        ("sketch.arc3d", json!({"start":[0,0,0],"through":[5,1,0],"end":[10,0,0],"radius":-8})),
+        ("sketch.arc3d", json!({"start":[0,0,0],"through":[5,1,0],"end":[10,0,0],"diameter":true})),
     ] {
         assert!(s.execute(cmd, &p).is_err(), "{cmd}: {p}");
         assert_eq!(s.doc.to_json(), doc);
@@ -541,6 +546,37 @@ fn create3d_paths_carry_a_pipe_and_a_sweep_and_reopen() {
     reopened.refresh();
     check(&reopened);
     assert!(rests_on_xy_with_3d_on(&reopened, path));
+}
+
+#[test]
+fn create3d_curve_is_a_3d_sketch_that_stands_for_its_curves_and_is_still_a_path() {
+    let mut s = Session::default();
+    let first = run(&mut s, "sketch.create3d", json!({"curve": true}));
+    let curve = first["sketch"].as_u64().unwrap();
+    assert_eq!(first["name"], "Curve1", "{first}");
+    let wire = run(&mut s, "sketch.line3d", json!({"points": [[17, 32, 45], [17, 32, 55]]}))["curves"][0].as_str().unwrap().to_string();
+    run(&mut s, "sketch.finish", json!({}));
+    let sk = s.doc.sketch(curve).unwrap();
+    assert!(sk.view.curve && sk.view.three_d, "a curve is a 3D sketch with the curve flag");
+    assert_eq!(run(&mut s, "sketch.create3d", json!({"curve": true}))["name"], "Curve2");
+    run(&mut s, "sketch.finish", json!({}));
+    // A plain 3D sketch is not a curve.
+    let plain = run(&mut s, "sketch.create3d", json!({}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.finish", json!({}));
+    assert!(!s.doc.sketch(plain).unwrap().view.curve);
+    // Its curve is an ordinary 3D sketch curve: a pipe follows it.
+    run(&mut s, "solid.pipe", json!({"path_sketch": curve, "path": [wire], "diameter": 6}));
+    let volume = |s: &Session| solidcraft_kernel::measure(&s.world_state().unwrap().bodies.last().unwrap().body).unwrap().volume;
+    let expected = std::f64::consts::PI * 9.0 * 10.0;
+    assert!((volume(&s) - expected).abs() < 0.05, "{} != {expected}", volume(&s));
+    // Saved and read back, it is still a curve.
+    let restored = solidcraft_doc::format::read(&s.doc.to_json()).unwrap();
+    assert!(restored.sketch(curve).unwrap().view.curve);
+    assert!(!restored.sketch(plain).unwrap().view.curve);
+    // `curve` must be a boolean; a refused call changes nothing.
+    let before = s.doc.to_json();
+    assert!(s.execute("sketch.create3d", &json!({"curve": "yes"})).is_err());
+    assert_eq!(s.doc.to_json(), before);
 }
 
 #[test]
@@ -2820,4 +2856,83 @@ fn blend_curve3d_needs_a_3d_sketch_and_two_curve_ends_and_changes_nothing_when_r
     }
     // The free ends of the two lines can be joined: it closes the path.
     run(&mut s, BLEND, json!({"a": format!("{b}.end"), "b": format!("{a}.start")}));
+}
+
+/// A 3D arc given a radius or a diameter keeps its ends, bends to the side its through point is
+/// on, and holds that size with a radius dimension: on the short arc when the through point is
+/// near the chord, the long one when it is far beyond the centre.
+#[test]
+fn arc3d_with_a_radius_or_diameter_keeps_its_ends_and_holds_its_size() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create3d", json!({"curve": true}));
+    let sketch = s.active_sketch.unwrap();
+    for (size, through, long) in [
+        (json!({"radius": 8}), [5.0, 1.0, 0.0], false),
+        (json!({"diameter": 16}), [5.0, -1.0, 0.0], false),
+        (json!({"radius": "4 mm * 2"}), [5.0, 20.0, 0.0], true),
+    ] {
+        let mut p = json!({"start":[0,0,0],"through":through,"end":[10,0,0]});
+        for (k, v) in size.as_object().unwrap() {
+            p[k.as_str()] = v.clone();
+        }
+        let r = run(&mut s, "sketch.arc3d", p.clone());
+        let id = r["curves"][0].as_str().unwrap().to_string();
+        let sk = s.doc.sketch(sketch).unwrap();
+        let w = &sk.wires[sk.wire_index(&id).unwrap()];
+        let arc = w.arc.unwrap();
+        assert!((arc.radius - 8.0).abs() < 1e-9, "{p}: radius {}", arc.radius);
+        assert!(arc.start.dist(Vec3::ZERO) < 1e-9 && arc.end.dist(Vec3::new(10.0, 0.0, 0.0)) < 1e-9, "{p}: the ends stay");
+        let mid = w.fit[1];
+        assert!((mid.dist(arc.center) - 8.0).abs() < 1e-9, "{p}: the through point is on the arc");
+        assert_eq!(mid.y.signum(), through[1].signum(), "{p}: on the through point's side");
+        let sweep = solidcraft_sketch::arc_sweep(&arc);
+        assert_eq!(sweep > std::f64::consts::PI, long, "{p}: sweep {sweep}");
+        let held = sk.wire_constraints.iter().any(|c| matches!(&c.kind, solidcraft_sketch::WireConstraintKind::Radius { arc: a, value } if *a == id && (*value - 8.0).abs() < 1e-9));
+        assert!(held, "{p}: a radius dimension holds the size");
+    }
+}
+
+/// A 3D arc can continue a curve from its end, tangent (G1) to it: the start and its direction
+/// come from the curve, so only the end, or a size and the end it heads for, are given. Giving
+/// the start twice, or an end straight ahead, is refused with the design unchanged.
+#[test]
+fn arc3d_continues_a_curve_tangent_to_its_end() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create3d", json!({"curve": true}));
+    let sketch = s.active_sketch.unwrap();
+    let line = run(&mut s, "sketch.line3d", json!({"points": [[0, 0, 0], [10, 0, 0]]}))["curves"][0].as_str().unwrap().to_string();
+    let end = format!("{line}.end");
+    for (extra, centre, last) in [
+        (json!({}), Vec3::new(10.0, 5.0, 0.0), Vec3::new(10.0, 10.0, 0.0)),
+        (json!({"radius": 8}), Vec3::new(10.0, 8.0, 0.0), Vec3::new(10.0, 16.0, 0.0)),
+    ] {
+        let mut p = json!({"start_tangent": end, "end": [10, 10, 0]});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k.as_str()] = v.clone();
+        }
+        let r = run(&mut s, "sketch.arc3d", p.clone());
+        let id = r["curves"][0].as_str().unwrap().to_string();
+        let sk = s.doc.sketch(sketch).unwrap();
+        let arc = sk.wires[sk.wire_index(&id).unwrap()].arc.unwrap();
+        assert!(arc.start.dist(Vec3::new(10.0, 0.0, 0.0)) < 1e-9, "{p}: starts on the line's end");
+        assert!(arc.center.dist(centre) < 1e-9, "{p}: centre {:?}", arc.center);
+        assert!(arc.end.dist(last) < 1e-9, "{p}: end {:?}", arc.end);
+        let tangent = sk.wire_constraints.iter().any(|c| {
+            matches!(&c.kind, solidcraft_sketch::WireConstraintKind::Tangent { line: l, arc: a, line_end: 1, arc_end: 0 } if *l == line && *a == id)
+        });
+        assert!(tangent, "{p}: held tangent to the line");
+        let (_, leaving) = sk.wires[sk.wire_index(&id).unwrap()].end_leaving(solidcraft_sketch::WireEnd::Start).unwrap();
+        assert!(leaving.dist(Vec3::new(-1.0, 0.0, 0.0)) < 1e-9, "{p}: leaves its start back along the line, so it runs on from it");
+    }
+    let doc = s.doc.to_json();
+    for p in [
+        json!({"start_tangent": end, "start": [10, 0, 0], "end": [10, 10, 0]}),
+        json!({"start_tangent": end, "through": [12, 3, 0], "end": [10, 10, 0]}),
+        json!({"start_tangent": end, "end": [20, 0, 0]}),
+        json!({"start_tangent": "w99.end", "end": [10, 10, 0]}),
+        json!({"start_tangent": "nonsense", "end": [10, 10, 0]}),
+    ] {
+        assert!(s.execute("sketch.arc3d", &p).is_err(), "{p}");
+        assert_eq!(s.doc.to_json(), doc);
+    }
 }

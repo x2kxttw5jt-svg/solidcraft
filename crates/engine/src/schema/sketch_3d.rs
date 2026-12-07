@@ -36,9 +36,13 @@ pub struct Create3dParams {
     #[serde(default)]
     #[schemars(range(min = 1, max = 9007199254740992_u64))]
     pub view: Option<u64>,
-    /// The sketch's name. Default: numbered.
+    /// The sketch's name. Default: numbered (`Curve1`, … with `curve`).
     #[serde(default)]
     pub name: Option<String>,
+    /// A sketch that stands for its curves: listed in the Browser's Curves folder and shown in
+    /// the History as a curve, not a sketch. Default false.
+    #[serde(default)]
+    pub curve: bool,
 }
 
 /// What `sketch.create3d` returns.
@@ -220,6 +224,18 @@ pub struct Arc3dParams {
     #[serde(default, deserialize_with = "some", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "WorldPoint")]
     pub end: Option<WorldPoint>,
+    /// In place of `start` and `through`: the end of a 3D curve the arc continues from, tangent
+    /// (G1) to it there, such as `w1.end`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<CurveEnd>")]
+    pub start_tangent: Option<CurveEnd>,
+    /// The arc's radius, held by a dimension: the ends stay and `through` only picks the side
+    /// the arc bends to. Not with `diameter`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<super::types::LengthExpr>,
+    /// The arc's diameter, as `radius` but twice it. Not with `radius`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diameter: Option<super::types::LengthExpr>,
     /// The sketch to draw in: its feature id or its name. Default: the one being edited.
     #[serde(default)]
     pub sketch: Option<SketchTarget>,
@@ -361,10 +377,19 @@ fn point_required(schema: &mut Schema) {
     require(schema, "point");
 }
 
+/// A 3D arc's slots each take one input: its start a point or a curve end it is tangent to, its
+/// middle a through point or a size (a tangent start needs none), its end a point.
 fn ends_required(schema: &mut Schema) {
-    require(schema, "start");
-    require(schema, "through");
     require(schema, "end");
+    schema.insert(
+        "allOf".into(),
+        json!([
+            {"anyOf": [{"required": ["start", "through"]}, {"required": ["start_tangent"]}]},
+            {"not": {"required": ["start", "start_tangent"]}},
+            {"not": {"required": ["through", "start_tangent"]}},
+            {"not": {"required": ["radius", "diameter"]}},
+        ]),
+    );
 }
 
 fn move_required(schema: &mut Schema) {

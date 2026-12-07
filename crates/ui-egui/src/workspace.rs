@@ -1600,7 +1600,13 @@ pub fn sync_context(app: &mut crate::SolveApp) {
         } else {
             None
         };
-        app.ui.tab = if focused_sketch(app).is_some() {
+        // A curve (a 3D sketch that stands for its curves) is drawn from the tab it was started
+        // on: the ribbon stays there, with no Sketch tab.
+        let curve = focused_sketch(app).and_then(|id| app.session.doc.feature(id)).and_then(|f| f.kind.sketch_folder()) == Some("curves");
+        let current = app.ui.tab.clone();
+        app.ui.tab = if curve {
+            current.as_str()
+        } else if focused_sketch(app).is_some() {
             "SKETCH"
         } else if let Some(back) = back.as_deref().filter(|t| *t != "SKETCH" && visible_tabs(app).contains(t)) {
             // Finishing a sketch goes back to the tab it came from (#3250).

@@ -285,9 +285,9 @@ const MAX_PATH: usize = 64;
 const MAX_NAME_CHARS: usize = 128;
 
 /// The folders the browser lists items in, which a group or a move is in.
-const FOLDERS: [&str; 3] = ["bodies", "sketches", "construction"];
+const FOLDERS: [&str; 4] = ["bodies", "sketches", "curves", "construction"];
 /// The folders `browser.visibility` takes whole.
-const VISIBILITY_FOLDERS: [&str; 6] = ["bodies", "sketches", "construction", "origin", "joints", "all"];
+const VISIBILITY_FOLDERS: [&str; 7] = ["bodies", "sketches", "curves", "construction", "origin", "joints", "all"];
 
 /// Adds each of `keys` to the schema's `required` list.
 fn require(schema: &mut Schema, keys: &[&str]) {
@@ -358,7 +358,7 @@ impl<'de> Deserialize<'de> for BrowserFolder {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         match Value::deserialize(d)? {
             Value::String(f) if FOLDERS.contains(&f.as_str()) => Ok(BrowserFolder(f)),
-            _ => Err(D::Error::custom(whole("`folder` must be bodies, sketches or construction"))),
+            _ => Err(D::Error::custom(whole("`folder` must be bodies, sketches, curves or construction"))),
         }
     }
 }
@@ -368,7 +368,7 @@ impl JsonSchema for BrowserFolder {
         "BrowserFolder".into()
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"description": "A browser folder: bodies, sketches or construction.", "type": "string", "enum": FOLDERS})
+        json_schema!({"description": "A browser folder: bodies, sketches, curves or construction.", "type": "string", "enum": FOLDERS})
     }
 }
 
@@ -380,7 +380,7 @@ impl<'de> Deserialize<'de> for OrderFolder {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         match Value::deserialize(d)? {
             Value::String(f) if f == "components" || FOLDERS.contains(&f.as_str()) => Ok(OrderFolder(f)),
-            _ => Err(D::Error::custom(whole("`folder` must be bodies, sketches or construction"))),
+            _ => Err(D::Error::custom(whole("`folder` must be bodies, sketches, curves or construction"))),
         }
     }
 }
@@ -393,7 +393,7 @@ impl JsonSchema for OrderFolder {
         json_schema!({
             "description": "A browser folder: bodies, sketches, construction or components.",
             "type": "string",
-            "enum": ["bodies", "sketches", "construction", "components"]
+            "enum": ["bodies", "sketches", "curves", "construction", "components"]
         })
     }
 }
@@ -1022,7 +1022,7 @@ impl JsonSchema for VisibilityFolder {
         "VisibilityFolder".into()
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"description": "A folder, whole: bodies, sketches, construction, origin, joints or all.", "type": "string", "enum": VISIBILITY_FOLDERS})
+        json_schema!({"description": "A folder, whole: bodies, sketches, curves, construction, origin, joints or all.", "type": "string", "enum": VISIBILITY_FOLDERS})
     }
 }
 
@@ -1422,8 +1422,9 @@ impl<'de> Deserialize<'de> for FoldFolder {
         match value.as_str() {
             Some("bodies") => Ok(FoldFolder("bodies")),
             Some("sketches") => Ok(FoldFolder("sketches")),
+            Some("curves") => Ok(FoldFolder("curves")),
             Some("construction") => Ok(FoldFolder("construction")),
-            _ => Err(D::Error::custom(whole("`folder` must be bodies, sketches or construction"))),
+            _ => Err(D::Error::custom(whole("`folder` must be bodies, sketches, curves or construction"))),
         }
     }
 }
@@ -1436,7 +1437,7 @@ impl JsonSchema for FoldFolder {
         json_schema!({
             "description": "A component folder whose branch is expanded or collapsed.",
             "type": "string",
-            "enum": ["bodies", "sketches", "construction"]
+            "enum": ["bodies", "sketches", "curves", "construction"]
         })
     }
 }

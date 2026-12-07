@@ -36,6 +36,8 @@ pub(super) struct Model {
     pending_moves: BTreeMap<u64, Mat>,
     pub bodies: HashMap<u64, Vec<usize>>,
     pub sketches: HashMap<u64, Vec<usize>>,
+    /// 3D sketches that stand for their curves, by component: the Curves folder.
+    pub curves: HashMap<u64, Vec<usize>>,
     pub planes: HashMap<u64, Vec<usize>>,
     pub features: HashMap<u64, Vec<usize>>,
     pub children: HashMap<u64, Vec<u64>>,
@@ -93,6 +95,7 @@ impl Model {
             bodies.entry(component).or_default().push(i);
         }
         let mut sketches: HashMap<u64, Vec<usize>> = HashMap::new();
+        let mut curves: HashMap<u64, Vec<usize>> = HashMap::new();
         let mut planes: HashMap<u64, Vec<usize>> = HashMap::new();
         let mut features: HashMap<u64, Vec<usize>> = HashMap::new();
         for (i, feature) in session.doc.features.iter().enumerate() {
@@ -103,6 +106,7 @@ impl Model {
                 continue;
             }
             let index = match feature.kind {
+                FeatureKind::Sketch { ref sketch, .. } if sketch.view.curve => &mut curves,
                 FeatureKind::Sketch { .. } => &mut sketches,
                 _ if feature.kind.is_construction() => &mut planes,
                 _ => continue,
@@ -123,6 +127,7 @@ impl Model {
             pending_moves: session.pending_moves.clone(),
             bodies,
             sketches,
+            curves,
             planes,
             features,
             children,

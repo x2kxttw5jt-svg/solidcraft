@@ -1,0 +1,22 @@
+{
+  "en": {
+    "ui.curve_arc_pick_end": "Click the end of a curve to continue it",
+    "ui.curve_colour": "Curve Colour",
+    "ui.edit_curve": "Edit Curve"
+  },
+  "de": {
+    "ui.curve_arc_pick_end": "Klicken Sie auf das Ende einer Kurve, um sie fortzusetzen",
+    "ui.curve_colour": "Kurvenfarbe",
+    "ui.edit_curve": "Kurve bearbeiten"
+  },
+  "fr": {
+    "ui.curve_arc_pick_end": "Cliquez sur l’extrémité d’une courbe pour la prolonger",
+    "ui.curve_colour": "Couleur de la courbe",
+    "ui.edit_curve": "Modifier la courbe"
+  },
+  "es": {
+    "ui.curve_arc_pick_end": "Haga clic en el extremo de una curva para continuarla",
+    "ui.curve_colour": "Color de la curva",
+    "ui.edit_curve": "Editar curva"
+  }
+}

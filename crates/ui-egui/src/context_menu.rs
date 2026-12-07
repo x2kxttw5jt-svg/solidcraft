@@ -1695,6 +1695,36 @@ fn sketch_items(app: &SolveApp, id: u64, in_viewport: bool) -> Vec<Item> {
         act("ui.findTimeline", "Find in Timeline", "rollback").with(find),
     ];
     items.retain(|item| parts || item.id != "component.move_sketches.to_parts");
+    // A curve (a 3D sketch that stands for its curves) is not a sketch to the person using it:
+    // its menu edits and colours the curve, without the sketch's plane, profiles and exports.
+    if app.session.doc.feature(id).and_then(|f| f.kind.sketch_folder()) == Some("curves") {
+        items.retain(|item| {
+            !matches!(
+                item.id.as_str(),
+                "ui.extrudeSketch"
+                    | "ui.revolveSketch"
+                    | "ui.redefineSketch"
+                    | "ui.replaceSketch"
+                    | "ui.exportDxf"
+                    | "ui.exportSvg"
+                    | "ui.sketchProfile"
+                    | "ui.sketchDims"
+                    | "ui.editDimensions"
+                    | "ui.enterBrush3d"
+                    | "component.move_sketches.to_parts"
+            )
+        });
+        for item in &mut items {
+            match item.id.as_str() {
+                "ui.editSketch" => {
+                    item.label = tr!(app, "ui.edit_curve").into();
+                    item.icon = "spline".into();
+                }
+                "sketch.set_color" if !item.children.is_empty() => item.label = tr!(app, "ui.curve_colour").into(),
+                _ => {}
+            }
+        }
+    }
     if ink {
         items.splice(0..0, stroke_edit_items(app).into_iter().chain([Item::sep()]));
     }
@@ -4032,7 +4062,7 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         // The scope is the row it is under: the component's own, or one of its placements.
         Target::Group { id, scope } => doc.browser_groups.iter().any(|g| g.id == *id && crate::browser::scope_shows(app, scope, g.component)),
         Target::Folder { component: id, folder, scope } => {
-            component(*id) && ["bodies", "sketches", "construction"].contains(&folder.as_str()) && crate::browser::scope_shows(app, scope, *id)
+            component(*id) && ["bodies", "sketches", "curves", "construction"].contains(&folder.as_str()) && crate::browser::scope_shows(app, scope, *id)
         }
         Target::Joint { id } => doc.assembly.joints.iter().any(|j| j.id == *id),
         Target::Link { index } => *index < doc.assembly.links.len(),

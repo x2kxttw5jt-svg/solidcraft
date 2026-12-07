@@ -61,6 +61,7 @@ mod control_joint_pose;
 mod control_params;
 pub mod control_switch;
 pub mod crash_ui;
+mod curve_sketch;
 pub mod deferred;
 pub mod delete;
 pub mod design_properties;
@@ -970,6 +971,11 @@ pub struct SolveApp {
     pub(crate) ink_color: Option<[u8; 3]>,
     pub(crate) ink_diameter: f64,
     pub(crate) ink_sketches: std::collections::BTreeMap<u64, u64>,
+    /// The curve each design's Curves tab button opened ([`curve_sketch`]), by session uid: it
+    /// finishes when its tool is down.
+    pub(crate) curve_sketches: std::collections::BTreeMap<u64, u64>,
+    /// How the 3D Arc takes its slots in a curve ([`curve_sketch::ArcOptions`]).
+    pub(crate) curve_arc: curve_sketch::ArcOptions,
     pub dialog: Option<dialogs::Dialog>,
     /// The joint dialogs' picked and hovered snaps ([`dialogs_assembly::picked_snap`]).
     pub(crate) snaps: dialogs_assembly::SnapMemo,
@@ -1474,6 +1480,8 @@ impl SolveApp {
             ink_color: None,
             ink_diameter: solidcraft_engine::sketch::DEFAULT_INK_DIAMETER,
             ink_sketches: Default::default(),
+            curve_sketches: Default::default(),
+            curve_arc: Default::default(),
             dialog: None,
             snaps: Default::default(),
             remembered_commands: Vec::new(),
@@ -3914,6 +3922,10 @@ impl SolveApp {
             }
             return;
         }
+        if let Some(tool) = curve_sketch::tool_for(id) {
+            curve_sketch::start(self, tool);
+            return;
+        }
         if let Some(mut t) = tools::Tool::for_command(id) {
             if id == brush_3d::COMMAND && self.session.active_sketch.is_none() {
                 let name = self.session.doc.unique_name("Brush");
@@ -5551,6 +5563,7 @@ impl SolveApp {
             if !self.embedded {
                 toolbar::shortcuts(self, ctx);
             }
+            curve_sketch::close_when_done(self);
         } else if !fresh_input {
             // A logic-only pass reads no UI input, yet clipboard text left by a menu or control
             // command still reaches the system clipboard.

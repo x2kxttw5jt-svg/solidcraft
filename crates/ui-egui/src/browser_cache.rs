@@ -24,7 +24,7 @@ pub(super) struct Node {
     pub first: bool,
     pub children: Vec<Vec<u64>>,
     pub hover_bodies: Option<Vec<String>>,
-    pub folders: [Option<Folder>; 3],
+    pub folders: [Option<Folder>; 4],
 }
 
 /// A row of a folder or group: an item, or a group with its own rows.
@@ -291,6 +291,7 @@ impl Cache {
         let indices = match folder {
             "bodies" => &model.bodies,
             "sketches" => &model.sketches,
+            "curves" => &model.curves,
             _ => &model.planes,
         };
         // A folder that holds only groups (a New Group made before anything is in it) is still
@@ -309,7 +310,7 @@ impl Cache {
                     let world = path.map_or_else(|| b.name.clone(), |p| doc.world_body_name(&state, &b.name, component, p));
                     Entry::body(app, b, world)
                 }),
-                "sketches" => doc.features.get(*i).map(|f| Entry::sketch(app, f)),
+                "sketches" | "curves" => doc.features.get(*i).map(|f| Entry::sketch(app, f)),
                 _ => doc.features.get(*i).map(|f| Entry::plane(app, f)),
             };
             if let Some(mut entry) = entry {

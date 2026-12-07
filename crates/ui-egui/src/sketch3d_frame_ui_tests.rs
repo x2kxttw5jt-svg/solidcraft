@@ -1142,3 +1142,79 @@ fn a_3d_line_and_an_axis_selected_for_tangent_start_the_tool() {
     let state = crate::open_meshing::session_world(&h.app.session);
     assert!(state.sketch(sketch).unwrap().sketch.wire_constraints.is_empty());
 }
+
+/// The Curves tab's 3D Line draws a curve straight in the model: it opens a 3D sketch that stands
+/// for its curves, snaps like 3D Line in any 3D sketch, and finishes when the tool is put down. The
+/// Browser lists it in the Curves folder, not Sketches; the History shows it as a curve.
+#[test]
+fn curves_tab_line_opens_a_curve_snaps_and_finishes_when_the_tool_ends() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.run("solid.box", json!({"corner":[10,0,5],"length":10,"width":10,"height":5,"body_name":"Snap"})).unwrap();
+    h.app.session.visibility.origin_hidden = Some(true);
+    h.call("ui.view", json!({"view":"home"}));
+    h.call("ui.view", json!({"view":"fit"}));
+    h.frames(3);
+    h.app.start("curve.line");
+    h.frames(2);
+    let sketch = h.app.session.active_sketch.expect("the Curves tab's 3D Line opens a curve");
+    assert!(h.app.dialog.is_none(), "no dialog: the 3D sketch tool draws");
+    assert!(h.app.tool.as_ref().is_some_and(|t| t.cmd == "sketch.line3d"), "{:?}", h.app.status);
+    assert!(h.app.session.doc.sketch(sketch).unwrap().view.curve, "a 3D sketch that stands for its curves");
+    // The box's top vertices snap, as in any 3D sketch.
+    for p in &OFF_PLANE[..2] {
+        h.step(&json!({"click": {"world": p}})).unwrap();
+    }
+    h.step(&json!({"key": "Escape"})).unwrap();
+    h.step(&json!({"key": "Escape"})).unwrap();
+    h.frames(2);
+    assert!(h.app.tool.is_none());
+    assert!(h.app.session.active_sketch.is_none(), "putting the tool down finishes the curve");
+    let feature = h.app.session.doc.feature(sketch).expect("the curve is kept");
+    assert_eq!(feature.kind.sketch_folder(), Some("curves"));
+    assert_eq!(crate::timeline::icon_of(&feature.kind), "spline", "History shows it as a curve");
+    let wires = &h.app.session.doc.sketch(sketch).unwrap().wires;
+    assert_eq!(wires.len(), 1);
+    assert!(wires[0].fit[0].dist(Vec3::new(10.0, 0.0, 10.0)) < 1e-6 && wires[0].fit[1].dist(Vec3::new(20.0, 10.0, 10.0)) < 1e-6, "{:?}", wires[0].fit);
+}
+
+/// A Curves tab tool put down with nothing drawn leaves no empty curve behind.
+#[test]
+fn curves_tab_tool_put_down_empty_leaves_no_curve() {
+    let mut h = crate::scenario::Harness::new();
+    h.frames(2);
+    let features = h.app.session.doc.features.len();
+    h.app.start("curve.spline");
+    h.frames(2);
+    assert!(h.app.tool.as_ref().is_some_and(|t| t.cmd == "sketch.spline3d"));
+    h.step(&json!({"key": "Escape"})).unwrap();
+    h.frames(2);
+    assert!(h.app.session.active_sketch.is_none());
+    assert_eq!(h.app.session.doc.features.len(), features, "an empty curve is not kept");
+}
+
+/// In a curve, the 3D Arc set to start tangent takes a curve's end with its first click and the
+/// arc's end with the second: the arc continues the line, tangent to it, with the radius typed.
+#[test]
+fn curve_arc_with_a_tangent_start_continues_the_curve_clicked() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.session.visibility.origin_hidden = Some(true);
+    h.call("ui.view", json!({"view":"top"}));
+    h.frames(2);
+    h.app.start("curve.line");
+    h.frames(2);
+    let sketch = h.app.session.active_sketch.expect("a curve opens");
+    let line = h.app.run("sketch.line3d", json!({"points": [[0, 0, 0], [10, 0, 0]]})).unwrap()["curves"][0].as_str().unwrap().to_string();
+    h.app.curve_arc = crate::curve_sketch::ArcOptions { start: 1, size: 1, value: "8".into() };
+    h.app.start("sketch.arc3d");
+    h.frames(2);
+    h.step(&json!({"click": {"world": [10.0, 0.0, 0.0]}})).unwrap();
+    h.frames(1);
+    h.step(&json!({"click": {"world": [10.0, 10.0, 0.0]}})).unwrap();
+    h.frames(2);
+    let sk = h.app.session.doc.sketch(sketch).unwrap();
+    let arc = sk.wires.iter().find_map(|w| w.arc).expect("an arc was drawn");
+    assert!(arc.start.dist(Vec3::new(10.0, 0.0, 0.0)) < 1e-6, "{:?}", arc.start);
+    assert!((arc.radius - 8.0).abs() < 1e-6, "radius {}", arc.radius);
+    assert!(arc.center.dist(Vec3::new(10.0, 8.0, 0.0)) < 1e-6, "tangent to the line: centre {:?}", arc.center);
+    assert!(sk.wire_constraints.iter().any(|c| matches!(&c.kind, solidcraft_engine::sketch::WireConstraintKind::Tangent { line: l, .. } if *l == line)));
+}

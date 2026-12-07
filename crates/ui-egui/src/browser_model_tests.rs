@@ -103,7 +103,7 @@ fn rows_find_what_the_session_finds(h: &mut crate::scenario::Harness) {
 fn feature_indices_follow_component_edits_and_undo() {
     let (mut h, component, occurrence) = fixture();
     super::prepare_model(&mut h.app);
-    assert!(super::model_feature_indices(&h.app, 0, true).is_empty());
+    assert!(super::model_feature_indices(&h.app, 0, "sketches").is_empty());
     rows_find_what_the_session_finds(&mut h);
     h.app.run("sketch.create", json!({"plane":"XY", "name":"Root sketch"})).unwrap();
     h.app.run("sketch.finish", json!({})).unwrap();
@@ -1181,4 +1181,28 @@ fn clicking_an_occurrence_reveals_its_ancestors_even_while_rows_start_closed() {
     assert_eq!(super::Lit::of(&mut h.app).paths, std::slice::from_ref(&path));
     h.frames(2);
     assert!(h.app.tree.reveal_occurrence.is_none());
+}
+
+/// A 3D sketch that stands for its curves is listed in the Curves folder, with a curve icon, and
+/// not in Sketches; with or without the model built.
+#[test]
+fn curve_sketches_are_listed_in_the_curves_folder_not_sketches() {
+    let mut h = Harness::new();
+    h.app.run("sketch.create3d", json!({"curve": true})).unwrap();
+    h.app.run("sketch.line3d", json!({"points": [[0, 0, 0], [10, 0, 5]]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("sketch.create", json!({"plane": "XY", "name": "Flat"})).unwrap();
+    h.app.run("sketch.line", json!({"points": [[0, 0], [10, 0]]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    for built in [false, true] {
+        if built {
+            super::prepare_model(&mut h.app);
+        }
+        let curves = super::entries(&h.app, 0, "curves");
+        assert_eq!(curves.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["Curve1"], "built {built}");
+        assert_eq!(curves[0].icon, "spline");
+        assert_eq!(super::entries(&h.app, 0, "sketches").iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["Flat"], "built {built}");
+    }
+    let construction = super::entries(&h.app, 0, "construction");
+    assert!(construction.iter().all(|e| e.label != "Curve1"), "not in Construction");
 }
