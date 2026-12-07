@@ -181,14 +181,13 @@ fn offset_fields(d: &mut Dialog, host: &mut impl ToolBody, session: &solidcraft_
     let mut rx = d.extra.get("rx").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
     let mut ry = d.extra.get("ry").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
     let mut rz = d.extra.get("rz").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
-    use solidcraft_engine::doc::expr::Kind as ValueKind;
     render(host, [
-        Field::expression("tx", "X offset", &mut tx, ValueKind::Length),
-        Field::expression("ty", "Y offset", &mut ty, ValueKind::Length),
-        Field::expression("tz", "Z offset", &mut tz, ValueKind::Length),
-        Field::expression("rx", "X rotation", &mut rx, ValueKind::Angle),
-        Field::expression("ry", "Y rotation", &mut ry, ValueKind::Angle),
-        Field::expression("rz", "Z rotation", &mut rz, ValueKind::Angle),
+        Field::expr("tx", "X offset", &mut tx, ""),
+        Field::expr("ty", "Y offset", &mut ty, ""),
+        Field::expr("tz", "Z offset", &mut tz, ""),
+        Field::expr("rx", "X rotation", &mut rx, ""),
+        Field::expr("ry", "Y rotation", &mut ry, ""),
+        Field::expr("rz", "Z rotation", &mut rz, ""),
     ]);
     d.extra.insert("tx".into(), json!(tx));
     d.extra.insert("ty".into(), json!(ty));
@@ -293,8 +292,6 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
         }
     }
     if matches!(method, DYNAMIC | OFFSET_CSYS) {
-        let z = || "0".to_string();
-        let a = || "0 deg".to_string();
         p.insert(
             "translate".into(),
             json!([
@@ -306,9 +303,9 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
         p.insert(
             "rotate".into(),
             json!([
-                d.extra.get("rx").and_then(|v| v.as_str()).unwrap_or_else(|| a().as_str()),
-                d.extra.get("ry").and_then(|v| v.as_str()).unwrap_or_else(|| a().as_str()),
-                d.extra.get("rz").and_then(|v| v.as_str()).unwrap_or_else(|| a().as_str()),
+                d.extra.get("rx").and_then(|v| v.as_str()).unwrap_or("0 deg"),
+                d.extra.get("ry").and_then(|v| v.as_str()).unwrap_or("0 deg"),
+                d.extra.get("rz").and_then(|v| v.as_str()).unwrap_or("0 deg"),
             ]),
         );
         if let Some(solidcraft_engine::Sel::Feature { id }) = sels(d, 0).first()
@@ -316,7 +313,6 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
         {
             p.insert("reference".into(), json!(name));
         }
-        let _ = z;
     }
     Ok(Value::Object(p))
 }

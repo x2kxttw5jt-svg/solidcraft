@@ -2536,6 +2536,7 @@ fn pattern_by_points_copies_with_translation() {
     assert_eq!(st.bodies.len(), 2, "expected two bodies after pattern-by-point");
 }
 
+#[test]
 fn coordinate_system_offset_from_another_csys() {
     let mut s = part();
     run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "Base"}));
