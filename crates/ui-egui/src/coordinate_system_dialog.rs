@@ -8,8 +8,10 @@ use crate::SolveApp;
 use serde_json::{Value, json};
 
 /// Types in PR A (core). Dynamic and Offset CSYS come in a stacked follow-up.
-pub const TYPES: [&str; 9] = [
+pub const TYPES: [&str; 11] = [
     "Inferred",
+    "Dynamic",
+    "Offset CSYS",
     "Origin, X-Point, Y-Point",
     "X-Axis, Y-Axis, Origin",
     "Z-Axis, X-Axis, Origin",
@@ -20,14 +22,16 @@ pub const TYPES: [&str; 9] = [
     "Absolute",
 ];
 pub const INFERRED: usize = 0;
-pub const ORIGIN_X_Y_POINTS: usize = 1;
-pub const X_Y_ORIGIN: usize = 2;
-pub const Z_X_ORIGIN: usize = 3;
-pub const Z_Y_ORIGIN: usize = 4;
-pub const PLANE_VECTOR: usize = 5;
-pub const THREE_PLANES: usize = 6;
-pub const OBJECT_CSYS: usize = 7;
-pub const ABSOLUTE: usize = 8;
+pub const DYNAMIC: usize = 1;
+pub const OFFSET_CSYS: usize = 2;
+pub const ORIGIN_X_Y_POINTS: usize = 3;
+pub const X_Y_ORIGIN: usize = 4;
+pub const Z_X_ORIGIN: usize = 5;
+pub const Z_Y_ORIGIN: usize = 6;
+pub const PLANE_VECTOR: usize = 7;
+pub const THREE_PLANES: usize = 8;
+pub const OBJECT_CSYS: usize = 9;
+pub const ABSOLUTE: usize = 10;
 
 pub(crate) fn method_id(d: &Dialog) -> usize {
     d.extra
@@ -40,6 +44,8 @@ pub(crate) fn method_id(d: &Dialog) -> usize {
 pub(crate) fn method_snake(id: usize) -> &'static str {
     match id {
         INFERRED => "inferred",
+        DYNAMIC => "dynamic",
+        OFFSET_CSYS => "offset_csys",
         ORIGIN_X_Y_POINTS => "origin_x_point_y_point",
         X_Y_ORIGIN => "x_axis_y_axis_origin",
         Z_X_ORIGIN => "z_axis_x_axis_origin",
@@ -59,6 +65,7 @@ fn picks_for(method: usize) -> Option<(&'static str, &'static str, Vec<(&'static
     const FACES: u32 = crate::selection::FACES | PLANE;
     let rows = match method {
         INFERRED => vec![("Selection", POINT | LINE | FACES, "selection", true)],
+        DYNAMIC | OFFSET_CSYS => vec![("Reference CSYS (optional)", crate::selection::FEATURES, "reference_feature", false)],
         ORIGIN_X_Y_POINTS => vec![
             ("Origin", POINT | FACES, "origin", false),
             ("X point", POINT, "x_point", false),
@@ -153,11 +160,42 @@ pub fn render_picks(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody, se
         return;
     }
     type_row(app, d, host);
-    flip_toggles(d, host, method_id(d));
+    let method = method_id(d);
+    flip_toggles(d, host, method);
+    offset_fields(d, host, session, method);
     let n = d.inputs.len();
     if n > 0 {
         picks_range(host, d, session, 0..n, PickLayout::Inline);
     }
+}
+
+fn offset_fields(d: &mut Dialog, host: &mut impl ToolBody, session: &solidcraft_engine::Session, method: usize) {
+    if !matches!(method, DYNAMIC | OFFSET_CSYS) {
+        return;
+    }
+    let z = || crate::length_input::default(&session.doc, "0");
+    let a = || "0 deg".to_string();
+    let mut tx = d.extra.get("tx").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(z);
+    let mut ty = d.extra.get("ty").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(z);
+    let mut tz = d.extra.get("tz").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(z);
+    let mut rx = d.extra.get("rx").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
+    let mut ry = d.extra.get("ry").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
+    let mut rz = d.extra.get("rz").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
+    use solidcraft_engine::doc::expr::Kind as ValueKind;
+    render(host, [
+        Field::expression("tx", "X offset", &mut tx, ValueKind::Length),
+        Field::expression("ty", "Y offset", &mut ty, ValueKind::Length),
+        Field::expression("tz", "Z offset", &mut tz, ValueKind::Length),
+        Field::expression("rx", "X rotation", &mut rx, ValueKind::Angle),
+        Field::expression("ry", "Y rotation", &mut ry, ValueKind::Angle),
+        Field::expression("rz", "Z rotation", &mut rz, ValueKind::Angle),
+    ]);
+    d.extra.insert("tx".into(), json!(tx));
+    d.extra.insert("ty".into(), json!(ty));
+    d.extra.insert("tz".into(), json!(tz));
+    d.extra.insert("rx".into(), json!(rx));
+    d.extra.insert("ry".into(), json!(ry));
+    d.extra.insert("rz".into(), json!(rz));
 }
 
 fn flip_toggles(d: &mut Dialog, host: &mut impl ToolBody, method: usize) {
@@ -222,6 +260,14 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
                 continue;
             }
             let input = d.inputs.get(i).map_or("", |inp| inp.label);
+            if *key == "reference_feature" {
+                if let Some(solidcraft_engine::Sel::Feature { id }) = sels(d, i).first()
+                    && let Some(name) = app.session.doc.feature(*id).map(|f| f.name.clone())
+                {
+                    p.insert("reference".into(), json!(name));
+                }
+                continue;
+            }
             let sel = sels(d, i).first();
             if sel.is_none() && d.extra.get(*key).is_none() {
                 if *key == "origin" && method == PLANE_VECTOR {
@@ -245,6 +291,32 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
         if let Some(v) = d.extra.get(key) {
             p.insert((*key).into(), v.clone());
         }
+    }
+    if matches!(method, DYNAMIC | OFFSET_CSYS) {
+        let z = || "0".to_string();
+        let a = || "0 deg".to_string();
+        p.insert(
+            "translate".into(),
+            json!([
+                d.extra.get("tx").and_then(|v| v.as_str()).unwrap_or("0"),
+                d.extra.get("ty").and_then(|v| v.as_str()).unwrap_or("0"),
+                d.extra.get("tz").and_then(|v| v.as_str()).unwrap_or("0"),
+            ]),
+        );
+        p.insert(
+            "rotate".into(),
+            json!([
+                d.extra.get("rx").and_then(|v| v.as_str()).unwrap_or_else(|| a().as_str()),
+                d.extra.get("ry").and_then(|v| v.as_str()).unwrap_or_else(|| a().as_str()),
+                d.extra.get("rz").and_then(|v| v.as_str()).unwrap_or_else(|| a().as_str()),
+            ]),
+        );
+        if let Some(solidcraft_engine::Sel::Feature { id }) = sels(d, 0).first()
+            && let Some(name) = app.session.doc.feature(*id).map(|f| f.name.clone())
+        {
+            p.insert("reference".into(), json!(name));
+        }
+        let _ = z;
     }
     Ok(Value::Object(p))
 }

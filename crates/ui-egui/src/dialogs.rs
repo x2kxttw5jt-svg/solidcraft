@@ -12254,7 +12254,7 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
 /// Whether a construction dialog's input may be left empty: a coordinate system's Z and X
 /// (#14644), which then follow its component's axes.
 pub(crate) fn construct_optional(command: &str, key: &str) -> bool {
-    command == "construct.coordinate_system" && matches!(key, "z" | "x" | "y" | "origin")
+    command == "construct.coordinate_system" && matches!(key, "z" | "x" | "y" | "origin" | "reference_feature")
 }
 
 /// Is `body` an imported mesh body (no B-rep, so no vertices of its own)?
