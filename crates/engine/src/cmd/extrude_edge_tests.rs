@@ -37,7 +37,6 @@ fn a_closed_planar_edge_loop_extrudes_as_a_solid() {
 }
 
 #[test]
-#[test]
 fn an_open_edge_chain_surface_extrude_makes_a_sheet() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
@@ -59,12 +58,55 @@ fn an_open_edge_chain_surface_extrude_makes_a_sheet() {
 }
 
 #[test]
-fn an_open_edge_chain_needs_thin_or_surface() {
+fn an_open_edge_chain_defaults_to_a_sheet_without_surface_flag() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
     let edges = vec![json!([20.0, 0.0, 20.0]), json!([40.0, 15.0, 20.0])];
-    let err = s.execute("solid.extrude", &json!({"profile_body": "Block", "profile_edges": edges, "distance": 5})).unwrap_err().to_string();
-    assert!(err.contains("thin") || err.contains("surface"), "{err}");
+    run(
+        &mut s,
+        "solid.extrude",
+        json!({
+            "profile_body": "Block",
+            "profile_edges": edges,
+            "distance": 5,
+            "operation": "new",
+        }),
+    );
+    let st = s.model.state();
+    let sheet = st.bodies.iter().find(|b| b.name != "Block").expect("sheet");
+    assert!(sheet.body.is_surface());
+}
+
+#[test]
+fn a_single_open_model_edge_defaults_to_a_sheet() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let edges = vec![json!([20.0, 0.0, 20.0])];
+    run(
+        &mut s,
+        "solid.extrude",
+        json!({
+            "profile_body": "Block",
+            "profile_edges": edges,
+            "distance": 8,
+            "operation": "new",
+        }),
+    );
+    let st = s.model.state();
+    let sheet = st.bodies.iter().find(|b| b.name != "Block").expect("sheet");
+    assert!(sheet.body.is_surface());
+}
+
+#[test]
+fn open_edge_extrude_along_world_z_uses_that_axis_for_auto_operation() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let edges = vec![json!([20.0, 0.0, 20.0]), json!([40.0, 15.0, 20.0])];
+    let mut p = json!({"profile_body": "Block", "profile_edges": edges, "distance": 5, "operation": "auto"});
+    p["along"] = json!("Z");
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("join"));
+    let (_, axis) = crate::extrude_axis(&s, &p).unwrap();
+    assert!(axis.z > 1.0 - 1e-6 && axis.x.abs() < 1e-6 && axis.y.abs() < 1e-6, "{axis:?}");
 }
 
 fn box_points_on_bottom_edges() -> Vec<[f64; 3]> {

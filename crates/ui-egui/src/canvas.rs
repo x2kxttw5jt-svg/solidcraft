@@ -123,7 +123,17 @@ pub fn anchor(app: &SolveApp, d: &Dialog) -> Option<(Vec3, Option<Vec3>)> {
     };
     Some(match &d.kind {
         Kind::Extrude { start, all, taper, taper2, direction, thin, offset_start, symmetric_offset, .. } => {
-            let n = normal?;
+            let n_fallback = normal?;
+            let edge_chain = d.inputs.first().is_some_and(|input| !input.items.is_empty() && input.items.iter().all(|sel| matches!(sel, Sel::Edge { .. })));
+            let (at, n) = if edge_chain {
+                crate::dialogs::apply_commands(app, d)
+                    .ok()
+                    .and_then(|cmds| cmds.into_iter().next())
+                    .and_then(|(_, p)| solidcraft_engine::extrude_axis(&app.session, &p))
+                    .unwrap_or((at, n_fallback))
+            } else {
+                (at, n_fallback)
+            };
             let plane = solidcore_record::Plane::from_normal(at, n)?;
             let two_sided = crate::dialogs::two_sided(*direction);
             // The tapers the window sends, as the build gets them: none where it offers none,
