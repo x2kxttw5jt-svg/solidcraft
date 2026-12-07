@@ -5148,6 +5148,25 @@ pub enum PatternKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         skip_members: Vec<PatternMember>,
     },
+    /// Copies at construction points or coordinate-system datums (#14644).
+    PointCsys {
+        locations: Vec<GeoRef>,
+        #[serde(default)]
+        orientation: PointPatternOrientation,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skip: Vec<PatternAddress>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skip_members: Vec<PatternMember>,
+    },
+}
+
+/// Whether patterned instances keep their orientation or take each target CSYS.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(rename_all = "snake_case")]
+pub enum PointPatternOrientation {
+    #[default]
+    KeepOriginal,
+    AlignToTargetCsys,
 }
 
 pub use solidcraft_sketch::PatternDistance;

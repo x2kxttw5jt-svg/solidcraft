@@ -319,6 +319,16 @@ pub static COMMANDS: &[CommandSpec] = &[
             "join?: bool (join the bodies copied from and their copies where they touch or overlap; copies that touch nothing stay bodies of their own; default false); ",
             "skip?: [instance numbers] omits whole placements; skip_members?: [[instance, feature name or ID, zero-based member]] omits individual openings (features and bodies only; 1 is the original and always stays, 2 is the first copy). Saved placement steps and stable member identities can be sent back unchanged",
         )),
+    CommandSpec::new("solid.pattern.point_csys", "Pattern by Point / CSYS", crate::checked!("solid.pattern.point_csys", pattern_point_csys)).begins_edit()
+        .at("SOLID", "CREATE")
+        .icon("pattern_rectangular")
+        .output(output_schema_for::<PatternResult>)
+        .params(concat!(
+            "features: [names] | bodies: [names]; ",
+            "locations: [point or coordinate-system references] (at least two; the original stays at the seed, copies go to the rest); ",
+            "orientation?: keep_original (default) | align_to_target_csys (turn each copy to match a target coordinate system); ",
+            "skip?: [instance numbers]; skip_members?: [[instance, feature, member]]",
+        )),
     CommandSpec::new("solid.pattern.path", "Pattern on Path", crate::checked!("solid.pattern.path", pattern_path)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("pattern_path")
@@ -4581,6 +4591,7 @@ fn pattern_rect(s: &mut Session, p: &Value) -> Result<Value> {
 const RECTANGULAR_PATTERN: &str = "solid.pattern.rectangular";
 const CIRCULAR_PATTERN: &str = "solid.pattern.circular";
 const PATH_PATTERN: &str = "solid.pattern.path";
+const POINT_CSYS_PATTERN: &str = "solid.pattern.point_csys";
 
 type PatternInput = (Vec<solidcraft_doc::FeatureId>, solidcraft_doc::PatternKind, ResolvedBodies);
 
@@ -4600,7 +4611,8 @@ pub(super) fn normalize_pattern_exclusions(
         match pattern {
             PatternKind::Rectangular { skip, skip_members, .. }
             | PatternKind::Circular { skip, skip_members, .. }
-            | PatternKind::Path { skip, skip_members, .. } => (skip, skip_members),
+            | PatternKind::Path { skip, skip_members, .. }
+            | PatternKind::PointCsys { skip, skip_members, .. } => (skip, skip_members),
         }
     }
     let FeatureKind::Pattern { pattern, .. } = kind else { return Ok(()) };
@@ -5067,6 +5079,33 @@ fn circular_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
         skip_members,
     };
     Ok((features, pattern, bodies))
+}
+
+fn pattern_point_csys(s: &mut Session, p: &Value) -> Result<Value> {
+    let (features, pattern, bodies) = point_csys_pattern_input(s, p)?;
+    finish_pattern(s, p, features, pattern, bodies)
+}
+
+fn point_csys_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
+    use solidcraft_doc::{PatternKind, PointPatternOrientation};
+    let cmd = POINT_CSYS_PATTERN;
+    let (features, bodies) = pattern_sources(s, p, cmd)?;
+    let Some(arr) = p.get("locations").and_then(Value::as_array) else {
+        return Err(bad(cmd, "`locations` must be an array of point or coordinate-system references"));
+    };
+    if arr.len() < 2 {
+        return Err(bad(cmd, "pick at least two locations"));
+    }
+    let locations: Result<Vec<_>> = arr.iter().map(|v| super::construct::geo(s, Some(v), cmd, "locations")).collect();
+    let locations = locations?;
+    let orientation = match p.get("orientation").and_then(Value::as_str) {
+        None | Some("keep_original") => PointPatternOrientation::KeepOriginal,
+        Some("align_to_target_csys") => PointPatternOrientation::AlignToTargetCsys,
+        Some(other) => return Err(bad(cmd, format!("`orientation` must be keep_original or align_to_target_csys, not `{other}`"))),
+    };
+    let skip = pattern_placement_exclusions(p, cmd)?;
+    let skip_members = pattern_member_exclusions(s, p, cmd)?;
+    Ok((features, PatternKind::PointCsys { locations, orientation, skip, skip_members }, bodies))
 }
 
 fn pattern_path(s: &mut Session, p: &Value) -> Result<Value> {
