@@ -34,7 +34,6 @@ pub(crate) trait Walk {
     fn walk_geometry_mut<'a>(&'a mut self, _: &mut dyn FnMut(GeoItemMut<'a>)) {}
 }
 
-impl Walk for [u8; 3] {}
 impl Walk for String {}
 impl Walk for std::sync::Arc<str> {}
 impl Walk for bool {}

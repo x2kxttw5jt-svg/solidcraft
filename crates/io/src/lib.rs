@@ -151,7 +151,7 @@ pub mod safe_zip;
 pub mod sdf;
 mod sketch2d;
 mod svg;
-mod step_wire;
+pub mod step_wire;
 mod svg_out;
 /// Explicit development-test seams; absent from ordinary production builds.
 #[cfg(any(test, feature = "dxf-legacy-baseline-tests"))]
