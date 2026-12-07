@@ -1745,6 +1745,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         profile_body: profile_body_name,
         profile_edges,
         surface: surface_extrude,
+        profile_region_flip: p.get("profile_region_flip").and_then(serde_json::Value::as_bool).unwrap_or(false),
     };
     add_feature(s, &p, kind)
 }
@@ -1768,6 +1769,7 @@ pub(crate) fn to_object_targets(s: &Session, sketch: u64, extent: &Extent) -> Ve
         profile_body: None,
         profile_edges: vec![],
         surface: false,
+        profile_region_flip: false,
     };
     super::component::to_active_frame(s, &mut kind);
     let FeatureKind::Extrude { extent, .. } = &kind else { return Vec::new() };
