@@ -1838,13 +1838,13 @@ mod tests {
         let plate = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 5.0)).unwrap();
         let beam = box_solid(Vec3::ZERO, Vec3::new(20.0, 4.0, 4.0)).unwrap();
         let pin = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 10.0)).unwrap();
-        let part = |name: &str, body| ExportProduct {
+        let part = |name: &str, body| ExportProduct { wire_curves: Vec::new(),
             name: name.into(),
             bodies: vec![ExportBody { name: name.into(), body, color: None }],
             children: Vec::new(),
         };
         let products = [
-            ExportProduct {
+            ExportProduct { wire_curves: Vec::new(),
                 name: "Rig".into(),
                 bodies: Vec::new(),
                 children: vec![
@@ -1855,7 +1855,7 @@ mod tests {
                 ],
             },
             part("Base", &plate),
-            ExportProduct {
+            ExportProduct { wire_curves: Vec::new(),
                 name: "Arm".into(),
                 bodies: Vec::new(),
                 children: vec![(3, at(0.0, 0.0, 0.0), "Beam-1".into()), (4, at(18.0, 1.0, 4.0), "Pin-1".into())],
@@ -1927,8 +1927,8 @@ mod tests {
         let step = dir.path().join("rig.step");
         let beam = box_solid(Vec3::ZERO, Vec3::new(20.0, 4.0, 4.0)).unwrap();
         let products = [
-            ExportProduct { name: "Rig".into(), bodies: Vec::new(), children: vec![(1, solidcraft_doc::IDENTITY, "Beam-1".into())] },
-            ExportProduct { name: "Beam".into(), bodies: vec![ExportBody { name: "Beam".into(), body: &beam, color: None }], children: Vec::new() },
+            ExportProduct { wire_curves: Vec::new(), name: "Rig".into(), bodies: Vec::new(), children: vec![(1, solidcraft_doc::IDENTITY, "Beam-1".into())] },
+            ExportProduct { wire_curves: Vec::new(), name: "Beam".into(), bodies: vec![ExportBody { name: "Beam".into(), body: &beam, color: None }], children: Vec::new() },
         ];
         std::fs::write(&step, step_export_products(&products, 0, &StepHeader::default()).unwrap()).unwrap();
 
@@ -1969,9 +1969,9 @@ mod tests {
         let at = |x| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, 0.0, 0.0, 1.0]];
         let beam = box_solid(Vec3::ZERO, Vec3::new(20.0, 4.0, 4.0)).unwrap();
         let products = [
-            ExportProduct { name: "Rig".into(), bodies: Vec::new(), children: vec![(1, at(10.0), "Arm-1".into())] },
-            ExportProduct { name: "Arm".into(), bodies: Vec::new(), children: vec![(2, at(0.0), "Beam-1".into()), (2, at(25.0), "Beam-2".into())] },
-            ExportProduct { name: "Beam".into(), bodies: vec![ExportBody { name: "Beam".into(), body: &beam, color: None }], children: Vec::new() },
+            ExportProduct { wire_curves: Vec::new(), name: "Rig".into(), bodies: Vec::new(), children: vec![(1, at(10.0), "Arm-1".into())] },
+            ExportProduct { wire_curves: Vec::new(), name: "Arm".into(), bodies: Vec::new(), children: vec![(2, at(0.0), "Beam-1".into()), (2, at(25.0), "Beam-2".into())] },
+            ExportProduct { wire_curves: Vec::new(), name: "Beam".into(), bodies: vec![ExportBody { name: "Beam".into(), body: &beam, color: None }], children: Vec::new() },
         ];
         let step = dir.join("rig.step");
         std::fs::write(&step, step_export_products(&products, 0, &StepHeader::default()).unwrap()).unwrap();

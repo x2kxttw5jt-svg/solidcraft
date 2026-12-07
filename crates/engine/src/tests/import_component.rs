@@ -36,13 +36,13 @@ fn rig_file(dir: &std::path::Path) -> String {
     let plate = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 5.0)).unwrap();
     let beam = box_solid(Vec3::ZERO, Vec3::new(20.0, 4.0, 4.0)).unwrap();
     let pin = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 10.0)).unwrap();
-    let part = |name: &str, body| ExportProduct {
+    let part = |name: &str, body| ExportProduct { wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: name.into(), body, color: None }],
         children: Vec::new(),
     };
     let products = vec![
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Rig".into(),
             bodies: Vec::new(),
             children: vec![
@@ -53,7 +53,7 @@ fn rig_file(dir: &std::path::Path) -> String {
             ],
         },
         part("Base", &plate),
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Arm".into(),
             bodies: Vec::new(),
             children: vec![(3, at(0.0, 0.0, 0.0), "Beam-1".into()), (4, at(18.0, 1.0, 4.0), "Pin-1".into())],
@@ -323,13 +323,13 @@ fn a_flattened_step_assembly_is_one_component_of_bodies_where_the_file_places_th
     // A sub-shape the exporter names for itself, in a part placed twice, is named after the part.
     let pin = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 10.0)).unwrap();
     let products = vec![
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Board".into(),
             bodies: Vec::new(),
             children: vec![(1, at(0.0, 0.0, 0.0), "U1".into()), (1, at(5.0, 0.0, 0.0), "U2".into())],
         },
-        ExportProduct { name: "U1".into(), bodies: Vec::new(), children: vec![(2, at(0.0, 0.0, 0.0), "Shape".into())] },
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(), name: "U1".into(), bodies: Vec::new(), children: vec![(2, at(0.0, 0.0, 0.0), "Shape".into())] },
+        ExportProduct { wire_curves: Vec::new(),
             name: "Open CASCADE STEP translator 7.5 1.1".into(),
             bodies: vec![ExportBody { name: String::new(), body: &pin, color: None }],
             children: Vec::new(),
@@ -904,13 +904,13 @@ fn a_joint_on_an_imported_part_takes_its_own_hole() {
         s.model.state().bodies[0].body.clone()
     };
     let (a, b) = (plate(28.0, 20.0), plate(10.0, 10.0));
-    let part = |name: &str, body| ExportProduct {
+    let part = |name: &str, body| ExportProduct { wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: name.into(), body, color: None }],
         children: Vec::new(),
     };
     let products = vec![
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Pair".into(),
             bodies: Vec::new(),
             children: vec![(1, at(0.0, 0.0, 0.0), "A-1".into()), (2, at(60.0, 0.0, 0.0), "B-1".into())],
@@ -1181,13 +1181,13 @@ fn deleting_a_component_of_an_imported_assembly_deletes_its_bodies() {
     // named "Part": the import names them "Part" and "Part (2)".
     let plate = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 10.0)).unwrap();
     let pin = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 20.0)).unwrap();
-    let part = |name: &str, body| ExportProduct {
+    let part = |name: &str, body| ExportProduct { wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: "Part".into(), body, color: None }],
         children: Vec::new(),
     };
     let products = vec![
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "TwoParts".into(),
             bodies: Vec::new(),
             children: vec![(1, at(0.0, 0.0, 0.0), "Plate-1".into()), (2, at(40.0, 0.0, 0.0), "Pin-1".into())],
@@ -1397,7 +1397,7 @@ fn split_to_files_structure_false_flattens_a_linked_subassembly() {
 /// A one-part STEP file named `bracket.step`, with the header `header`.
 fn bracket_step(dir: &std::path::Path, header: StepHeader) -> String {
     let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
-    let products = vec![ExportProduct {
+    let products = vec![ExportProduct { wire_curves: Vec::new(),
         name: "Bracket".into(),
         bodies: vec![ExportBody { name: "Bracket".into(), body: &body, color: None }],
         children: Vec::new(),
@@ -1580,7 +1580,7 @@ fn split_to_files_keeps_a_multi_body_part_as_one_file() {
     let dir = temp_dir("split-multibody");
     let a = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
     let b = box_solid(Vec3::new(20.0, 0.0, 0.0), Vec3::new(5.0, 5.0, 5.0)).unwrap();
-    let products = vec![ExportProduct {
+    let products = vec![ExportProduct { wire_curves: Vec::new(),
         name: "Block".into(),
         bodies: vec![ExportBody { name: "A".into(), body: &a, color: None }, ExportBody { name: "B".into(), body: &b, color: None }],
         children: Vec::new(),
@@ -1616,18 +1616,18 @@ fn split_to_files_keeps_bodies_owned_by_an_assembly_with_children() {
     let pin = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 8.0)).unwrap();
     let bracket = box_solid(Vec3::ZERO, Vec3::new(10.0, 6.0, 4.0)).unwrap();
     let products = vec![
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Frame".into(),
             bodies: vec![ExportBody { name: "Deck".into(), body: &deck, color: None }],
             // Indices into `products`: 1 = Arm, 2 = Pin.
             children: vec![(1, at(5.0, 5.0, 3.0), "Arm-1".into()), (2, at(30.0, 5.0, 3.0), "Pin-2".into())],
         },
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Arm".into(),
             bodies: vec![ExportBody { name: "Bracket".into(), body: &bracket, color: None }],
             children: vec![(2, at(0.0, 0.0, 0.0), "Pin-1".into())],
         },
-        ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &pin, color: None }], children: Vec::new() },
+        ExportProduct { wire_curves: Vec::new(), name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &pin, color: None }], children: Vec::new() },
     ];
     let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
     let path = dir.join("frame.step");
@@ -1727,13 +1727,13 @@ fn split_to_files_keeps_pin_and_pin_distinct() {
     let a = box_solid(Vec3::ZERO, Vec3::new(3.0, 3.0, 3.0)).unwrap();
     let b = box_solid(Vec3::ZERO, Vec3::new(4.0, 4.0, 4.0)).unwrap();
     let products = vec![
-        ExportProduct {
+        ExportProduct { wire_curves: Vec::new(),
             name: "Asm".into(),
             bodies: Vec::new(),
             children: vec![(1, at(0.0, 0.0, 0.0), "p1".into()), (2, at(10.0, 0.0, 0.0), "p2".into())],
         },
-        ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &a, color: None }], children: Vec::new() },
-        ExportProduct { name: "PIN".into(), bodies: vec![ExportBody { name: "PIN".into(), body: &b, color: None }], children: Vec::new() },
+        ExportProduct { wire_curves: Vec::new(), name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &a, color: None }], children: Vec::new() },
+        ExportProduct { wire_curves: Vec::new(), name: "PIN".into(), bodies: vec![ExportBody { name: "PIN".into(), body: &b, color: None }], children: Vec::new() },
     ];
     let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
     let path = dir.join("case.step");
@@ -1783,7 +1783,7 @@ fn split_to_files_case_clash_on_disk_takes_suffix_with_overwrite() {
     let dir = temp_dir("split-case-disk");
     let pin = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 8.0)).unwrap();
     let products =
-        vec![ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &pin, color: None }], children: Vec::new() }];
+        vec![ExportProduct { wire_curves: Vec::new(), name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &pin, color: None }], children: Vec::new() }];
     let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
     let path = dir.join("pin.step");
     std::fs::write(&path, text).unwrap();
@@ -1814,7 +1814,7 @@ fn split_to_files_refuses_case_clash_on_disk_without_overwrite() {
     let dir = temp_dir("split-case-refuse");
     let pin = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 8.0)).unwrap();
     let products =
-        vec![ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &pin, color: None }], children: Vec::new() }];
+        vec![ExportProduct { wire_curves: Vec::new(), name: "Pin".into(), bodies: vec![ExportBody { name: "Pin".into(), body: &pin, color: None }], children: Vec::new() }];
     let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
     let path = dir.join("pin.step");
     std::fs::write(&path, text).unwrap();
@@ -1848,13 +1848,13 @@ fn split_to_files_hostile_names_stay_in_the_folder() {
     // (covered by `sanitize_tests`); use forms that survive the round-trip.
     let hostile = ["../../x", "a/b", "a\\b", "C:\\x", "\\\\host\\share\\x", "CON", "nul", "bellx", long.as_str(), "name.", "...", "Pin", "PIN"];
     let bodies: Vec<_> = hostile.iter().enumerate().map(|(i, _)| box_solid(Vec3::ZERO, Vec3::new(1.0 + i as f64, 1.0, 1.0)).unwrap()).collect();
-    let mut products = vec![ExportProduct {
+    let mut products = vec![ExportProduct { wire_curves: Vec::new(),
         name: "Hostile".into(),
         bodies: Vec::new(),
         children: hostile.iter().enumerate().map(|(i, _)| (i + 1, at(i as f64 * 2.0, 0.0, 0.0), format!("c{i}"))).collect(),
     }];
     for (i, name) in hostile.iter().enumerate() {
-        products.push(ExportProduct {
+        products.push(ExportProduct { wire_curves: Vec::new(),
             name: (*name).into(),
             bodies: vec![ExportBody { name: (*name).into(), body: &bodies[i], color: None }],
             children: Vec::new(),
@@ -1942,7 +1942,7 @@ fn split_to_files_refuses_a_dangling_symlink_target() {
 
     let gear = box_solid(Vec3::ZERO, Vec3::new(5.0, 5.0, 5.0)).unwrap();
     let products =
-        vec![ExportProduct { name: "Gear".into(), bodies: vec![ExportBody { name: "Gear".into(), body: &gear, color: None }], children: Vec::new() }];
+        vec![ExportProduct { wire_curves: Vec::new(), name: "Gear".into(), bodies: vec![ExportBody { name: "Gear".into(), body: &gear, color: None }], children: Vec::new() }];
     let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
     // File stem `Gear` so the planned path is exactly the dangling link.
     let path = dir.join("Gear.step");
