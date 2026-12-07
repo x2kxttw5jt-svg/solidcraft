@@ -137,32 +137,7 @@ pub(crate) fn evaluate_measure(
 }
 
 fn geo_ref_to_json(host: &EvalMeasureHost<'_>, r: &GeoRef) -> std::result::Result<Value, DocError> {
-    match r {
-        GeoRef::Face { at, name: _ } => {
-            let body = host.body_for_point(*at).ok_or_else(|| DocError::Invalid("face reference lost".into()))?;
-            Ok(json!({"type": "face", "body": body, "point": at}))
-        }
-        GeoRef::Edge { at, name: _ } => {
-            let body = host.body_for_point(*at).ok_or_else(|| DocError::Invalid("edge reference lost".into()))?;
-            Ok(json!({"type": "edge", "body": body, "point": at}))
-        }
-        GeoRef::Vertex { at, .. } => Ok(json!({"type": "vertex", "point": at})),
-        GeoRef::Point { p } => Ok(json!({"type": "point", "position": p})),
-        GeoRef::Axis { name } => Ok(json!({"type": "axis", "name": name.clone()})),
-        GeoRef::ConstructPoint { name } => Ok(json!({"type": "construction_point", "name": name.clone()})),
-        GeoRef::World { axis } => Ok(json!({"type": "axis", "name": axis})),
-        GeoRef::Plane { plane } => match plane {
-            crate::PlaneRef::Origin { name } => Ok(json!({"type": "plane", "name": name})),
-            crate::PlaneRef::Construction { feature, .. } => {
-                let name = host.doc.feature(feature.0).map(|f| f.name.clone()).unwrap_or_else(|| "XY".into());
-                Ok(json!({"type": "plane", "name": name}))
-            }
-            _ => Err(DocError::Invalid("only origin or construction planes are supported as measure picks".into())),
-        },
-        GeoRef::SketchCurve { sketch, curve } => Ok(json!({"type": "sketch_curve", "sketch": sketch, "id": curve})),
-        GeoRef::SketchPoint { sketch, point } => Ok(json!({"type": "sketch_point", "sketch": sketch, "id": point})),
-        _ => Err(DocError::Invalid("this reference type cannot be measured yet".into())),
-    }
+    crate::construct::measure_item_json(host.st, r)
 }
 
 struct EvalMeasureHost<'a> {
@@ -170,15 +145,9 @@ struct EvalMeasureHost<'a> {
     st: &'a ModelState,
 }
 
-impl EvalMeasureHost<'_> {
-    fn body_for_point(&self, at: Vec3) -> Option<String> {
-        self.st.bodies.iter().find(|b| crate::appearance::face_index_at(b, at).is_some()).map(|b| b.name.clone())
-    }
-}
-
 impl MeasureHost for EvalMeasureHost<'_> {
     fn body(&self, name: &str) -> Option<MeasureBody<'_>> {
-        self.st.body(name).map(|b| MeasureBody { body: &b.body, mesh: b.mesh() })
+        self.st.body(name).map(|b| MeasureBody { body: &b.body, mesh: std::sync::Arc::new(solidcraft_geom::Mesh::default()) })
     }
 
     fn face_at_point(&self, body: &str, point: Vec3) -> Option<usize> {

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Mesh, mesh_distance::TriangleSet};
-use solidcraft_kernel::{self as kernel, BodyDistance, Members};
+use solidcraft_kernel::{self as kernel, BodyDistance, FaceSurface, Members};
 
 use crate::host::MeasureHost;
 use crate::measure_shape::{Shape, add_round, centre};
@@ -164,7 +164,9 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
         "vertex" => {
             let body = value.get("body").and_then(Value::as_str).unwrap_or("");
             let point: Vec3 = serde_json::from_value(value.get("point").cloned().unwrap_or(Value::Null)).map_err(|e| bad(e.to_string()))?;
-            let _ = host.body(body).ok_or_else(|| bad(format!("no body named '{body}'")))?;
+            if !body.is_empty() {
+                let _ = host.body(body).ok_or_else(|| bad(format!("no body named '{body}'")))?;
+            }
             Ok(Item {
                 geo: Geo::Points(vec![point]),
                 dir: None,
@@ -190,14 +192,24 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let b = host.body(&pick.body).ok_or_else(|| bad(format!("no body named '{}'", pick.body)))?;
             let m = b.mesh.as_ref();
             let point = pick.point.ok_or_else(|| bad("edge pick needs `point`"))?;
-            let index = edge_index(m, pick.index, point).ok_or_else(|| bad("no edge at pick"))?;
-            let pts = m.edges.get(index).ok_or_else(|| bad("edge index out of range"))?;
+            let tol = host.edge_pick_tolerance(&pick.body);
+            let index = pick
+                .index
+                .or_else(|| edge_index(m, None, point))
+                .ok_or_else(|| bad("no edge at pick"))?;
+            let pts = m
+                .edges
+                .get(index)
+                .cloned()
+                .or_else(|| b.body.edge_polylines(tol).ok().and_then(|polys| polys.into_iter().nth(index)))
+                .filter(|p| p.len() >= 2)
+                .ok_or_else(|| bad("edge index out of range"))?;
             let (a, z) = (*pts.first().ok_or_else(|| bad("empty edge"))?, *pts.last().ok_or_else(|| bad("empty edge"))?);
             let straight = (z - a).normalized().filter(|d| pts.iter().all(|p| (*p - a).cross(*d).len() < 1e-6 * (1.0 + a.dist(z))));
             let shape = if straight.is_some() { Shape::Line { a, b: z } } else { Shape::Other };
-            let mut json = json!({"type": "edge", "length_mm": polyline_len(pts)});
+            let mut json = json!({"type": "edge", "length_mm": polyline_len(&pts)});
             add_round(&mut json, &shape);
-            Ok(Item { geo: Geo::Points(densify(pts)), dir: straight, json, shape, exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }) })
+            Ok(Item { geo: Geo::Points(densify(&pts)), dir: straight, json, shape, exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }) })
         }
         "face" => {
             let pick: Pick = serde_json::from_value(value.clone()).map_err(|e| bad(e.to_string()))?;
@@ -210,12 +222,23 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
                     host.face_at_point(&pick.body, p).ok_or_else(|| bad("no face at pick"))?
                 }
             };
-            let patch = m.surface_patch(index);
-            let tris = patch.iter().flat_map(|f| face_tris(m, *f)).collect::<Vec<_>>();
+            let patch = if m.triangles.is_empty() { vec![index] } else { m.surface_patch(index) };
+            let tris: Vec<[Vec3; 3]> = if m.triangles.is_empty() {
+                Vec::new()
+            } else {
+                patch.iter().flat_map(|f| face_tris(m, *f)).collect()
+            };
             let on_mesh: f64 = tris.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).len() * 0.5).sum();
             let area = b.body.face_area(index).ok().flatten().unwrap_or(on_mesh);
             let mut json = json!({"type": "face", "area_mm2": area});
-            let normal = tris.first().map(|[a, b, c]| (*b - *a).cross(*c - *a).normalized()).flatten();
+            let normal = if tris.is_empty() {
+                kernel::face_surface(b.body, index).and_then(|s| match s {
+                    FaceSurface::Plane { normal, .. } => Some(Vec3::from(normal)),
+                    _ => None,
+                })
+            } else {
+                tris.first().and_then(|[a, b, c]| (*b - *a).cross(*c - *a).normalized())
+            };
             if let Some(n) = normal {
                 json["normal"] = json!(n);
             }
