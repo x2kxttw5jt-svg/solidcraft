@@ -5,7 +5,8 @@ mod tests {
     use solidcore_step::wireframe::WireShape;
     use solidcore_step::wireframe_helix::helix_wire_shape;
     use solidcraft_doc::curve_helix::HelixGeometry;
-    use solidcraft_kernel::{step_import, step_out::step_export_products_with_curves, ExportWireCurve, StepHeader};
+
+    use crate::{step_import, step_out::step_export_products_with_curves, ExportWireCurve, StepHeader};
 
     fn helix_point(g: &HelixGeometry, t: f64) -> [f64; 3] {
         let p = g.point_at(t);
@@ -17,7 +18,7 @@ mod tests {
     }
 
     fn max_dist_to_helix(points: &[[f64; 3]], g: &HelixGeometry) -> f64 {
-        let mut worst = 0.0;
+        let mut worst = 0.0_f64;
         for p in points {
             let mut best = f64::MAX;
             for i in 0..=200 {
