@@ -542,6 +542,9 @@ fn extrude_base(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
     if let Some(fp) = p.get("face").or_else(|| p.get("faces").and_then(Value::as_array).and_then(|faces| faces.first())).and_then(vec3) {
         return Some((fp, super::face::face_normal_in(s, fp, str_(p, "face_body"))?));
     }
+    if let Some(base) = super::extrude_edges::extrude_base_from_edges(s, p) {
+        return Some(base);
+    }
     let sid = feature_sketch(s, p, "Extrude").ok()?;
     let st = s.model.state();
     let ss = st.sketch(sid)?;
@@ -643,7 +646,9 @@ fn auto_operation_in(s: &Session, p: &Value, st: &solidcraft_doc::ModelState, fr
         started_on = Some(name);
         (point, normal)
     } else {
-        if p.get("face").is_none()
+        if super::extrude_edges::has_profile_edges(p) {
+            started_on = str_(p, "profile_body").map(str::to_string);
+        } else if p.get("face").is_none()
             && let Ok(sketch) = feature_sketch(s, p, "Extrude")
         {
             hidden_face = hidden_face_body(s, sketch);
