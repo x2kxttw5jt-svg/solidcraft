@@ -1076,6 +1076,7 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         container_generator: _,
         // Weld graphics do not feed feature evaluation.
         welds: _,
+        helix_step_fit_tolerance_mm: _,
     } = a;
     (Arc::ptr_eq(render, &b.render) || *render == b.render)
         && *format == b.format

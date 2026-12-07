@@ -12292,6 +12292,11 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         "curve.arc" => {
             ("curve.arc", "3D ARC", &[("Start", POINT, "start", false), ("Through", POINT, "through", false), ("End", POINT, "end", false)])
         }
+        "curve.helix" => (
+            "curve.helix",
+            "3D HELIX",
+            &[("Base on axis", POINT, "base", false), ("Axis direction", POINT, "axis_point", false)],
+        ),
         "construct.point.two_edges" => {
             ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }
@@ -14052,6 +14057,46 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     }
                     if let Ok(v) = serde_json::to_value(end) {
                         d.extra.insert("end".into(), v);
+                    }
+                    d
+                }
+                ModelCurveDef::Helix {
+                    base,
+                    axis_point,
+                    radius,
+                    pitch,
+                    turns,
+                    height,
+                    clockwise,
+                    start_angle,
+                    ..
+                } => {
+                    let mut d = start("curve.helix")?;
+                    if let Some(inp) = d.inputs.get_mut(0)
+                        && let Some(pick) = saved_pick(s, base)
+                    {
+                        inp.items = vec![pick];
+                    }
+                    if let (Some(ap), Some(inp)) = (axis_point, d.inputs.get_mut(1))
+                        && let Some(pick) = saved_pick(s, ap)
+                    {
+                        inp.items = vec![pick];
+                    }
+                    d.extra.insert("radius".into(), radius.as_str().into());
+                    if let Some(p) = pitch {
+                        d.extra.insert("pitch".into(), p.as_str().into());
+                    }
+                    if let Some(n) = turns {
+                        d.extra.insert("turns".into(), n.as_str().into());
+                    }
+                    if let Some(h) = height {
+                        d.extra.insert("height".into(), h.as_str().into());
+                    }
+                    if *clockwise {
+                        d.extra.insert("clockwise".into(), true.into());
+                    }
+                    if let Some(a) = start_angle {
+                        d.extra.insert("start_angle".into(), a.as_str().into());
                     }
                     d
                 }
@@ -16333,6 +16378,7 @@ mod construct_ask_tests {
         "curve.line",
         "curve.spline",
         "curve.arc",
+        "curve.helix",
         "construct.point.two_edges",
         "construct.point.three_planes",
         "construct.point.center",

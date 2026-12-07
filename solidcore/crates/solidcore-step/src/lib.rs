@@ -25,6 +25,7 @@ pub mod units;
 pub mod validation;
 mod vec;
 pub mod wireframe;
+pub mod wireframe_helix;
 pub mod write;
 
 #[cfg(test)]

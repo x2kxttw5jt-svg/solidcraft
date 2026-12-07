@@ -27676,6 +27676,7 @@ fn eval_feature_kind(
             let line = matches!(def, crate::curve::ModelCurveDef::Line { .. });
             let arc = matches!(def, crate::curve::ModelCurveDef::Arc { .. });
             let spline = matches!(def, crate::curve::ModelCurveDef::Spline { .. });
+            let _helix = matches!(def, crate::curve::ModelCurveDef::Helix { .. });
             for cond in [start.as_ref(), end.as_ref()].into_iter().flatten() {
                 crate::curve_end::validate_end(cond, line, arc, spline)
                     .map_err(|m| DocError::Invalid(m.into()))?;
