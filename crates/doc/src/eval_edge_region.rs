@@ -4,7 +4,7 @@ use solidcore_record::Vec3;
 use crate::{DocError, Document, Extent, Feature, ModelState, ProfileSel, Position, Result};
 use solidcraft_geom::PlaneGeom;
 
-use crate::eval::{constructor_profile_in_frame, extent_sides, require_sketch, val};
+use crate::eval::{constructor_profile_in_frame, extent_sides, require_sketch, resolve_extrude_along, val};
 use crate::expr::Kind;
 use crate::lineage::Traced;
 use crate::kernel;
@@ -52,21 +52,37 @@ pub(super) fn try_nonplanar_edge_extrude(
         return Ok(None);
     }
     let ss = constructor_profile_in_frame(doc, require_sketch(doc, st, sketch, "sketch")?, f)?;
+    let profile_normal = ss.plane.normal();
+    let along = extent
+        .along
+        .as_ref()
+        .map(|spec| resolve_extrude_along(doc, vals, st, f.component, spec, profile_normal))
+        .transpose()?;
     let d = val(vals, &extent.distance, Kind::Length)?;
     let off = extent.start_offset.as_deref().map(|e| val(vals, e, Kind::Length)).transpose()?.unwrap_or(0.0);
-    let (a, b) = extent_sides(vals, extent, d, extent.direction, None)?;
-    let mut n = ss.plane.normal();
-    if b < a {
-        n = -n;
-    }
+    let along_component = along.as_ref().map(|run| run.c).unwrap_or(1.0);
+    let (a, b) = extent_sides(vals, extent, d, extent.direction, None, along_component)?;
     let distance = (b - a).abs() + off;
+    let dir = match &along {
+        Some(run) => {
+            let sign = if a <= b { 1.0 } else { -1.0 };
+            run.u * sign
+        }
+        None => {
+            let mut n = profile_normal;
+            if b < a {
+                n = -n;
+            }
+            n
+        }
+    };
     let closed = kernel::chain_closes(&mb.body, &chain);
     let region = kernel::region_faces(mb.body.record(), &chain, profile_region_flip).map_err(|e| DocError::Invalid(e.to_string()))?;
-  if surface || !closed || region.is_empty() {
-        let sheet = kernel::extrude_edge_chain_sheet(&points, &mb.body, n, distance).map_err(|e| DocError::Invalid(e.to_string()))?;
+    if surface || !closed || region.is_empty() {
+        let sheet = kernel::extrude_edge_chain_sheet(&points, &mb.body, dir, distance).map_err(|e| DocError::Invalid(e.to_string()))?;
         return Ok(Some(vec![Traced::unnamed(sheet)]));
     }
-    let solid = kernel::extrude_edge_region_solid(&mb.body, &chain, n, distance, profile_region_flip)
+    let solid = kernel::extrude_edge_region_solid(&mb.body, &chain, dir, distance, profile_region_flip)
         .map_err(|e| DocError::Invalid(e.to_string()))?;
     Ok(Some(vec![Traced::unnamed(solid)]))
 }

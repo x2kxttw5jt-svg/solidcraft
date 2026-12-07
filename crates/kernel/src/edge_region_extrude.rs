@@ -248,4 +248,17 @@ mod tests {
         assert!(sheet.is_surface());
         assert!(sheet.open_edge_count().unwrap() >= 2);
     }
+
+    #[test]
+    fn a_nonplanar_open_chain_sweeps_along_a_slanted_direction() {
+        let record = make_box([0.0; 3], [10.0, 10.0, 10.0]).unwrap().to_record().unwrap().0;
+        let body = Body::from_record(record).unwrap();
+        // Top front to front face: the chain is not planar.
+        let points = [Vec3::new(5.0, 0.0, 10.0), Vec3::new(10.0, 0.0, 5.0)];
+        let dir = Vec3::new(3.0, 0.0, 4.0);
+        let sheet = extrude_edge_chain_sheet(&points, &body, dir, 8.0).unwrap();
+        assert!(sheet.is_surface());
+        let bounds = sheet.exact_bounds().unwrap();
+        assert!(bounds.max.z > 10.5, "the lean carries the sheet above the box top");
+    }
 }

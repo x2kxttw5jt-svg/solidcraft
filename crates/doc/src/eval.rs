@@ -19649,7 +19649,7 @@ struct AlongRun {
 /// The direction `along` has now. A vector is evaluated. A reference is found in the model and
 /// oriented as [`crate::construct::model_axis_in`] orients it. A direction in the profile plane
 /// is refused.
-fn resolve_extrude_along(
+pub(crate) fn resolve_extrude_along(
     doc: &Document,
     vals: &BTreeMap<String, Value>,
     st: &ModelState,
