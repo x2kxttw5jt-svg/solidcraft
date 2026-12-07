@@ -17,6 +17,8 @@ pub(crate) struct State {
     pub top_bar_overlays: [Option<Rect>; 3],
     /// Actual workspace overlays above the panel host.
     pub workspace_panels: std::collections::BTreeMap<&'static str, Rect>,
+    /// Last frame's NX curve/face rule bar card (viewport runs before the bar is laid out).
+    pub chain_rule_bar_rect: Option<Rect>,
     pub browser: Option<Rect>,
     pub history: Option<Rect>,
     pub content: Option<Rect>,
@@ -115,6 +117,7 @@ fn occluding_rects(app: &SolveApp, fitting: bool, input: bool, include_confirm: 
         }
     }
     rects.extend(app.shell.workspace_panels.iter().filter(|(id, _)| !fitting || **id != "render:selection").map(|(_, rect)| *rect));
+    rects.extend(app.shell.chain_rule_bar_rect);
     rects.extend(crate::drawing_workspace::covered_rects(app));
     rects.extend(app.shell.cards.iter().copied());
     if !fitting {

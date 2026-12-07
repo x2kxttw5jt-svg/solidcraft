@@ -62,7 +62,7 @@ fn curve_segment_index(extra: &Map<String, Value>, edge_key: &str, path_key: &st
         return 0;
     }
     let rule = extra.get(edge_key).or_else(|| extra.get(path_key)).and_then(Value::as_str);
-    CURVE_SEGMENTS.iter().position(|(name, .., on)| *on && rule == Some(*name)).unwrap_or(3)
+    CURVE_SEGMENTS.iter().position(|(name, .., on)| *on && rule == Some(*name)).unwrap_or(4)
 }
 
 fn face_segment_index(extra: &Map<String, Value>) -> usize {
@@ -94,7 +94,10 @@ fn apply_curve_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engi
             d.extra.insert("edge_chain_rule".into(), json!(rule));
         }
         d.extra.remove("tangent_chain");
+        d.extra.remove("chain_between_on");
+        crate::chain_between_ui::clear_pending(d);
         d.sync_fillet_chain(session);
+        d.sync_chain_pick_highlight(session);
         return;
     }
     if index == 0 {
@@ -134,7 +137,10 @@ fn apply_face_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engin
 }
 
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
-    let Some(caps) = bar_caps(app) else { return };
+    let Some(caps) = bar_caps(app) else {
+        app.shell.chain_rule_bar_rect = None;
+        return;
+    };
     let Some(viewport) = app.viewport.rect else { return };
     let content = crate::shell::workspace_content(app, crate::shell::panel_bounds(app, viewport));
     if !content.is_positive() {
@@ -160,7 +166,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     };
     let scenario_curve = "chain:curve-intent";
     let scenario_face = "chain:face-intent";
-    crate::shell::register_panel(app, if caps.curve { scenario_curve } else { scenario_face }, None);
     let d = app.dialog.as_ref().expect("bar implies dialog");
     let curve_segments: Vec<ui_kit::IconSegment> = CURVE_SEGMENTS
         .iter()
@@ -175,7 +180,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut curve_changed = false;
     let mut face_changed = false;
     let mut chain_between_changed = false;
-    let card = Container::navigation_card(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, |ui| {
+    let card = Container::navigation_card(&ctx, egui::Id::new("edge_chain_bar"), anchor, Align2::CENTER_TOP, |ui| {
         let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
         ui.set_max_width(max_w.max(0.0));
         ui.horizontal(|ui| {
@@ -252,6 +257,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::shell::register_panel(app, scenario_face, Some(face_rect));
         crate::scenario::publish_rect(scenario_face, face_rect);
     }
+    app.shell.chain_rule_bar_rect = Some(rect);
 }
 
 fn chain_between_controls(
@@ -298,6 +304,7 @@ fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialogs::{self, Kind};
     use crate::scenario::Harness;
     use serde_json::json;
 
@@ -333,5 +340,33 @@ mod tests {
         h.frames(3);
         assert!(crate::scenario::rect_of("chain:face-intent").is_some_and(|r| r.is_positive()));
         assert!(crate::scenario::rect_of("chain:curve-intent").is_none());
+    }
+
+    #[test]
+    fn fillet_opens_with_face_edges_curve_rule() {
+        let mut h = Harness::new();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(2);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("face_edges"));
+        assert_eq!(dialogs::fillet_rule_key(true, &d.extra), "face_edges");
+    }
+
+    #[test]
+    fn fillet_curve_rule_bar_switches_rule_on_click() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(4);
+        h.step(&json!({"widget":"connected"})).unwrap();
+        h.frames(2);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("connected"));
+        assert!(!crate::chain_between_ui::is_on(d));
+        h.step(&json!({"widget":"single"})).unwrap();
+        h.frames(2);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(!matches!(d.kind, Kind::Fillet { chain: true, .. }));
+        assert!(d.extra.get("edge_chain_rule").is_none());
     }
 }
