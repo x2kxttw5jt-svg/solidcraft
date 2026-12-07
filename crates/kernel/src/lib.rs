@@ -709,6 +709,8 @@ pub use step_out::StepExport;
 pub use step_out::StepHeader;
 pub use step_out::step_export_bodies;
 pub use step_out::step_export_products_with_curves;
+pub use solidcore_step::wireframe::StepCurveFont;
+pub use solidcore_step::wireframe::WireCurvePresentation;
 pub use solidcore_step::wireframe::WireShape;
 pub use step_out::step_export_bodies_with_face_ids;
 pub use step_out::step_export_bodies_with_face_names;

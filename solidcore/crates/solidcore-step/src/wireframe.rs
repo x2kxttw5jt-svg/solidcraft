@@ -21,12 +21,78 @@ pub enum WireShape {
     Polyline(Vec<P3>),
 }
 
+/// ISO draughting pre-defined curve fonts in STEP presentation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StepCurveFont {
+    #[default]
+    Continuous,
+    Dashed,
+    Dotted,
+    Chain,
+    ChainDoubleDash,
+}
+
+impl StepCurveFont {
+    /// The string written in `DRAUGHTING_PRE_DEFINED_CURVE_FONT`.
+    pub fn step_name(self) -> &'static str {
+        match self {
+            Self::Continuous => "continuous",
+            Self::Dashed => "dashed",
+            Self::Dotted => "dotted",
+            Self::Chain => "chain",
+            Self::ChainDoubleDash => "chain double dash",
+        }
+    }
+
+    /// Reads a font name from a file; unknown values map to [`Continuous`] and `true` means a warning.
+    pub fn from_step_name(name: &str) -> (Self, bool) {
+        let n = name.trim();
+        if n.eq_ignore_ascii_case("continuous") {
+            (Self::Continuous, false)
+        } else if n.eq_ignore_ascii_case("dashed") {
+            (Self::Dashed, false)
+        } else if n.eq_ignore_ascii_case("dotted") {
+            (Self::Dotted, false)
+        } else if n.eq_ignore_ascii_case("chain") {
+            (Self::Chain, false)
+        } else if n.eq_ignore_ascii_case("chain double dash") {
+            (Self::ChainDoubleDash, false)
+        } else if n.is_empty() {
+            (Self::Continuous, false)
+        } else {
+            (Self::Continuous, true)
+        }
+    }
+}
+
+/// Curve colour, line type and width from `CURVE_STYLE` / `STYLED_ITEM`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WireCurvePresentation {
+    pub color: Option<[f32; 3]>,
+    pub font: StepCurveFont,
+    /// Width in millimetres (the file's length unit when not mm).
+    pub width_mm: f64,
+}
+
+impl Default for WireCurvePresentation {
+    fn default() -> Self {
+        Self { color: None, font: StepCurveFont::Continuous, width_mm: 0.25 }
+    }
+}
+
 /// A wire curve read from a file or built for export.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WireCurve {
     pub name: String,
     pub shape: WireShape,
-    pub color: Option<[f32; 3]>,
+    pub presentation: WireCurvePresentation,
+}
+
+/// One curve entity and its geometry when reading a wire set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WireCurveEntry {
+    pub entity_id: u64,
+    pub curve: WireCurve,
 }
 
 /// Items that are wireframe geometry in a shape representation.
@@ -44,6 +110,11 @@ fn part_name(ex: &Exchange, id: u64) -> String {
 
 /// Reads wire curves from a GEOMETRIC_CURVE_SET or a single curve entity.
 pub fn read_wire_item(ex: &Exchange, item: u64, units: Units) -> R<Vec<WireCurve>> {
+    read_wire_entries(ex, item, units).map(|v| v.into_iter().map(|e| e.curve).collect())
+}
+
+/// Like [`read_wire_item`], with each curve's STEP entity id (for `STYLED_ITEM` lookup).
+pub fn read_wire_entries(ex: &Exchange, item: u64, units: Units) -> R<Vec<WireCurveEntry>> {
     let e = entity(ex, item)?;
     if e.name() == "GEOMETRIC_CURVE_SET" {
         let curves = e.params().get(1).and_then(Param::as_list).ok_or("GEOMETRIC_CURVE_SET without elements")?;
@@ -55,14 +126,14 @@ pub fn read_wire_item(ex: &Exchange, item: u64, units: Units) -> R<Vec<WireCurve
         for c in curves {
             let id = c.as_ref_id().ok_or("curve set element")?;
             if let Ok(Some(w)) = read_single(&mut reader, ex, id) {
-                out.push(w);
+                out.push(WireCurveEntry { entity_id: id, curve: w });
             }
         }
         return Ok(out);
     }
     if is_wireframe_item(e.name()) {
         let mut reader = Reader::new(ex, units);
-        return read_single(&mut reader, ex, item).map(|o| o.into_iter().collect());
+        return read_single(&mut reader, ex, item).map(|o| o.into_iter().map(|curve| WireCurveEntry { entity_id: item, curve }).collect());
     }
     Err(format!("not a wireframe item: {}", e.name()))
 }
@@ -71,7 +142,127 @@ fn read_single(reader: &mut Reader, ex: &Exchange, id: u64) -> R<Option<WireCurv
     let curve = reader.curve(id)?;
     let name = part_name(ex, id);
     let shape = resolve_curve(&curve).ok_or_else(|| format!("curve #{id}: unsupported wire geometry"))?;
-    Ok(Some(WireCurve { name, shape, color: None }))
+    Ok(Some(WireCurve { name, shape, presentation: WireCurvePresentation::default() }))
+}
+
+/// Parses `CURVE_STYLE` presentation referenced from a `STYLED_ITEM` style list.
+pub fn read_curve_presentation(ex: &Exchange, styles: Option<&Param>, length_to_mm: f64) -> R<Option<(WireCurvePresentation, bool)>> {
+    let mut queue: Vec<u64> = match styles {
+        Some(Param::List(v)) => v.iter().filter_map(Param::as_ref_id).collect(),
+        Some(Param::Ref(r)) => vec![*r],
+        _ => return Ok(None),
+    };
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = queue.pop() {
+        if seen.len() > 64 || !seen.insert(id) {
+            continue;
+        }
+        let e = entity(ex, id)?;
+        if e.name() == "PRESENTATION_STYLE_ASSIGNMENT" || e.name() == "PRESENTATION_STYLE_BY_CONTEXT" {
+            if let Some(list) = e.params().first().and_then(Param::as_list) {
+                queue.extend(list.iter().filter_map(Param::as_ref_id));
+            }
+            continue;
+        }
+        if e.name() == "CURVE_STYLE" {
+            let p = e.params();
+            let (font, unknown_font) = p
+                .get(1)
+                .and_then(Param::as_ref_id)
+                .and_then(|fid| ex.get(fid))
+                .map(|fe| {
+                    let name = fe.params().first().and_then(Param::as_str).unwrap_or("");
+                    StepCurveFont::from_step_name(name)
+                })
+                .unwrap_or((StepCurveFont::Continuous, false));
+            let width_mm = positive_length_measure(p.get(2), length_to_mm).unwrap_or(0.25);
+            let color = p.get(3).and_then(Param::as_ref_id).and_then(|cid| colour_rgb(ex, cid));
+            return Ok(Some((
+                WireCurvePresentation { color, font, width_mm },
+                unknown_font,
+            )));
+        }
+        for r in &e.records {
+            for p in &r.params {
+                walk_param_refs(p, &mut queue, 0);
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn walk_param_refs(p: &Param, queue: &mut Vec<u64>, depth: usize) {
+    match p {
+        Param::Ref(r) => queue.push(*r),
+        Param::List(v) | Param::Typed(_, v) if depth < 4 => v.iter().for_each(|x| walk_param_refs(x, queue, depth + 1)),
+        _ => {}
+    }
+}
+
+fn positive_length_measure(p: Option<&Param>, length_to_mm: f64) -> Option<f64> {
+    let scale = if length_to_mm.is_finite() && length_to_mm > 0.0 { length_to_mm } else { 1.0 };
+    match p {
+        Some(Param::Typed(name, v)) if name == "POSITIVE_LENGTH_MEASURE" => {
+            v.first().and_then(Param::as_f64).filter(|x| x.is_finite() && *x > 0.0).map(|x| x * scale)
+        }
+        Some(Param::Real(x)) if x.is_finite() && *x > 0.0 => Some(*x * scale),
+        _ => None,
+    }
+}
+
+fn colour_rgb(ex: &Exchange, id: u64) -> Option<[f32; 3]> {
+    let e = ex.get(id)?;
+    let p = e.params();
+    match e.name() {
+        "COLOUR_RGB" => {
+            let c = |i: usize| p.get(i).and_then(Param::as_f64).map(|x| x.clamp(0.0, 1.0) as f32);
+            Some([c(1)?, c(2)?, c(3)?])
+        }
+        "DRAUGHTING_PRE_DEFINED_COLOUR" => {
+            let named = p.first().and_then(Param::as_str).unwrap_or("");
+            Some(match named {
+                "red" => [1.0, 0.0, 0.0],
+                "green" => [0.0, 1.0, 0.0],
+                "blue" => [0.0, 0.0, 1.0],
+                "yellow" => [1.0, 1.0, 0.0],
+                "magenta" => [1.0, 0.0, 1.0],
+                "cyan" => [0.0, 1.0, 1.0],
+                "black" => [0.0, 0.0, 0.0],
+                _ => [1.0, 1.0, 1.0],
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Writes a `STYLED_ITEM` with `CURVE_STYLE` (font, width, colour) on `item`.
+pub fn write_curve_styled_item(w: &mut Writer, item: u64, presentation: &WireCurvePresentation, colour_name: &str) -> u64 {
+    let s = |t: &str| Param::Str(t.to_string());
+    let r = |id: u64| Param::Ref(id);
+    let WireCurvePresentation { color, font, width_mm } = presentation;
+    let rgb = color.unwrap_or([0.25, 0.35, 0.85]);
+    let rgb = [
+        rgb[0].clamp(0.0, 1.0) as f64,
+        rgb[1].clamp(0.0, 1.0) as f64,
+        rgb[2].clamp(0.0, 1.0) as f64,
+    ];
+    let width_mm = if width_mm.is_finite() && *width_mm > 0.0 { *width_mm } else { 0.25 };
+    let colour = w.add_distinct(
+        "COLOUR_RGB",
+        &[s(colour_name), Param::Real(rgb[0]), Param::Real(rgb[1]), Param::Real(rgb[2])],
+    );
+    let font_ent = w.add_distinct("DRAUGHTING_PRE_DEFINED_CURVE_FONT", &[s(font.step_name())]);
+    let curve_style = w.add_distinct(
+        "CURVE_STYLE",
+        &[
+            s(""),
+            r(font_ent),
+            Param::Typed("POSITIVE_LENGTH_MEASURE".into(), vec![Param::Real(width_mm)]),
+            r(colour),
+        ],
+    );
+    let psa = w.add_distinct("PRESENTATION_STYLE_ASSIGNMENT", &[Param::List(vec![Param::Ref(curve_style)])]);
+    w.add_distinct("STYLED_ITEM", &[s("curve"), Param::List(vec![Param::Ref(psa)]), r(item)])
 }
 
 /// Maps a STEP curve to a wire shape when possible.
@@ -180,15 +371,7 @@ fn normalize(v: P3) -> Option<P3> {
 }
 
 /// Writes curves as a wireframe shape representation linked to `parent_srep`.
-pub fn write_wireframe(
-    w: &mut Writer,
-    ctx: u64,
-    parent_srep: u64,
-    product_name: &str,
-    curves: &[WireCurve],
-    style: impl Fn(&mut Writer, u64, [f32; 3], &str) -> u64,
-    styled: &mut Vec<u64>,
-) -> R<()> {
+pub fn write_wireframe(w: &mut Writer, ctx: u64, parent_srep: u64, product_name: &str, curves: &[WireCurve], styled: &mut Vec<u64>) -> R<()> {
     if curves.is_empty() {
         return Ok(());
     }
@@ -199,9 +382,7 @@ pub fn write_wireframe(
         for c in curves {
             let id = write_shape(&mut gw, &c.shape)?;
             ids.push(id);
-            if let Some(rgb) = c.color {
-                paint.push((id, rgb, c.name.clone()));
-            }
+            paint.push((id, c.presentation.clone(), c.name.clone()));
         }
         (ids, paint)
     };
@@ -215,8 +396,9 @@ pub fn write_wireframe(
         "SHAPE_REPRESENTATION_RELATIONSHIP",
         &[s(""), s(""), Param::Ref(parent_srep), Param::Ref(rep)],
     );
-    for (id, rgb, name) in paint {
-        styled.push(style(w, id, rgb, &name));
+    for (id, presentation, name) in paint {
+        let label = if name.trim().is_empty() { "curve".to_string() } else { name };
+        styled.push(write_curve_styled_item(w, id, &presentation, &label));
     }
     Ok(())
 }

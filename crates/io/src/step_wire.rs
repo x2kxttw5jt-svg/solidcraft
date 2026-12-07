@@ -2,7 +2,69 @@
 
 use serde_json::json;
 use solidcraft_doc::{curve::CurveShape, Document, ModelState};
-use solidcraft_kernel::{ExportWireCurve, ImportedWireCurve, WireShape};
+use solidcraft_kernel::{ExportWireCurve, ImportedWireCurve, StepCurveFont, WireShape};
+use solidcraft_sketch::{CurveLineStyle, CurveStrokeWeight};
+
+/// Default curve width in millimetres on STEP export (matches normal screen stroke).
+pub const STEP_WIDTH_NORMAL_MM: f64 = 0.25;
+const STEP_WIDTH_THIN_MM: f64 = 0.18;
+const STEP_WIDTH_THICK_MM: f64 = 0.40;
+
+/// Maps a model-curve line type to a STEP pre-defined curve font.
+pub fn step_font(line: CurveLineStyle) -> StepCurveFont {
+    match line {
+        CurveLineStyle::Solid => StepCurveFont::Continuous,
+        CurveLineStyle::Dashed => StepCurveFont::Dashed,
+        CurveLineStyle::Dotted => StepCurveFont::Dotted,
+        CurveLineStyle::Center => StepCurveFont::Chain,
+        CurveLineStyle::Phantom => StepCurveFont::ChainDoubleDash,
+        CurveLineStyle::Hidden => StepCurveFont::Dashed,
+    }
+}
+
+/// Maps a STEP curve font back to a model-curve line type (nearest match).
+pub fn from_step_font(font: StepCurveFont) -> CurveLineStyle {
+    match font {
+        StepCurveFont::Continuous => CurveLineStyle::Solid,
+        StepCurveFont::Dashed => CurveLineStyle::Dashed,
+        StepCurveFont::Dotted => CurveLineStyle::Dotted,
+        StepCurveFont::Chain => CurveLineStyle::Center,
+        StepCurveFont::ChainDoubleDash => CurveLineStyle::Phantom,
+    }
+}
+
+/// Maps stroke weight to millimetres for `CURVE_STYLE`.
+pub fn step_width_mm(w: CurveStrokeWeight) -> f64 {
+    let px = w.model_pixels(false);
+    let normal_px = CurveStrokeWeight::Normal.model_pixels(false);
+    STEP_WIDTH_NORMAL_MM * (px as f64 / normal_px as f64)
+}
+
+/// Maps a STEP curve width (mm) to the nearest stroke weight preset or a pixel width.
+pub fn from_step_width_mm(mm: f64) -> CurveStrokeWeight {
+    if !mm.is_finite() || mm <= 0.0 {
+        return CurveStrokeWeight::Normal;
+    }
+    let candidates = [
+        (STEP_WIDTH_THIN_MM, CurveStrokeWeight::Thin),
+        (STEP_WIDTH_NORMAL_MM, CurveStrokeWeight::Normal),
+        (STEP_WIDTH_THICK_MM, CurveStrokeWeight::Thick),
+    ];
+    let mut best = CurveStrokeWeight::Normal;
+    let mut dist = f64::MAX;
+    for (m, w) in candidates {
+        let d = (mm - m).abs();
+        if d < dist {
+            dist = d;
+            best = w;
+        }
+    }
+    if dist <= 0.05 {
+        best
+    } else {
+        CurveStrokeWeight::Pixels((mm / STEP_WIDTH_NORMAL_MM * 1.8) as f32)
+    }
+}
 
 /// Maps an evaluated model curve to STEP wire geometry.
 pub fn wire_shape(shape: &CurveShape) -> WireShape {
@@ -32,31 +94,40 @@ pub fn export_wire_curves(state: &ModelState, doc: &Document, include: bool, com
             };
             let shape = wire_shape(&shape);
             let color = c.color.map(|rgb| [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0]);
-            Some(ExportWireCurve { name: c.name.clone(), shape, color })
+            let font = c.line_style.map(step_font).unwrap_or_default();
+            let width_mm = c.stroke_weight.map(step_width_mm).unwrap_or(STEP_WIDTH_NORMAL_MM);
+            Some(ExportWireCurve { name: c.name.clone(), shape, color, font, width_mm })
         })
         .collect()
+}
+
+fn style_json(c: &ImportedWireCurve) -> (Option<serde_json::Value>, Option<serde_json::Value>) {
+    let line_style = serde_json::to_value(from_step_font(c.presentation.font)).ok();
+    let stroke_weight = serde_json::to_value(from_step_width_mm(c.presentation.width_mm)).ok();
+    (line_style, stroke_weight)
 }
 
 /// Command and JSON params to add one imported wire curve as a model curve.
 pub fn wire_curve_command(c: &ImportedWireCurve) -> Option<(&'static str, serde_json::Value)> {
     let name = if c.name.trim().is_empty() { "Imported curve".to_string() } else { c.name.clone() };
     let color = c.color.map(|rgb| json!([ (rgb[0] * 255.0) as u8, (rgb[1] * 255.0) as u8, (rgb[2] * 255.0) as u8 ]));
+    let (line_style, stroke_weight) = style_json(c);
     match &c.shape {
         WireShape::Line { start, end } => Some((
             "curve.line",
-            json!({"start": {"point": start}, "end": {"point": end}, "name": name, "color": color}),
+            json!({"start": {"point": start}, "end": {"point": end}, "name": name, "color": color, "line_style": line_style, "stroke_weight": stroke_weight}),
         )),
         WireShape::Arc { start, through, end } => Some((
             "curve.arc",
-            json!({"start": {"point": start}, "through": {"point": through}, "end": {"point": end}, "name": name, "color": color}),
+            json!({"start": {"point": start}, "through": {"point": through}, "end": {"point": end}, "name": name, "color": color, "line_style": line_style, "stroke_weight": stroke_weight}),
         )),
         WireShape::Spline { fit } if fit.len() >= 3 => Some((
             "curve.spline",
-            json!({"points": fit.iter().map(|p| json!({"point": p})).collect::<Vec<_>>(), "name": name, "color": color}),
+            json!({"points": fit.iter().map(|p| json!({"point": p})).collect::<Vec<_>>(), "name": name, "color": color, "line_style": line_style, "stroke_weight": stroke_weight}),
         )),
         WireShape::Polyline(pts) if pts.len() >= 3 => Some((
             "curve.spline",
-            json!({"points": pts.iter().map(|p| json!({"point": p})).collect::<Vec<_>>(), "name": name, "color": color}),
+            json!({"points": pts.iter().map(|p| json!({"point": p})).collect::<Vec<_>>(), "name": name, "color": color, "line_style": line_style, "stroke_weight": stroke_weight}),
         )),
         _ => None,
     }

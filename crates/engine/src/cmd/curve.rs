@@ -76,8 +76,13 @@ fn color_from_param(p: &Value, cmd: &str, key: &str) -> Result<Option<[u8; 3]>> 
     }
 }
 
-fn model_curve_kind(def: ModelCurveDef, color: Option<[u8; 3]>) -> FeatureKind {
-    FeatureKind::ModelCurve { def, color, line_style: None, stroke_weight: None, start: None, end: None }
+fn model_curve_kind(
+    def: ModelCurveDef,
+    color: Option<[u8; 3]>,
+    line_style: Option<solidcraft_sketch::CurveLineStyle>,
+    stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
+) -> FeatureKind {
+    FeatureKind::ModelCurve { def, color, line_style, stroke_weight, start: None, end: None }
 }
 
 fn merge_color_on_create(p: &Value, cmd: &str, def: ModelCurveDef) -> Result<FeatureKind> {
@@ -86,7 +91,15 @@ fn merge_color_on_create(p: &Value, cmd: &str, def: ModelCurveDef) -> Result<Fea
         Some(Value::Null) => None,
         Some(v) => Some(color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))?),
     };
-    Ok(model_curve_kind(def, color))
+    let line_style = match p.get("line_style") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(line_style_param(v, cmd)?),
+    };
+    let stroke_weight = match p.get("stroke_weight") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(stroke_weight_param(v, cmd)?),
+    };
+    Ok(model_curve_kind(def, color, line_style, stroke_weight))
 }
 
 fn line(s: &mut Session, p: &Value) -> Result<Value> {

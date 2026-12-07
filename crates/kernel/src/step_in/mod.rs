@@ -182,6 +182,8 @@ pub struct ImportedWireCurve {
     pub name: String,
     pub shape: solidcore_step::wireframe::WireShape,
     pub color: Option<[f32; 3]>,
+    /// Line type and width from `CURVE_STYLE` when present.
+    pub presentation: solidcore_step::wireframe::WireCurvePresentation,
     /// Product path to the part that holds the curve (same as [`ImportedBody::path`]).
     pub path: Vec<String>,
 }
@@ -564,6 +566,8 @@ struct Reader {
     color_names: HashMap<u64, String>,
     /// Opacity of styled items with a transparency (1 = opaque).
     opacity: HashMap<u64, f32>,
+    /// Items with `CURVE_STYLE` presentation (wire curves and edge styles).
+    wire_presentation: HashMap<u64, solidcore_step::wireframe::WireCurvePresentation>,
     /// Styled item → the item it styles.
     styled_items: HashMap<u64, u64>,
     /// Items, styled items and representations an `INVISIBILITY` record lists.
@@ -660,6 +664,7 @@ impl Reader {
             colors: HashMap::new(),
             color_names: HashMap::new(),
             opacity: HashMap::new(),
+            wire_presentation: HashMap::new(),
             styled_items: HashMap::new(),
             invisible_targets: HashSet::new(),
             invisible: HashSet::new(),
@@ -809,17 +814,25 @@ impl Reader {
                     if let Some(item) = rf(2) {
                         self.styled_items.insert(id, item);
                     }
-                    if let Some(item) = rf(2)
-                        && let Some((c, name)) = self.find_colour(p.get(1))
-                    {
-                        if !self.colors.contains_key(&item)
-                            && let Some(name) = name
-                        {
-                            self.color_names.insert(item, name);
+                    if let Some(item) = rf(2) {
+                        if let Some((c, name)) = self.find_colour(p.get(1)) {
+                            if !self.colors.contains_key(&item)
+                                && let Some(name) = name
+                            {
+                                self.color_names.insert(item, name);
+                            }
+                            self.colors.entry(item).or_insert(c);
+                            if let Some(t) = self.find_transparency(p.get(1)) {
+                                self.opacity.entry(item).or_insert((1.0 - t).clamp(0.0, 1.0));
+                            }
                         }
-                        self.colors.entry(item).or_insert(c);
-                        if let Some(t) = self.find_transparency(p.get(1)) {
-                            self.opacity.entry(item).or_insert((1.0 - t).clamp(0.0, 1.0));
+                        if let Ok(Some((pres, unknown_font))) =
+                            solidcore_step::wireframe::read_curve_presentation(&self.ex, p.get(1), 1.0)
+                        {
+                            if unknown_font {
+                                self.warn(format!("#{item}: unknown STEP curve font; using continuous"));
+                            }
+                            self.wire_presentation.entry(item).or_insert(pres);
                         }
                     }
                 }
@@ -1351,14 +1364,22 @@ impl Reader {
 
     /// Reads free curves at a wireframe item, with per-entity warnings.
     fn read_wire_curves(&mut self, item: u64, units: Units, placement: &M4, path: &[String], product: &str) {
-        match solidcore_step::wireframe::read_wire_item(&self.ex, item, units.units) {
+        match solidcore_step::wireframe::read_wire_entries(&self.ex, item, units.units) {
             Ok(curves) => {
-                for c in curves {
-                    let color = self.colors.get(&item).copied();
+                for entry in curves {
+                    let c = entry.curve;
+                    let mut presentation =
+                        self.wire_presentation.get(&entry.entity_id).or_else(|| self.wire_presentation.get(&item)).cloned().unwrap_or_default();
+                    let color = presentation
+                        .color
+                        .or_else(|| self.colors.get(&entry.entity_id).copied())
+                        .or_else(|| self.colors.get(&item).copied());
+                    presentation.color = color;
                     self.wire_curves.push(ImportedWireCurve {
                         name: if c.name.is_empty() { format!("{product} curve") } else { c.name },
                         shape: transform_wire_shape(&c.shape, placement),
                         color,
+                        presentation,
                         path: path.to_vec(),
                     });
                 }

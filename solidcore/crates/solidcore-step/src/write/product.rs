@@ -60,6 +60,8 @@ pub struct ExportWireCurve {
     pub name: String,
     pub shape: crate::wireframe::WireShape,
     pub color: Option<Colour>,
+    pub font: crate::wireframe::StepCurveFont,
+    pub width_mm: f64,
 }
 
 /// A part or assembly: its own bodies and placed child products.
@@ -426,23 +428,16 @@ pub fn products_with_face_names(
             let list: Vec<crate::wireframe::WireCurve> = p
                 .wire_curves
                 .iter()
-                .map(|c| crate::wireframe::WireCurve {
-                    name: c.name.clone(),
-                    shape: c.shape.clone(),
-                    color: c.color.as_ref().map(|col| col.rgb),
+                .map(|c| {
+                    let rgb = c.color.as_ref().map(|col| col.rgb);
+                    crate::wireframe::WireCurve {
+                        name: c.name.clone(),
+                        shape: c.shape.clone(),
+                        presentation: crate::wireframe::WireCurvePresentation { color: rgb, font: c.font, width_mm: c.width_mm },
+                    }
                 })
                 .collect();
-            if let Err(e) = crate::wireframe::write_wireframe(
-                &mut w,
-                ctx,
-                srep,
-                &name,
-                &list,
-                |writer, item, rgb, colour_name| {
-                    style(writer, item, &Colour { rgb, opacity: 1.0, name: colour_name.into() })
-                },
-                &mut styled,
-            ) {
+            if let Err(e) = crate::wireframe::write_wireframe(&mut w, ctx, srep, &name, &list, &mut styled) {
                 return Err(ExportError::Body { name: name.clone(), reason: e });
             }
         }

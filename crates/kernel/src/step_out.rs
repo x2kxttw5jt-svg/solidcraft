@@ -20,6 +20,8 @@ pub struct ExportWireCurve {
     pub name: String,
     pub shape: solidcore_step::wireframe::WireShape,
     pub color: Option<[f32; 3]>,
+    pub font: solidcore_step::wireframe::StepCurveFont,
+    pub width_mm: f64,
 }
 
 /// A part or assembly: its own bodies and placed child products.
@@ -114,6 +116,8 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
                     name: c.name.clone(),
                     shape: c.shape.clone(),
                     color: c.color.map(|rgb| Colour { rgb, opacity: 1.0, name: String::new() }),
+                    font: c.font,
+                    width_mm: c.width_mm,
                 })
                 .collect(),
             children: p.children.clone(),
