@@ -2322,8 +2322,7 @@ fn a_coordinate_system_colour_override_is_optional_and_round_trips() {
     {
         *color = Some([200, 40, 80]);
     }
-    let bytes = s.doc.save_to_bytes().unwrap();
-    let opened = solidcraft_doc::Document::load_from_bytes(&bytes).unwrap();
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
     assert_eq!(
         opened.feature(id).and_then(|f| match &f.kind {
             solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
@@ -2505,6 +2504,55 @@ fn coordinate_system_origin_and_two_points_method() {
     );
     let (o, x, _, z) = frame(&s, "Corner");
     assert!(near(o, Vec3::ZERO) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?} {x:?} {z:?}");
+}
+
+#[test]
+fn coordinate_system_dynamic_absolute_translate() {
+    let mut s = part();
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"method": "dynamic", "translate": ["10 mm", "0", "0"], "name": "Shifted"}),
+    );
+    let (o, x, _, z) = frame(&s, "Shifted");
+    assert!(near(o, Vec3::new(10.0, 0.0, 0.0)) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?}");
+}
+
+#[test]
+fn pattern_by_points_copies_with_translation() {
+    let mut s = part();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({
+            "features": ["Seed"],
+            "locations": [{"point": [0, 0, 5]}, {"point": [30, 0, 5]}],
+            "orientation": "keep_original"
+        }),
+    );
+    assert_eq!(s.doc.features.iter().filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Pattern { .. })).count(), 1);
+    let st = s.world_state().unwrap();
+    assert_eq!(st.bodies.len(), 2, "expected two bodies after pattern-by-point");
+}
+
+fn coordinate_system_offset_from_another_csys() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "Base"}));
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "offset_csys",
+            "reference": "Base",
+            "translate": ["0", "20 mm", "0"],
+            "rotate": ["0", "0", "90 deg"],
+            "name": "Rotated"
+        }),
+    );
+    let (o, x, _, _) = frame(&s, "Rotated");
+    assert!(near(o, Vec3::new(0.0, 20.0, 0.0)), "{o:?}");
+    assert!(near(x, Vec3::Y) || near(x, Vec3::new(0.0, 1.0, 0.0)), "{x:?}");
 }
 
 #[test]
