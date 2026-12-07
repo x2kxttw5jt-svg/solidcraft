@@ -329,8 +329,10 @@ pub(crate) fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: 
     if !points.is_empty() {
         p["points"] = json!(points);
     }
-    if !planes.is_empty() {
-        p.remove("pbr");
+    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() {
+        if let Some(obj) = p.as_object_mut() {
+            obj.remove("pbr");
+        }
     }
     p["opacity"] = json!(opacity);
     if let Some(n) = look {
