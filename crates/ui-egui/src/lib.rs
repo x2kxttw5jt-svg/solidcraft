@@ -28,6 +28,8 @@ pub use solidcraft_ui_kit::app_bar;
 pub use solidcraft_ui_kit::blur;
 pub mod bom_panel;
 mod boundary_curves;
+mod coordinate_system_color;
+mod coordinate_system_dialog;
 pub mod broken_view_preview;
 pub mod browser;
 pub mod browser_canvas;

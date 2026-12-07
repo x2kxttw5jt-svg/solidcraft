@@ -3212,7 +3212,7 @@ fn translation(t: Vec3) -> crate::Mat {
 #[test]
 fn datum_refs_parse_strictly() {
     use construct::{DatumItem, DatumRef};
-    assert_eq!(DatumRef { path: vec![2, 3], item: DatumItem::XY }.key(), "o:2/3/origin/XY");
+    assert_eq!(DatumRef::origin(vec![2, 3], DatumItem::XY).key(), "o:2/3/origin/XY");
     let parsed = DatumRef::parse_key("o:2/3/origin/XY").unwrap();
     assert_eq!(parsed.path, vec![2, 3]);
     assert_eq!(parsed.item, DatumItem::XY);
@@ -3220,7 +3220,7 @@ fn datum_refs_parse_strictly() {
     assert_eq!(DatumRef::parse_key("o:5/origin/xy").unwrap().item, DatumItem::XY);
     assert_eq!(DatumRef::parse_key("o:5/origin/o").unwrap().item, DatumItem::O);
     for item in ["O", "X", "Y", "Z", "XY", "XZ", "YZ"] {
-        let key = DatumRef { path: vec![5], item: DatumItem::parse(item).unwrap() }.key();
+        let key = DatumRef::origin(vec![5], DatumItem::parse(item).unwrap()).key();
         assert_eq!(DatumRef::parse_key(&key).unwrap().item, DatumItem::parse(item).unwrap(), "{item}");
     }
     // The Plane::named aliases stay root-only.
@@ -3306,13 +3306,13 @@ fn resolve_datum_places_nested_and_repeated() {
     doc.occurrences.iter_mut().find(|o| o.id == child).unwrap().transform = translation(Vec3::new(20.0, 0.0, 0.0));
     let second = doc.add_occurrence(assembly, 0, translation(Vec3::new(150.0, 0.0, 0.0))).unwrap();
     let origins = |doc: &Document| {
-        let datum = |path: &[u64]| construct::DatumRef { path: path.to_vec(), item: construct::DatumItem::XY };
+        let datum = |path: &[u64]| construct::DatumRef::origin(path.to_vec(), construct::DatumItem::XY);
         let plane = |g: construct::ConstructGeom| match g {
             construct::ConstructGeom::Plane(p) => p,
             other => panic!("a plane datum resolves to a plane, got {other:?}"),
         };
-        let one = construct::resolve_datum(doc, &datum(&[first, child])).unwrap();
-        let two = construct::resolve_datum(doc, &datum(&[second, child])).unwrap();
+        let one = construct::resolve_datum(doc, None, &datum(&[first, child])).unwrap();
+        let two = construct::resolve_datum(doc, None, &datum(&[second, child])).unwrap();
         (plane(one), plane(two))
     };
     let (a, b) = origins(&doc);

@@ -152,10 +152,10 @@ fn the_target_is_read_as_the_chain_reads_it() {
     for (p, message) in [
         (json!("Box1"), "give one target object"),
         (json!([]), "give one target object"),
-        (json!({}), "target must be {body}, {body, face}, or {component}"),
-        (json!({"face": 1}), "target must be {body}, {body, face}, or {component}"),
-        (json!({"body": "Box1", "extra": 1}), "target must be {body}, {body, face}, or {component}"),
-        (json!({"body": "Box1", "component": "C"}), "target must be {body}, {body, face}, or {component}"),
+        (json!({}), "target must be {body}, {body, face}, {component}, or {construction}"),
+        (json!({"face": 1}), "target must be {body}, {body, face}, {component}, or {construction}"),
+        (json!({"body": "Box1", "extra": 1}), "target must be {body}, {body, face}, {component}, or {construction}"),
+        (json!({"body": "Box1", "component": "C"}), "target must be {body}, {body, face}, {component}, or {construction}"),
         (json!({"body": ""}), "target name must have 1..4096 bytes"),
         (json!({"body": 5}), "target name must have 1..4096 bytes"),
         (json!({"body": "Box1", "face": -1}), "face must be a zero-based unsigned index or a face name"),
@@ -236,8 +236,8 @@ fn chain_refusals_name_the_chain() {
     for level in [ParamCheck::Off, ParamCheck::Warn, ParamCheck::Strict] {
         for (p, message) in [
             (json!({"target": "Plain"}), "give one target object"),
-            (json!({"target": {}}), "target must be {body}, {body, face}, or {component}"),
-            (json!({"target": {"body": "Plain", "component": "Part"}}), "target must be {body}, {body, face}, or {component}"),
+            (json!({"target": {}}), "target must be {body}, {body, face}, {component}, or {construction}"),
+            (json!({"target": {"body": "Plain", "component": "Part"}}), "target must be {body}, {body, face}, {component}, or {construction}"),
             (json!({"target": {"body": ""}}), "target name must have 1..4096 bytes"),
             (json!({"target": {"body": "Plain", "face": -1}}), "face must be a zero-based unsigned index or a face name"),
         ] {
@@ -409,7 +409,7 @@ fn copy_refusals_stay_the_chains_below_strict() {
     for (target, message) in [
         (json!([]), "give one target object"),
         (json!({"body": "Box1", "face": true}), "face must be a zero-based unsigned index or a face name"),
-        (json!({"body": "Box1", "other": 1}), "target must be {body}, {body, face}, or {component}"),
+        (json!({"body": "Box1", "other": 1}), "target must be {body}, {body, face}, {component}, or {construction}"),
     ] {
         let p = json!({"target": target});
         for level in [ParamCheck::Off, ParamCheck::Warn] {

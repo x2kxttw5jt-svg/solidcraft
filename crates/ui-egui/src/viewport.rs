@@ -11,6 +11,7 @@ use solidcraft_engine::sketch::CurveKind;
 use solidcraft_engine::view::{
     GridFade, GridPlane, colors, grid_ext, grid_lines, grid_plane, grid_step, sketch_lines_in_own_color, sketch_lines_with_sampler,
 };
+use solidcraft_engine::doc::appearance::{ConstructionItemAppearance, Look};
 use solidcraft_engine::{SectionPlane, Sel};
 use solidcraft_viewport::{Camera, Mat4, Rgb};
 use std::hash::{Hash, Hasher};
@@ -5030,6 +5031,12 @@ pub(crate) fn dashes(pts: &[Vec3], pattern: &[f64], phase: f64) -> Vec<(Vec3, Ve
     out
 }
 
+fn look_color32(look: &Look) -> Color32 {
+    let opacity = if look.opacity.is_finite() { look.opacity.clamp(0.0, 1.0) } else { 1.0 };
+    let a = (opacity * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(look.color[0], look.color[1], look.color[2], a)
+}
+
 /// Colour as straight (unpremultiplied) sRGBA bytes for the GPU.
 pub(crate) fn c4(c: Color32) -> [u8; 4] {
     c.to_srgba_unmultiplied()
@@ -5143,6 +5150,8 @@ pub(crate) fn hovered_hidden_origin(app: &SolveApp) -> Option<(String, HoveredOr
             ConstructGeom::Plane(p) => HoveredOrigin::Plane(component_origin_quad(name, &p, origin_plane_size_at(app, p.origin)).1),
             ConstructGeom::Axis { origin, dir } => HoveredOrigin::Axis { item, origin, dir },
             ConstructGeom::Point(p) => HoveredOrigin::Point(p),
+            // A component's origin is never a coordinate system's frame.
+            ConstructGeom::Frame { .. } => return None,
         }
     } else {
         match item {
@@ -5434,6 +5443,15 @@ pub fn construction_points(app: &SolveApp) -> Vec<(String, Vec3)> {
             solidcraft_engine::doc::construct::ConstructGeom::Point(p) => Some((name, p)),
             _ => None,
         }))
+        .collect()
+}
+
+/// Coordinate systems as drawn (#14644): (name, origin, X, Y, Z), the shown ones.
+pub fn construction_frames(app: &SolveApp) -> Vec<(String, Vec3, Vec3, Vec3, Vec3)> {
+    solidcraft_engine::view::construction_frames(&app.session)
+        .into_iter()
+        .filter(|(_, n, ..)| app.session.construction_visible(n))
+        .map(|(_, n, o, x, y, z)| (n, o, x, y, z))
         .collect()
 }
 
@@ -5782,7 +5800,12 @@ pub(crate) fn screen_box(proj: &Proj, b: &solidcraft_engine::geom::Aabb3, px: f3
 /// Mesh outlines have no B-rep identity, but their points and lengths can be measured.
 /// Keep them out of modeling operands and invalidate hover picks when Measure opens/closes.
 fn measuring_mesh_edges(app: &SolveApp) -> bool {
-    app.dialog.as_ref().is_some_and(|d| matches!(d.kind, crate::dialogs::Kind::Measure { .. }))
+    app.dialog.as_ref().is_some_and(|d| {
+        matches!(d.kind, crate::dialogs::Kind::Measure { .. })
+            // A coordinate system's origin (#14644): an imported mesh's corner is what most
+            // often needs one.
+            || (matches!(d.kind, crate::dialogs::Kind::Construct { command: "construct.coordinate_system", .. }) && d.active == 0)
+    })
 }
 
 /// Unsupported dialogs must not let wire nodes displace usable planar point hits.
@@ -8655,7 +8678,7 @@ fn origin_sizes_key(app: &SolveApp, h: &mut std::collections::hash_map::DefaultH
         let at = match geom {
             ConstructGeom::Plane(p) => p.origin,
             ConstructGeom::Axis { origin, .. } => origin,
-            ConstructGeom::Point(_) => continue,
+            ConstructGeom::Point(_) | ConstructGeom::Frame { .. } => continue,
         };
         (name, origin_axis_size_at(app, at).to_bits()).hash(h);
     }
@@ -9246,14 +9269,22 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         let through = app.picking_plane() || app.preferences.reference_geometry_through_bodies;
         for (name, q, base) in &planes {
             let (selected, hovered) = plane_state(name);
+            let mut edge = if selected { t.sel_edge } else { t.origin_plane_edge };
             let fill = if hovered {
                 t.origin_plane_hover
             } else if selected {
                 Color32::from_rgba_unmultiplied(t.sel_face.r(), t.sel_face.g(), t.sel_face.b(), 150)
             } else {
-                *base
+                let mut fill = *base;
+                if let Some(ConstructionItemAppearance::Plane(plane)) = app.session.doc.appearances.construction.get(name) {
+                    fill = look_color32(&plane.fill);
+                    if let Some(edge_look) = &plane.edge {
+                        edge = look_color32(edge_look);
+                    }
+                }
+                fill
             };
-            quad(&mut sc, q, fill, if selected { t.sel_edge } else { t.origin_plane_edge }, through);
+            quad(&mut sc, q, fill, edge, through);
         }
         // The Origin item whose Browser row is under the pointer (#15658): a drawn one lights up
         // below; a hidden one is drawn lit for the hover only, and stays out of the pick lists.
@@ -9278,7 +9309,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         let axes: Vec<_> = origin_axes(app).into_iter().chain(hidden_axis).collect();
         let across = (app.preferences.origin_axes_across_view && !axes.is_empty()).then(projection);
         for (name, dir) in axes {
-            let col = match name {
+            let mut col = match name {
                 "X" => t.axis_x,
                 "Y" => t.axis_y,
                 _ => t.axis_z,
@@ -9286,6 +9317,11 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let on = sel.iter().any(|x| matches!(x, Sel::Axis { name: n } if n == name))
                 || matches!(hover, Some(Hit::Axis { name: n }) if n == name)
                 || browser_lit == Some(name);
+            if !on
+                && let Some(ConstructionItemAppearance::Axis(look)) = app.session.doc.appearances.construction.get(name)
+            {
+                col = look_color32(look);
+            }
             let w = if on { 4.0 } else { 2.0 };
             reference_line(&mut sc, [0.0; 3], (dir * size).to_f32(), c4(col), w, through);
             if let Some(proj) = &across {
@@ -9338,7 +9374,17 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 }
                 continue;
             }
-            let col = c4(if on { t.sel_edge } else { t.construction_geom });
+            let base = app
+                .session
+                .doc
+                .appearances
+                .construction
+                .get(&name)
+                .and_then(|item| match item {
+                    ConstructionItemAppearance::Axis(look) => Some(look_color32(look)),
+                    _ => None,
+                });
+            let col = c4(if on { t.sel_edge } else { base.unwrap_or(t.construction_geom) });
             let w = if on { 3.0 } else { 1.6 };
             let mut s = 0.0;
             while s < len {
@@ -9356,7 +9402,17 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let on = sel.iter().any(|x| matches!(x, Sel::ConstructionPoint { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ConstructionPoint { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
-            let col = sc.color(c4(if on { t.sel_edge } else { t.construction_geom }));
+            let base = app
+                .session
+                .doc
+                .appearances
+                .construction
+                .get(&name)
+                .and_then(|item| match item {
+                    ConstructionItemAppearance::Point(look) => Some(look_color32(look)),
+                    _ => None,
+                });
+            let col = sc.color(c4(if on { t.sel_edge } else { base.unwrap_or(t.construction_geom) }));
             let r = view_size * 0.04;
             for d in [Vec3::X, Vec3::Y, Vec3::Z] {
                 sc.line((p - d * r).to_f32(), (p + d * r).to_f32(), col, 2.0, true);
@@ -9371,6 +9427,22 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let col = sc.color(c4(t.sketch_centerline));
             for span in line.windows(2) {
                 sc.line(span[0].to_f32(), span[1].to_f32(), col, 1.6, true);
+            }
+        }
+        // Coordinate systems (#14644): a small triad in the axis colours, or a user tint on the
+        // whole triad while X/Y/Z stay visually distinct, drawn over the model as construction
+        // points are, thicker when picked.
+        for (id, name, o, x, y, z) in solidcraft_engine::view::construction_frames(&app.session) {
+            let on = sel.iter().any(|s| matches!(s, Sel::Plane { name: n } if *n == name));
+            let (len, w) = (size * 1.2, if on { 3.5 } else { 2.5 });
+            let tint = app.session.doc.feature(id).and_then(|f| {
+                if let solidcraft_engine::doc::FeatureKind::CoordinateSystem { color, .. } = &f.kind { *color } else { None }
+            });
+            for (d, axis) in [(x, t.axis_x), (y, t.axis_y), (z, t.axis_z)] {
+                let theme = c4(axis);
+                let rgb = crate::coordinate_system_color::axis_rgb(tint, [theme[0], theme[1], theme[2]]);
+                let col = sc.color([rgb[0], rgb[1], rgb[2], 255]);
+                sc.line(o.to_f32(), (o + d * len).to_f32(), col, w, true);
             }
         }
         // Where the open dialog's construction point will land: the same star, drawn bolder so it
@@ -16028,6 +16100,44 @@ mod tests {
         app.fit_view();
         let proj = projection(&app, rect);
         assert!(!origin_hidden_by_body(&app, &proj, None), "a body away from the origin does not cover it");
+    }
+
+    /// #14644: a coordinate system's origin input snaps to an imported mesh's corners, which are
+    /// no picks for modelling otherwise; its Z and X may be left empty (the component's axes).
+    #[test]
+    fn a_coordinate_system_origin_snaps_to_an_imported_meshs_corner() {
+        let dir = std::env::temp_dir().join(format!("solidcraft-cs-pick-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stl = dir.join("cabinet.stl").to_string_lossy().to_string();
+        let mut maker = solidcraft_engine::Session::default();
+        maker.execute("solid.box", &json!({"length": 30, "width": 20, "height": 45, "corner": [40, 60, 0]})).unwrap();
+        maker.execute("file.export", &json!({"path": stl})).unwrap();
+        let mut s = solidcraft_engine::Session::default();
+        s.execute("file.insert_mesh", &json!({"path": stl})).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = SolveApp::new(s, crate::Services::default());
+        app.fit_view();
+        let corner = Vec3::new(70.0, 80.0, 45.0);
+        let proj = projection(&app, Rect::from_min_size(Pos2::ZERO, vec2(800., 600.)));
+        let at = proj.to_screen(corner).unwrap();
+        let on_corner = |h: &Hit| matches!(h, Hit::Vertex { point, .. } if point.dist(corner) < 1e-6);
+        assert!(!pick_all(&app, &proj, at).iter().any(on_corner), "a mesh's corner is no pick otherwise");
+        app.start("construct.coordinate_system");
+        let hits = pick_all(&app, &proj, at);
+        let hit = hits.iter().find(|h| on_corner(h)).unwrap_or_else(|| panic!("{hits:?}"));
+        let mut d = app.dialog.clone().unwrap();
+        let sel = d.candidate(&app.session, hit).unwrap();
+        d.inputs[0].items = vec![sel];
+        let cmds = crate::dialogs::apply_commands(&app, &d).unwrap();
+        app.dialog = None;
+        for (c, p) in cmds {
+            app.run(&c, p).unwrap();
+        }
+        let frames = solidcraft_engine::view::construction_frames(&app.session);
+        let (_, _, o, x, _, z) = frames.first().unwrap();
+        assert!(o.dist(corner) < 1e-6 && x.dist(Vec3::X) < 1e-9 && z.dist(Vec3::Z) < 1e-9, "{frames:?}");
+        // Hidden until shown, as an Origin folder's items are.
+        assert!(construction_frames(&app).is_empty());
     }
 
     #[test]

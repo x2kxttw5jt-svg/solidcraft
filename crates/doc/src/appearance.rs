@@ -152,6 +152,69 @@ impl ImportedLook {
     }
 }
 
+/// Which reference-geometry item an appearance override applies to. New construction timeline
+/// kinds (for example a coordinate system) add a variant here and a matching
+/// [`ConstructionItemAppearance`] arm so `appearance.assign` can target them with little code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConstructionAppearanceKind {
+    Plane,
+    Axis,
+    Point,
+}
+
+/// A construction plane override: a filled square and an optional edge colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConstructionPlaneAppearance {
+    pub fill: Look,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Look>,
+}
+
+/// Per-item reference geometry appearance, keyed by the item's browser name (a timeline feature
+/// name or an origin key such as `XY` or `o:2/origin/X`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConstructionItemAppearance {
+    Plane(ConstructionPlaneAppearance),
+    Axis(Look),
+    Point(Look),
+}
+
+impl ConstructionItemAppearance {
+    pub fn kind(&self) -> ConstructionAppearanceKind {
+        match self {
+            ConstructionItemAppearance::Plane(_) => ConstructionAppearanceKind::Plane,
+            ConstructionItemAppearance::Axis(_) => ConstructionAppearanceKind::Axis,
+            ConstructionItemAppearance::Point(_) => ConstructionAppearanceKind::Point,
+        }
+    }
+
+    /// A look without PBR, as reference geometry uses plain colours.
+    pub fn validate_scalar(look: &Look) -> crate::Result<()> {
+        if look.pbr.is_some() {
+            return Err(crate::DocError::Invalid("reference geometry appearance cannot use PBR".into()));
+        }
+        if !look.opacity.is_finite() || !(0.0..=1.0).contains(&look.opacity) {
+            return Err(crate::DocError::Invalid("opacity must be finite and in 0..1".into()));
+        }
+        Ok(())
+    }
+
+    pub fn check(&self) -> crate::Result<()> {
+        match self {
+            ConstructionItemAppearance::Plane(plane) => {
+                Self::validate_scalar(&plane.fill)?;
+                if let Some(edge) = &plane.edge {
+                    Self::validate_scalar(edge)?;
+                }
+            }
+            ConstructionItemAppearance::Axis(look) | ConstructionItemAppearance::Point(look) => Self::validate_scalar(look)?,
+        }
+        Ok(())
+    }
+}
+
 /// The design's appearances.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Appearances {
@@ -163,19 +226,35 @@ pub struct Appearances {
     /// By component id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub components: BTreeMap<u64, Look>,
+    /// Reference geometry (construction planes, axes, points and future construction items).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub construction: BTreeMap<String, ConstructionItemAppearance>,
 }
 
 impl Appearances {
     pub fn is_empty(&self) -> bool {
-        self.bodies.is_empty() && self.faces.is_empty() && self.components.is_empty()
+        self.bodies.is_empty() && self.faces.is_empty() && self.components.is_empty() && self.construction.is_empty()
     }
 
     /// Bound bulk appearance operations, including designs read from untrusted files.
     pub fn check_budget(&self) -> crate::Result<()> {
-        if self.bodies.len().saturating_add(self.faces.len()).saturating_add(self.components.len()) > 100_000 {
+        let count = self
+            .bodies
+            .len()
+            .saturating_add(self.faces.len())
+            .saturating_add(self.components.len())
+            .saturating_add(self.construction.len());
+        if count > 100_000 {
             return Err(crate::DocError::Invalid("at most 100000 appearance overrides can be processed".into()));
         }
+        for item in self.construction.values() {
+            item.check()?;
+        }
         Ok(())
+    }
+
+    pub fn construction_item(&self, name: &str) -> Option<&ConstructionItemAppearance> {
+        self.construction.get(name)
     }
 
     /// Build a replacement without changing the source. Equality includes the label and
@@ -234,6 +313,15 @@ pub enum AppearanceTarget<'a> {
     Body(&'a str),
     Face { body: &'a str, face: usize },
     Component(u64),
+    Construction(&'a str),
+}
+
+/// The primary colour shown for a construction override (plane fill, or axis/point colour).
+pub fn construction_primary_look(item: &ConstructionItemAppearance) -> Look {
+    match item {
+        ConstructionItemAppearance::Plane(plane) => plane.fill.clone(),
+        ConstructionItemAppearance::Axis(look) | ConstructionItemAppearance::Point(look) => look.clone(),
+    }
 }
 
 /// The four override steps, in descending precedence. Imported paint is a display
@@ -335,6 +423,12 @@ impl Document {
                 let material = materials.next().flatten().filter(|first| materials.all(|look| look.as_ref() == Some(first)));
                 Ok(AppearanceChain { face: None, body: None, component: self.appearances.components.get(&id).cloned(), material })
             }
+            AppearanceTarget::Construction(name) => Ok(AppearanceChain {
+                face: self.appearances.construction.get(name).map(construction_primary_look),
+                body: None,
+                component: None,
+                material: None,
+            }),
         }
     }
 
@@ -820,6 +914,24 @@ mod tests {
         let faces = &linked.bodies[0].body.paint().unwrap().faces;
         assert_eq!(faces.len(), body.body.faces(0.01).unwrap().len());
         assert!(faces.iter().all(|face| face.color == [1., 0., 0.] && face.opacity == 0.5));
+    }
+
+    #[test]
+    fn construction_appearance_roundtrip_and_old_files_without_it() {
+        let mut appearances = Appearances::default();
+        let fill = Look::custom([40, 80, 120], 0.5);
+        let edge = Look::custom([10, 20, 30], 1.0);
+        appearances
+            .construction
+            .insert("Plane1".into(), ConstructionItemAppearance::Plane(ConstructionPlaneAppearance { fill: fill.clone(), edge: Some(edge) }));
+        appearances.construction.insert("Axis1".into(), ConstructionItemAppearance::Axis(Look::custom([200, 0, 0], 1.0)));
+        appearances.check_budget().unwrap();
+        let json = serde_json::to_value(&appearances).unwrap();
+        let back: Appearances = serde_json::from_value(json).unwrap();
+        assert_eq!(back.construction.len(), 2);
+        let legacy = r#"{"bodies":{},"faces":[],"components":{}}"#;
+        let old: Appearances = serde_json::from_str(legacy).unwrap();
+        assert!(old.construction.is_empty());
     }
 
     /// A colour a file names is called by that name; one it leaves unnamed by its values, the

@@ -1614,6 +1614,7 @@ impl Dialog {
                 }
                 Dialog::new(crate::length_input::defaults(&s.doc, kind), inputs)
             }
+            "construct.coordinate_system" => crate::coordinate_system_dialog::start(crate::coordinate_system_dialog::INFERRED),
             id if construct_picks(id).is_some() => {
                 let (command, title, picks) = construct_picks(id)?;
                 let inputs = picks.iter().map(|(label, accept, _, many)| SelInput::new(label, *accept, *many)).collect();
@@ -8763,7 +8764,7 @@ pub(crate) fn facing(app: &SolveApp, n: Vec3, again: bool) -> Vec3 {
     if again && app.cam.back().dot(n) > 0.999 { -n } else { n }
 }
 
-fn sels(d: &Dialog, i: usize) -> &[Sel] {
+pub(crate) fn sels(d: &Dialog, i: usize) -> &[Sel] {
     selection::items(&d.inputs, i)
 }
 
@@ -10422,10 +10423,16 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let b = plane_arg(app, sels(d, 1).first())?;
             ("construct.plane.midplane", json!({"a": a, "b": b}))
         }
+        Kind::Construct { command, .. } if *command == "construct.coordinate_system" => {
+            (*command, crate::coordinate_system_dialog::params(app, d)?)
+        }
         Kind::Construct { command, keys, t, chain, .. } => {
             let mut p = serde_json::Map::new();
             for (i, key) in keys.iter().enumerate() {
                 let input = d.inputs.get(i).map_or("", |inp| inp.label);
+                if sels(d, i).is_empty() && d.extra.get(*key).is_none() && construct_optional(command, key) {
+                    continue;
+                }
                 if d.inputs.get(i).is_some_and(|inp| inp.multi) {
                     // A list parameter takes everything picked: two points or twenty, in any order.
                     let picked = sels(d, i);
@@ -12195,6 +12202,16 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         }
         "construct.axis.edge" => ("construct.axis.edge", "AXIS THROUGH EDGE", &[("Edge", LINE, "edge", false)]),
         "construct.point.vertex" => ("construct.point.vertex", "POINT AT VERTEX", &[("Point", POINT, "point", false)]),
+        // Z and X are optional (`construct_optional`): the component's own axes otherwise.
+        "construct.coordinate_system" => (
+            "construct.coordinate_system",
+            "cmd.construct.coordinate_system",
+            &[
+                ("Origin", POINT | FACES | EDGES | selection::ORIGIN, "origin", false),
+                ("Z direction", LINE | PLANE | FACES, "z", false),
+                ("X direction", LINE | PLANE | FACES, "x", false),
+            ],
+        ),
         "construct.point.two_edges" => {
             ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }
@@ -12232,6 +12249,12 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         ),
         _ => return None,
     })
+}
+
+/// Whether a construction dialog's input may be left empty: a coordinate system's Z and X
+/// (#14644), which then follow its component's axes.
+pub(crate) fn construct_optional(command: &str, key: &str) -> bool {
+    command == "construct.coordinate_system" && matches!(key, "z" | "x" | "y" | "origin")
 }
 
 /// Is `body` an imported mesh body (no B-rep, so no vertices of its own)?
