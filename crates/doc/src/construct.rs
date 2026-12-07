@@ -2236,6 +2236,64 @@ impl PlaneRef {
     }
 }
 
+/// Turn a stored [`GeoRef`] into one `inspect.measure` item (`type`, `body`, `index`, `point`, …).
+pub(crate) fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Value> {
+    use serde_json::json;
+    match g {
+        GeoRef::Face { at, name } => {
+            let (b, fi, pt) = face_of(st, *at, name)?;
+            Ok(json!({"type": "face", "body": b.name, "index": fi, "point": pt}))
+        }
+        GeoRef::Edge { at, name } => {
+            let pt = edge_point_at_pick(st, *at, name).ok_or_else(|| DocError::Invalid(format!("no edge at {at}")))?;
+            let (body, index) = saved_edge(st, pt, name).ok_or_else(|| DocError::Invalid(format!("no edge at {pt}")))?;
+            Ok(json!({"type": "edge", "body": body, "index": index, "point": pt}))
+        }
+        GeoRef::Vertex { at, edges } => {
+            let pt = edges.as_deref().and_then(|names| named_vertex(st, *at, names)).unwrap_or(*at);
+            let body = measure_vertex_body(st, pt).ok_or_else(|| DocError::Invalid(format!("no body vertex at {pt}")))?;
+            Ok(json!({"type": "vertex", "body": body, "point": pt}))
+        }
+        GeoRef::Point { p } => Ok(json!({"type": "point", "position": p})),
+        GeoRef::Plane { plane } => Ok(json!({"type": "plane", "name": measure_plane_name(st, plane)?})),
+        GeoRef::World { axis } => Ok(json!({"type": "axis", "name": axis})),
+        GeoRef::Axis { name } => Ok(json!({"type": "axis", "name": name})),
+        GeoRef::ConstructPoint { name } => Ok(json!({"type": "construction_point", "name": name})),
+        GeoRef::SketchPoint { sketch, point } => Ok(json!({"type": "sketch_point", "sketch": sketch, "id": point})),
+        GeoRef::SketchCurve { sketch, curve } => Ok(json!({"type": "sketch_curve", "sketch": sketch, "id": curve})),
+        GeoRef::Snap { of, .. } => measure_item_json(st, of),
+        _ => Err(DocError::Invalid("this reference type cannot be measured yet".into())),
+    }
+}
+
+fn measure_plane_name(st: &ModelState, plane: &PlaneRef) -> Result<String> {
+    Ok(match plane {
+        PlaneRef::Origin { name } => name.clone(),
+        PlaneRef::Construction { feature, .. } => st
+            .construct
+            .iter()
+            .find(|c| c.feature == feature.0)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "XY".into()),
+        _ => return Err(DocError::Invalid("only origin or construction planes are supported as measure picks".into())),
+    })
+}
+
+fn measure_vertex_body(st: &ModelState, at: Vec3) -> Option<String> {
+    let mut best: Option<(String, f64)> = None;
+    for b in bodies(st) {
+        let reach = (b.body.size() * 1e-3).max(1e-6);
+        for v in 0..b.body.vertex_count() {
+            let Some(vp) = b.body.vertex_point(v) else { continue };
+            let d = vp.dist(at);
+            if d <= reach && best.as_ref().is_none_or(|(_, bd)| d < *bd) {
+                best = Some((b.name.clone(), d));
+            }
+        }
+    }
+    best.map(|(n, _)| n)
+}
+
 #[cfg(test)]
 mod words_tests {
     use super::{Asked, words};
