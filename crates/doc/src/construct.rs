@@ -2237,7 +2237,7 @@ impl PlaneRef {
 }
 
 /// Turn a stored [`GeoRef`] into one `inspect.measure` item (`type`, `body`, `index`, `point`, …).
-pub(crate) fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Value> {
+pub fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Value> {
     use serde_json::json;
     match g {
         GeoRef::Face { at, name } => {

@@ -207,9 +207,9 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let (a, z) = (*pts.first().ok_or_else(|| bad("empty edge"))?, *pts.last().ok_or_else(|| bad("empty edge"))?);
             let straight = (z - a).normalized().filter(|d| pts.iter().all(|p| (*p - a).cross(*d).len() < 1e-6 * (1.0 + a.dist(z))));
             let shape = if straight.is_some() { Shape::Line { a, b: z } } else { Shape::Other };
-            let mut json = json!({"type": "edge", "length_mm": polyline_len(pts)});
+            let mut json = json!({"type": "edge", "length_mm": polyline_len(&pts)});
             add_round(&mut json, &shape);
-            Ok(Item { geo: Geo::Points(densify(pts)), dir: straight, json, shape, exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }) })
+            Ok(Item { geo: Geo::Points(densify(&pts)), dir: straight, json, shape, exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }) })
         }
         "face" => {
             let pick: Pick = serde_json::from_value(value.clone()).map_err(|e| bad(e.to_string()))?;
