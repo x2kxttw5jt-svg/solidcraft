@@ -1,7 +1,8 @@
 //! Coordinate system definitions (#14644): NX-style methods, resolved to a right-handed frame.
 
 use solidcraft_geom::prelude::*;
-use solidcore_record::Vec3;
+
+use crate::walk::Vec3;
 
 use crate::construct::{self, Ctx, GeoRef};
 use crate::{Dir, DocError, Result};
