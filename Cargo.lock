@@ -6421,6 +6421,7 @@ dependencies = [
  "solidcraft-feature-fabrication",
  "solidcraft-feature-frames",
  "solidcraft-feature-holes",
+ "solidcraft-feature-measure",
  "solidcraft-feature-mesh-fit",
  "solidcraft-feature-plastic",
  "solidcraft-feature-route",

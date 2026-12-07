@@ -70,3 +70,61 @@ fn measure_feature_along_direction_projects_distance() {
     let along = rows["parameters"].as_array().unwrap().iter().find(|r| r["name"] == "along_z").unwrap()["value"].as_f64().unwrap();
     assert!((along - 12.0).abs() < 1e-6, "expected 12 mm along Z, got {along}");
 }
+
+/// The value of read-only parameter `name`.
+fn param_value(s: &mut Session, name: &str) -> f64 {
+    let rows = run(s, "parameters.list", json!({})).unwrap();
+    rows["parameters"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap_or_else(|| panic!("no `{name}`: {rows}"))["value"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("`{name}` has no value: {rows}"))
+}
+
+#[test]
+fn measure_feature_reads_a_holes_rim_exactly() {
+    // A 40 × 30 × 10 block with a Ø8 hole through it at (20, 15).
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10})).unwrap();
+    run(&mut s, "solid.cylinder", json!({"radius": 4, "height": 12, "base": [20, 15, -1], "operation": "cut"})).unwrap();
+    let rim = json!({"edge": [24.0, 15.0, 10.0]});
+    run(&mut s, "inspect.measure_feature", json!({"items": [rim.clone()], "quantity": "diameter", "param": "bore"})).unwrap();
+    run(&mut s, "inspect.measure_feature", json!({"items": [rim], "quantity": "radius", "param": "bore_r"})).unwrap();
+    assert!((param_value(&mut s, "bore") - 8.0).abs() < 1e-9, "the circle's own diameter");
+    assert!((param_value(&mut s, "bore_r") - 4.0).abs() < 1e-9);
+}
+
+#[test]
+fn measure_feature_lengths_and_edge_distances_are_exact() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10})).unwrap();
+    run(&mut s, "solid.cylinder", json!({"radius": 4, "height": 12, "base": [20, 15, -1], "operation": "cut"})).unwrap();
+    // A straight top edge, 40 long, and the rim's whole circumference.
+    run(&mut s, "inspect.measure_feature", json!({"items": [{"edge": [20.0, 0.0, 10.0]}], "quantity": "length", "param": "side"})).unwrap();
+    run(&mut s, "inspect.measure_feature", json!({"items": [{"edge": [24.0, 15.0, 10.0]}], "quantity": "length", "param": "round"})).unwrap();
+    // From the front top edge to the back face, 30 away.
+    let to_back = json!({"items": [{"edge": [20.0, 0.0, 10.0]}, {"face": [20.0, 30.0, 5.0]}], "quantity": "distance", "param": "depth"});
+    run(&mut s, "inspect.measure_feature", to_back).unwrap();
+    assert!((param_value(&mut s, "side") - 40.0).abs() < 1e-9);
+    assert!((param_value(&mut s, "round") - 8.0 * std::f64::consts::PI).abs() < 1e-6, "the circle's length, not a polygon's");
+    assert!((param_value(&mut s, "depth") - 30.0).abs() < 1e-6);
+}
+
+#[test]
+fn measure_feature_reads_sketch_curves() {
+    let mut s = Session::default();
+    let made = run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Layout"})).unwrap();
+    let sketch = made["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [30, 40]]})).unwrap();
+    run(&mut s, "sketch.circle.center", json!({"center": [60, 0], "diameter": 14})).unwrap();
+    run(&mut s, "sketch.finish", json!({})).unwrap();
+    let ids: Vec<(String, bool)> = {
+        let st = s.model.state();
+        let ss = st.sketch(sketch).unwrap();
+        ss.sketch.curves.iter().map(|c| (c.id.clone(), matches!(c.kind, solidcraft_sketch::CurveKind::Line { .. }))).collect()
+    };
+    let line = ids.iter().find(|(_, l)| *l).map(|(id, _)| id.clone()).unwrap();
+    let circle = ids.iter().find(|(_, l)| !*l).map(|(id, _)| id.clone()).unwrap();
+    run(&mut s, "inspect.measure_feature", json!({"items": [{"sketch": sketch, "curve": line}], "quantity": "length", "param": "run"})).unwrap();
+    run(&mut s, "inspect.measure_feature", json!({"items": [{"sketch": sketch, "curve": circle}], "quantity": "diameter", "param": "dia"})).unwrap();
+    assert!((param_value(&mut s, "run") - 50.0).abs() < 1e-9, "a 30-40-50 line");
+    assert!((param_value(&mut s, "dia") - 14.0).abs() < 1e-9);
+}

@@ -498,15 +498,6 @@ crates/engine/src/cmd/measure_sel.rs:measure_items dot
 crates/engine/src/cmd/measure_sel.rs:plane_named cross
 crates/engine/src/cmd/measure_sel.rs:sketch_curve atan2,cross,dot,normalized
 crates/engine/src/cmd/measure_sel.rs:sketch_wire atan2,cross,dot,normalized
-crates/engine/src/cmd/measure_shape.rs:bulge dot,normalized
-crates/engine/src/cmd/measure_shape.rs:coverage atan2,cross,dot
-crates/engine/src/cmd/measure_shape.rs:cylinder dot
-crates/engine/src/cmd/measure_shape.rs:from_round dot,hypot,normalized
-crates/engine/src/cmd/measure_shape.rs:line_line dot
-crates/engine/src/cmd/measure_shape.rs:parallel cross
-crates/engine/src/cmd/measure_shape.rs:plane_plane cross,dot
-crates/engine/src/cmd/measure_shape.rs:slot_from_faces cross,dot,normalized
-crates/engine/src/cmd/measure_shape.rs:slot_outline cross,normalized
 crates/engine/src/cmd/motion.rs:Surface::new cross,dot
 crates/engine/src/cmd/motion.rs:closest dot
 crates/engine/src/cmd/motion.rs:crossing dot

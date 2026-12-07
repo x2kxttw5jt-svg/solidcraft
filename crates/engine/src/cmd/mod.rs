@@ -268,7 +268,6 @@ mod measure_feature;
 #[cfg(test)]
 mod measure_feature_tests;
 pub(crate) mod measure_sel;
-mod measure_shape;
 mod mesh;
 mod metadata;
 mod model_selection;
@@ -305,6 +304,7 @@ pub(crate) use measure_sel::shape_of;
 pub(crate) use measure_shape::Shape;
 pub(crate) use point_cloud::filters as point_cloud_filters;
 pub(crate) use script::step_params;
+use solidcraft_feature_measure::measure_shape;
 #[cfg(test)]
 mod gears_tests;
 #[cfg(test)]

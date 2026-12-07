@@ -5,6 +5,28 @@ use solidcraft_geom::Mesh;
 use solidcraft_kernel::Body;
 use std::sync::Arc;
 
+/// A sketch curve in world coordinates: the plain points of its solved sketch, measured here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SketchCurve {
+    Line {
+        a: Vec3,
+        b: Vec3,
+    },
+    /// A whole circle in the plane square to `normal`.
+    Circle {
+        center: Vec3,
+        normal: Vec3,
+        radius: f64,
+    },
+    /// An arc anticlockwise about `normal` from `a` to `b`.
+    Arc {
+        center: Vec3,
+        normal: Vec3,
+        a: Vec3,
+        b: Vec3,
+    },
+}
+
 /// One body as the current model state holds it for display and exact queries.
 pub struct MeasureBody<'a> {
     pub body: &'a Body,
@@ -31,8 +53,11 @@ pub trait MeasureHost {
     /// A construction point feature or the origin point by name.
     fn construction_point(&self, name: &str) -> Option<Vec3>;
 
-    /// Sketch curve length and endpoints when measuring sketch geometry.
-    fn sketch_curve(&self, sketch: u64, id: &str) -> Option<(Vec3, Vec3, f64, Option<(Vec3, Vec3, f64)>)>;
+    /// A sketch curve as its solved points place it in the world.
+    fn sketch_curve(&self, sketch: u64, id: &str) -> Option<SketchCurve>;
+
+    /// A sketch point where its solved sketch places it in the world.
+    fn sketch_point(&self, sketch: u64, id: &str) -> Option<Vec3>;
 
     /// A closed sketch profile's area when measuring a profile pick.
     fn sketch_profile_area(&self, sketch: u64, index: usize) -> Option<f64>;

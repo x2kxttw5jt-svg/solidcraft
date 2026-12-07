@@ -4,7 +4,7 @@ use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solidcraft_derive::Walk;
-use solidcraft_feature_measure::{MeasureBody, MeasureHost, measure_items};
+use solidcraft_feature_measure::{MeasureBody, MeasureHost, SketchCurve, measure_items};
 use solidcraft_geom::prelude::*;
 
 use std::collections::BTreeMap;
@@ -116,7 +116,7 @@ pub(crate) fn evaluate_measure(
     between: MeasureBetween,
     direction: Option<&MeasureDirection>,
 ) -> std::result::Result<ExprValue, DocError> {
-    let host = EvalMeasureHost { doc, st };
+    let host = EvalMeasureHost { st };
     let json_items: Vec<Value> = items.iter().map(|r| geo_ref_to_json(&host, r)).collect::<std::result::Result<Vec<_>, DocError>>()?;
     let reply = measure_items(&host, &json_items).map_err(|e| DocError::Invalid(e.0))?;
     let along = match direction {
@@ -141,7 +141,6 @@ fn geo_ref_to_json(host: &EvalMeasureHost<'_>, r: &GeoRef) -> std::result::Resul
 }
 
 struct EvalMeasureHost<'a> {
-    doc: &'a Document,
     st: &'a ModelState,
 }
 
@@ -164,7 +163,7 @@ impl MeasureHost for EvalMeasureHost<'_> {
             "XZ" => Some((Vec3::ZERO, Vec3::Y)),
             "YZ" => Some((Vec3::ZERO, Vec3::X)),
             _ => self.st.construct.iter().find(|c| c.name == name).and_then(|c| match c.geom {
-                crate::construct::ConstructGeom::Plane(p) => Some((p.origin, p.x.cross(p.y))),
+                crate::construct::ConstructGeom::Plane(p) => Some((p.origin, p.normal())),
                 _ => None,
             }),
         }
@@ -192,8 +191,25 @@ impl MeasureHost for EvalMeasureHost<'_> {
         })
     }
 
-    fn sketch_curve(&self, _sketch: u64, _id: &str) -> Option<(Vec3, Vec3, f64, Option<(Vec3, Vec3, f64)>)> {
-        None
+    fn sketch_curve(&self, sketch: u64, id: &str) -> Option<SketchCurve> {
+        use solidcraft_sketch::CurveKind;
+        let ss = self.st.sketch(sketch)?;
+        let sk = &ss.sketch;
+        let c = sk.curves.get(sk.curve_index(id)?)?;
+        let at = |i: usize| sk.points.get(i).map(|p| ss.plane.to_world(p.pos));
+        let normal = ss.plane.normal();
+        Some(match c.kind {
+            CurveKind::Line { a, b } => SketchCurve::Line { a: at(a)?, b: at(b)? },
+            CurveKind::Circle { c, r } => SketchCurve::Circle { center: at(c)?, normal, radius: r },
+            CurveKind::Arc { c, a, b } => SketchCurve::Arc { center: at(c)?, normal, a: at(a)?, b: at(b)? },
+            _ => return None,
+        })
+    }
+
+    fn sketch_point(&self, sketch: u64, id: &str) -> Option<Vec3> {
+        let ss = self.st.sketch(sketch)?;
+        let sk = &ss.sketch;
+        sk.points.get(sk.point_index(id)?).map(|p| ss.plane.to_world(p.pos))
     }
 
     fn sketch_profile_area(&self, _sketch: u64, _index: usize) -> Option<f64> {

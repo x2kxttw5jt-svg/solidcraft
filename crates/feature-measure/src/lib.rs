@@ -2,7 +2,7 @@
 
 mod host;
 mod measure_sel;
-mod measure_shape;
+pub mod measure_shape;
 
-pub use host::{MeasureBody, MeasureHost};
+pub use host::{MeasureBody, MeasureHost, SketchCurve};
 pub use measure_sel::{MeasureError, measure_items, measure_quantity_along_direction, measure_quantity_from_reply};

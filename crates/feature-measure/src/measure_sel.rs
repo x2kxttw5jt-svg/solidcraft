@@ -7,7 +7,7 @@ use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Mesh, mesh_distance::TriangleSet};
 use solidcraft_kernel::{self as kernel, BodyDistance, FaceSurface, Members};
 
-use crate::host::MeasureHost;
+use crate::host::{MeasureHost, SketchCurve};
 use crate::measure_shape::{Shape, add_round, centre};
 
 const MEASURE_ITEM_COUNT: &str = "give one or two items to measure";
@@ -120,6 +120,46 @@ fn parse_item(value: &Value) -> Result<Value> {
     }
 }
 
+/// A sketch item's sketch id and its point or curve id.
+fn sketch_ref(value: &Value) -> Result<(u64, &str)> {
+    let sketch = value.get("sketch").and_then(Value::as_u64).ok_or_else(|| bad("a sketch item needs `sketch`"))?;
+    let id = value.get("id").and_then(Value::as_str).ok_or_else(|| bad("a sketch item needs `id`"))?;
+    Ok((sketch, id))
+}
+
+/// A sketch curve measured on its own points: a line by its ends, a circle or arc by its centre,
+/// radius and the angle it spans, all exact.
+fn sketch_curve_item(id: &str, curve: SketchCurve) -> Result<Item> {
+    let round = |center: Vec3, normal: Vec3, radius: f64, angle: f64| -> Result<Shape> {
+        let axis = solidcraft_geom::UnitVec3::new(normal).ok_or_else(|| bad("the sketch plane has no normal"))?;
+        Ok(Shape::Round { center, axis, radius, angle, planar: true, lo: 0.0, hi: 0.0 })
+    };
+    let (shape, pts, length) = match curve {
+        SketchCurve::Line { a, b } => (Shape::Line { a, b }, vec![a, b], a.dist(b)),
+        SketchCurve::Circle { center, normal, radius } => {
+            let shape = round(center, normal, radius, std::f64::consts::TAU)?;
+            (shape, vec![center], radius * std::f64::consts::TAU)
+        }
+        SketchCurve::Arc { center, normal, a, b } => {
+            let radius = center.dist(a);
+            let x = (a - center).normalized().ok_or_else(|| bad("an arc with no radius"))?;
+            let y = normal.normalized().ok_or_else(|| bad("the sketch plane has no normal"))?.cross(x);
+            let mut angle = (b - center).dot(y).atan2((b - center).dot(x));
+            if angle <= 0.0 {
+                angle += std::f64::consts::TAU;
+            }
+            (round(center, normal, radius, angle)?, vec![a, b], radius * angle)
+        }
+    };
+    let mut json = json!({"type": "sketch_curve", "id": id, "length_mm": length});
+    add_round(&mut json, &shape);
+    let (dir, exact) = match shape {
+        Shape::Line { a, b } => ((b - a).normalized(), Some(Exact::Segment { start: a, end: b })),
+        _ => (None, None),
+    };
+    Ok(Item { geo: Geo::Points(densify(&pts)), dir, json, shape, exact })
+}
+
 fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
     let ty = value.get("type").and_then(Value::as_str).unwrap_or("");
     match ty {
@@ -161,6 +201,22 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
                 exact: Some(Exact::Point(p)),
             })
         }
+        "sketch_point" => {
+            let (sketch, id) = sketch_ref(value)?;
+            let p = host.sketch_point(sketch, id).ok_or_else(|| bad(format!("no sketch point `{id}`")))?;
+            Ok(Item {
+                geo: Geo::Points(vec![p]),
+                dir: None,
+                json: json!({"type": "sketch_point", "id": id, "position": p}),
+                shape: Shape::Point(p),
+                exact: Some(Exact::Point(p)),
+            })
+        }
+        "sketch_curve" => {
+            let (sketch, id) = sketch_ref(value)?;
+            let curve = host.sketch_curve(sketch, id).ok_or_else(|| bad(format!("no sketch curve `{id}`")))?;
+            sketch_curve_item(id, curve)
+        }
         "vertex" => {
             let body = value.get("body").and_then(Value::as_str).unwrap_or("");
             let point: Vec3 = serde_json::from_value(value.get("point").cloned().unwrap_or(Value::Null)).map_err(|e| bad(e.to_string()))?;
@@ -194,17 +250,35 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let point = pick.point.ok_or_else(|| bad("edge pick needs `point`"))?;
             let tol = host.edge_pick_tolerance(&pick.body);
             let index = pick.index.or_else(|| edge_index(m, None, point)).ok_or_else(|| bad("no edge at pick"))?;
+            // The edge as the record has it: its points, its arc length measured on the exact
+            // curve, and its circle when it is one. The display mesh, when there is one, only
+            // gives the points.
+            let chord = (b.body.size() * 1e-3).max(1e-6).min(tol);
+            let info = b.body.edges(chord).ok().and_then(|edges| edges.into_iter().nth(index));
             let pts = m
                 .edges
                 .get(index)
                 .cloned()
-                .or_else(|| b.body.edge_polylines(tol).ok().and_then(|polys| polys.into_iter().nth(index)))
+                .or_else(|| info.as_ref().map(|i| i.points.clone()))
                 .filter(|p| p.len() >= 2)
                 .ok_or_else(|| bad("edge index out of range"))?;
             let (a, z) = (*pts.first().ok_or_else(|| bad("empty edge"))?, *pts.last().ok_or_else(|| bad("empty edge"))?);
-            let straight = (z - a).normalized().filter(|d| pts.iter().all(|p| (*p - a).cross(*d).len() < 1e-6 * (1.0 + a.dist(z))));
-            let shape = if straight.is_some() { Shape::Line { a, b: z } } else { Shape::Other };
-            let mut json = json!({"type": "edge", "length_mm": polyline_len(&pts)});
+            let circle = kernel::edge_circle(b.body, index);
+            let straight = match circle {
+                Some(_) => None,
+                None => (z - a).normalized().filter(|d| pts.iter().all(|p| (*p - a).cross(*d).len() < 1e-6 * (1.0 + a.dist(z)))),
+            };
+            let (shape, length) = match (&circle, straight) {
+                (Some(c), _) => (
+                    Shape::Round { center: c.center, axis: c.axis, radius: c.radius, angle: c.angle, planar: true, lo: 0.0, hi: 0.0 },
+                    c.radius * c.angle,
+                ),
+                (None, Some(_)) => (Shape::Line { a, b: z }, a.dist(z)),
+                (None, None) => {
+                    (Shape::Other, info.as_ref().map(|i| i.length).filter(|l| l.is_finite() && *l > 0.0).unwrap_or_else(|| polyline_len(&pts)))
+                }
+            };
+            let mut json = json!({"type": "edge", "length_mm": length});
             add_round(&mut json, &shape);
             Ok(Item {
                 geo: Geo::Points(densify(&pts)),
@@ -274,6 +348,35 @@ fn exact_closest(host: &dyn MeasureHost, a: &Item, b: &Item) -> Result<Option<Bo
         }
         (Some(Exact::Faces { body: x, faces }), Some(Exact::Point(p))) => {
             kernel::point_closest(*p, body(x)?, Members::Faces(faces)).map(swap).map_err(|e| bad(e.to_string()))
+        }
+        // An edge is measured on its exact curve too, not on points along it.
+        (Some(Exact::Edges { body: x, edges }), Some(Exact::Edges { body: y, edges: to })) => {
+            kernel::edges_closest(body(x)?, edges, body(y)?, Members::Edges(to)).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Edges { body: x, edges }), Some(Exact::Faces { body: y, faces })) => {
+            kernel::edges_closest(body(x)?, edges, body(y)?, Members::Faces(faces)).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Faces { body: x, faces }), Some(Exact::Edges { body: y, edges })) => {
+            kernel::edges_closest(body(y)?, edges, body(x)?, Members::Faces(faces)).map(swap).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Point(p)), Some(Exact::Edges { body: y, edges })) => {
+            kernel::point_closest(*p, body(y)?, Members::Edges(edges)).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Edges { body: x, edges }), Some(Exact::Point(p))) => {
+            kernel::point_closest(*p, body(x)?, Members::Edges(edges)).map(swap).map_err(|e| bad(e.to_string()))
+        }
+        // A sketch line against a body's faces or edges, exactly.
+        (Some(Exact::Segment { start, end }), Some(Exact::Faces { body: y, faces })) => {
+            kernel::segment_closest(*start, *end, body(y)?, Members::Faces(faces)).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Faces { body: x, faces }), Some(Exact::Segment { start, end })) => {
+            kernel::segment_closest(*start, *end, body(x)?, Members::Faces(faces)).map(swap).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Segment { start, end }), Some(Exact::Edges { body: y, edges })) => {
+            kernel::segment_closest(*start, *end, body(y)?, Members::Edges(edges)).map_err(|e| bad(e.to_string()))
+        }
+        (Some(Exact::Edges { body: x, edges }), Some(Exact::Segment { start, end })) => {
+            kernel::segment_closest(*start, *end, body(x)?, Members::Edges(edges)).map(swap).map_err(|e| bad(e.to_string()))
         }
         _ => Ok(None),
     }
