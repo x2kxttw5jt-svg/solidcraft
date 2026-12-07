@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
+use solidcraft_geom::PlaneGeom;
 use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
@@ -30,6 +31,34 @@ pub(super) fn profile_edge_points(p: &Value, cmd: &str) -> Result<Vec<Position>>
 /// Whether `profile_body` / `profile_edges` are set (model-edge extrude input).
 pub(super) fn has_profile_edges(p: &Value) -> bool {
     p.get("profile_body").is_some_and(|b| !b.is_null()) || p.get("profile_edges").is_some_and(|e| !e.is_null())
+}
+
+/// Where an extrude from model edges starts and which way is positive, for previews and `operation: auto`.
+pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
+    const STEP_MM: f64 = 0.1;
+    let cmd = "solid.extrude";
+    if !has_profile_edges(p) {
+        return None;
+    }
+    let body_name = str_(p, "profile_body")?;
+    let picks = profile_edge_points(p, cmd).ok()?;
+    if picks.is_empty() {
+        return None;
+    }
+    let st = s.model.state();
+    let mb = st.body(body_name)?;
+    let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
+    let chain = solidcraft_kernel::chain(&mb.body, &points).ok()?;
+    let plane = support_plane(&mb.body, &chain, cmd).ok()?;
+    let mut n = plane.normal();
+    let count = points.len() as f64;
+    let base = points.iter().fold(Vec3::ZERO, |a, p| a + *p) / count;
+    let outward = base + n * STEP_MM;
+    if matches!(mb.body.classify_point(outward), Ok(solidcraft_kernel::PointClass::Inside)) {
+        n = -n;
+    }
+    let axis = super::features::extrude_probe_normal(s, p, n).unwrap_or(n);
+    Some((base, axis))
 }
 
 /// Refuse mixed profile inputs.

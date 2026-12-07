@@ -83,3 +83,61 @@ fn two_edge_extrudes_in_one_part_get_distinct_profile_sketches() {
     let st = s.model.state();
     assert_eq!(st.bodies.iter().filter(|b| b.name != "Block").count(), 2);
 }
+
+fn top_edges_param() -> Value {
+    let edges: Vec<Value> = box_points_on_top_edges().into_iter().map(|[x, y, z]| json!([x, y, z])).collect();
+    json!({"profile_body": "Block", "profile_edges": edges, "distance": 10})
+}
+
+#[test]
+fn closed_edge_loop_outward_auto_operation_is_join_not_cut() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("join"));
+}
+
+#[test]
+fn closed_edge_loop_into_body_auto_operation_is_cut() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    p["direction"] = json!("negative");
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("cut"));
+}
+
+#[test]
+fn edge_extrude_along_vector_into_body_auto_operation_is_cut() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    p["along"] = json!([0.0, 0.0, -1.0]);
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("cut"));
+}
+
+#[test]
+fn edge_extrude_along_vector_reversed_auto_operation_is_join() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    p["along"] = json!([0.0, 0.0, -1.0]);
+    p["direction"] = json!("negative");
+    assert_eq!(crate::auto_operation(&s, &p).unwrap(), Some("join"));
+}
+
+#[test]
+fn extrude_from_edges_with_auto_operation_makes_a_solid() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let mut p = top_edges_param();
+    p["operation"] = json!("auto");
+    run(&mut s, "solid.extrude", p);
+    let st = s.model.state();
+    let block = st.bodies.iter().find(|b| b.name == "Block").expect("block");
+    let vol = solidcraft_kernel::measure(&block.body).unwrap().volume;
+    assert!((vol - 40.0 * 30.0 * 30.0).abs() < 2.0, "join should add 10 mm on top, got {vol}");
+}
