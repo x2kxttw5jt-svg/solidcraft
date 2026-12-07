@@ -2322,11 +2322,10 @@ fn a_coordinate_system_colour_override_is_optional_and_round_trips() {
     {
         *color = Some([200, 40, 80]);
     }
-    let bytes = s.doc.save_to_bytes().unwrap();
-    let opened = solidcraft_doc::Document::load_from_bytes(&bytes).unwrap();
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
     assert_eq!(
         opened.feature(id).and_then(|f| match &f.kind {
-            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
+            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => color.clone(),
             _ => None,
         }),
         Some([200, 40, 80])
