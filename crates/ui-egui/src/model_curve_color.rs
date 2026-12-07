@@ -5,7 +5,6 @@ use solidcraft_engine::Sel;
 use solidcraft_engine::Session;
 use solidcraft_engine::doc::{Feature, FeatureKind};
 use solidcraft_theme::Tokens;
-use solidcraft_ui_text::tr;
 
 use serde_json::json;
 

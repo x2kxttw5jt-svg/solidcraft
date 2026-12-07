@@ -5,9 +5,9 @@
 //! `{sketch, point}` or any other construction point reference (`construct::geo`).
 
 use serde_json::Value;
+use solidcraft_doc::Expr;
 use solidcraft_doc::FeatureKind;
 use solidcraft_doc::curve::{MAX_CURVE_POINTS, ModelCurveDef};
-use solidcraft_doc::{AxisRef, Expr};
 
 use super::CommandSpec;
 use super::construct::geo;

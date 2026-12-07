@@ -47,6 +47,7 @@ mod distance;
 mod draft_corners;
 mod edge_region_extrude;
 mod selection_chain;
+pub use solidcore_ops::circle_quadrants::circle_quadrants;
 pub use solidcore_ops::endpoint_incidence;
 mod eval_geometry;
 pub mod exact;

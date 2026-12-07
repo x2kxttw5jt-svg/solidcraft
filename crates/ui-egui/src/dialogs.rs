@@ -3126,7 +3126,6 @@ impl Dialog {
         let measure = matches!(self.kind, Kind::Measure { .. });
         let takes_components = self.takes_components();
         let is_fillet = matches!(self.kind, Kind::Fillet { .. }) && self.active == 0;
-        let chain = matches!(self.kind, Kind::Fillet { chain: true, .. });
         if is_fillet && !add {
             self.picked_edges.clear();
             self.missing_edges.clear();
@@ -12348,8 +12347,8 @@ fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoin
     let kind = match snap.kind {
         SnapKind::Centre => "centre",
         SnapKind::Middle => "middle",
-        // No exact centre of a face's area yet: kept where it was picked.
-        SnapKind::FaceCentre => return Ok(json!({"point": pt(snap.at)})),
+        // No exact centre of a face's area yet, and no quadrant reference: kept where picked.
+        SnapKind::FaceCentre | SnapKind::Quadrant => return Ok(json!({"point": pt(snap.at)})),
         SnapKind::End | SnapKind::Vertex => {
             return match item {
                 Sel::ExternalSketchCurve { sketch, .. } => sketch_point_at(app, *sketch, snap.at)

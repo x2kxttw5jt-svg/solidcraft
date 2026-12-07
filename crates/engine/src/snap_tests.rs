@@ -73,7 +73,10 @@ fn a_hole_offers_the_centres_of_its_ends_and_its_rim_its_centre() {
     let rim = edge(&s, |p| (p.z - 10.0).abs() < 1e-9 && ((p - Vec3::new(45.0, 20.0, 10.0)).len() - 4.0).abs() < 1e-3);
     let got = snap_points(&s, &rim);
     assert!(same(&of(&got, SnapKind::Centre), &[Vec3::new(45.0, 20.0, 10.0)], 1e-6), "{got:?}");
-    assert_eq!(got.len(), 1, "a whole circle offers only its centre: {got:?}");
+    // Its quadrant points: the Ø8 rim about (45, 20) crosses x and y 4 mm out.
+    let quadrants = [Vec3::new(49.0, 20.0, 10.0), Vec3::new(45.0, 24.0, 10.0), Vec3::new(41.0, 20.0, 10.0), Vec3::new(45.0, 16.0, 10.0)];
+    assert!(same(&of(&got, SnapKind::Quadrant), &quadrants, 1e-6), "{got:?}");
+    assert_eq!(got.len(), 5, "a whole circle offers its centre and quadrant points: {got:?}");
     assert!(got.iter().all(|p| p.body == "Body1"), "{got:?}");
 }
 
@@ -216,6 +219,22 @@ fn an_arc_offers_its_centre_ends_and_middle() {
     assert!(same(&of(&got, SnapKind::End), &[Vec3::new(50.0, 40.0, 10.0), Vec3::new(60.0, 30.0, 10.0)], 1e-6), "{got:?}");
     let mid = Vec3::new(60.0 - 10.0 * FRAC_1_SQRT_2, 40.0 - 10.0 * FRAC_1_SQRT_2, 10.0);
     assert!(same(&of(&got, SnapKind::Middle), &[mid], 1e-6), "the exact middle of the arc, not of its chord: {got:?}");
+    // From 180 to 270 degrees: both quadrants it reaches are its ends, offered as ends.
+    assert!(of(&got, SnapKind::Quadrant).is_empty(), "{got:?}");
+}
+
+#[test]
+fn an_arc_offers_the_quadrant_points_it_sweeps_through() {
+    // A Ø20 cylinder cut at the middle of the near edge, centred 2 mm in: an arc about
+    // (30, 2) on the top from y = 0 round through (30, 12) and (20, 2), (40, 2) to y = 0 again.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 10}));
+    run(&mut s, "solid.cylinder", json!({"radius": 10, "height": 12, "base": [30, 2, -1], "operation": "cut"}));
+    let c = Vec3::new(30.0, 2.0, 10.0);
+    let arc = edge(&s, |p| (p.z - 10.0).abs() < 1e-9 && ((p - c).len() - 10.0).abs() < 1e-3);
+    let got = snap_points(&s, &arc);
+    let want = [Vec3::new(40.0, 2.0, 10.0), Vec3::new(30.0, 12.0, 10.0), Vec3::new(20.0, 2.0, 10.0)];
+    assert!(same(&of(&got, SnapKind::Quadrant), &want, 1e-6), "the three it sweeps, not (30, -8) past the plate's edge: {got:?}");
 }
 
 #[test]

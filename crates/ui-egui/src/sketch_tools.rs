@@ -884,6 +884,7 @@ pub fn refine_snap(
             let (label, arg) = match crate::snap_wake::woken_at(app, point).map(|p| p.kind) {
                 Some(SnapKind::Centre | SnapKind::FaceCentre) => ("Ctr", None),
                 Some(SnapKind::Middle) => ("Mid", None),
+                Some(SnapKind::Quadrant) => ("Quad", None),
                 Some(SnapKind::End) if body.is_empty() => ("End", None),
                 Some(SnapKind::End) => ("End", vertex),
                 Some(SnapKind::Vertex) | None => ("Pt", vertex),

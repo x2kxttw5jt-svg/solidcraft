@@ -420,7 +420,7 @@ pub fn hits(app: &SolveApp, proj: &Proj, pos: Pos2) -> Vec<(f32, Hit, SnapKind)>
 }
 
 /// Draw the woken points: a ring with a cross for a centre, a ring with a dot for a face's
-/// centre, a triangle for a middle, a square for an end. Vertices draw as vertices already.
+/// centre, a triangle for a middle, a square for an end, a diamond for a quadrant point. Vertices draw as vertices already.
 pub fn draw(app: &SolveApp, painter: &Painter, proj: &Proj) {
     if !usable(app) {
         return;
@@ -446,6 +446,10 @@ pub fn draw(app: &SolveApp, painter: &Painter, proj: &Proj) {
             }
             SnapKind::End => {
                 painter.rect(egui::Rect::from_center_size(c, egui::vec2(r * 1.6, r * 1.6)), 0.0, t.hover_edge_halo, line, egui::StrokeKind::Middle);
+            }
+            SnapKind::Quadrant => {
+                let pts = vec![c + egui::vec2(0.0, -r), c + egui::vec2(r, 0.0), c + egui::vec2(0.0, r), c + egui::vec2(-r, 0.0)];
+                painter.add(egui::Shape::convex_polygon(pts, t.hover_edge_halo, line));
             }
             SnapKind::Vertex => {}
         }

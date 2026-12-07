@@ -1,7 +1,7 @@
 //! Snap points (#5881): the points a hovered edge or face offers as picks, so a point input
 //! (Move's From and To, Measure, …) can take a hole's centre or an edge's middle where no vertex
 //! sits. A round edge offers its centre (an arc also its ends and middle), a straight or other
-//! edge its ends and middle, a cylinder or cone the centres of its ends, a sphere or torus its
+//! edge its ends and middle, a circle or arc its quadrant points, a cylinder or cone the centres of its ends, a sphere or torus its
 //! centre, a vertex itself. A flat face offers its centre and its whole outline at once (#11476):
 //! every corner, the middle of every straight edge and the centre of every round edge, holes
 //! included, read from the exact faces and edges. The other shapes are Measure's: exact from the
@@ -36,6 +36,9 @@ pub enum SnapKind {
     FaceCentre,
     /// A vertex.
     Vertex,
+    /// Where a circle or arc crosses the work frame's X or Y direction (taken into its plane):
+    /// 0, 90, 180 and 270 degrees round it.
+    Quadrant,
 }
 
 /// A point an item offers as a pick.
@@ -146,12 +149,18 @@ fn edge_points(s: &Session, sel: &Sel) -> Vec<(Vec3, SnapKind)> {
     match shape {
         Shape::Round { center, axis, radius, .. } => {
             v.push((center, SnapKind::Centre));
-            if !shape.full() {
+            if shape.full() {
+                v.extend(quadrants(center, axis, radius, None).into_iter().map(|p| (p, SnapKind::Quadrant)));
+            } else {
                 // The kernel may split one arc into pieces (at a cylinder's seam): the whole arc.
                 let arc = whole_arc(s, sel, center, axis, radius).unwrap_or(pts.clone());
+                let middle = arc_middle(center, axis, &arc);
                 v.extend(arc.first().map(|p| (*p, SnapKind::End)));
                 v.extend(arc.last().map(|p| (*p, SnapKind::End)));
-                v.extend(arc_middle(center, axis, &arc).map(|p| (p, SnapKind::Middle)));
+                v.extend(middle.map(|p| (p, SnapKind::Middle)));
+                if let (Some(a), Some(z), Some(m)) = (arc.first(), arc.last(), middle) {
+                    v.extend(quadrants(center, axis, radius, Some([*a, *z, m])).into_iter().map(|p| (p, SnapKind::Quadrant)));
+                }
             }
         }
         Shape::Line { a, b } => v.extend([(a, SnapKind::End), (b, SnapKind::End), (a.lerp(b, 0.5), SnapKind::Middle)]),
@@ -175,6 +184,19 @@ fn running_on_points(s: &Session, sel: &Sel) -> Vec<Vec3> {
     let (m, ends) = (b.mesh(), b.running_on());
     let both = |(i, e): (usize, &Vec<Vec3>)| [(ends.at(i, 0), e.first().copied()), (ends.at(i, 1), e.last().copied())];
     m.edges.iter().enumerate().flat_map(both).filter_map(|(on, p)| p.filter(|_| on)).collect()
+}
+
+/// A circle's or arc's quadrant points ([`solidcraft_kernel::circle_quadrants`]): where it
+/// crosses the world X direction, or Y for a circle square to X, and a quarter turn on; an arc
+/// (start, end, middle) only those it sweeps through. None where the kernel refuses the circle.
+fn quadrants(center: Vec3, axis: UnitVec3, radius: f64, arc: Option<[Vec3; 3]>) -> Vec<Vec3> {
+    let a = |p: Vec3| [p.x, p.y, p.z];
+    let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let arc = arc.map(|[s, e, m]| [a(s), a(e), a(m)]);
+    match solidcraft_kernel::circle_quadrants(a(center), a(axis.vec()), radius, &axes, arc) {
+        Ok(points) => points.into_iter().map(|[x, y, z]| Vec3::new(x, y, z)).collect(),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The polyline of a picked edge joined with the neighbouring edges that continue it on the

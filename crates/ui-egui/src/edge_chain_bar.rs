@@ -166,7 +166,9 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     };
     let scenario_curve = "chain:curve-intent";
     let scenario_face = "chain:face-intent";
-    let Some(d) = app.dialog.as_ref() else { return };
+    if app.dialog.is_none() {
+        return;
+    }
     let curve_segments: Vec<ui_kit::IconSegment> =
         CURVE_SEGMENTS.iter().map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
     let curve_states: Vec<bool> = CURVE_SEGMENTS.iter().map(|(_, _, _, on)| !on).collect();

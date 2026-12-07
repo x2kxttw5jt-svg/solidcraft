@@ -359,7 +359,7 @@ fn three_planes(ctx: &Ctx, xa: &GeoRef, ya: &GeoRef, za: &GeoRef) -> Result<(Vec
     let o = construct::resolve_point(ctx, &PointDef::ThreePlanes { a: xa.clone(), b: ya.clone(), c: za.clone() })?;
     let xv = plane_normal(ctx, xa, "first plane")?;
     let yv = square_to(xv, plane_normal(ctx, ya, "second plane")?, "second plane")?;
-    let zv = xv.cross(yv).normalized().ok_or_else(|| invalid("the three planes do not define a right-handed frame"))?;
+    let _ = xv.cross(yv).normalized().ok_or_else(|| invalid("the three planes do not define a right-handed frame"))?;
     Ok((o, xv, yv))
 }
 

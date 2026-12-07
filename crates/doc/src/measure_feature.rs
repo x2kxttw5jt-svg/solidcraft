@@ -2,7 +2,7 @@
 
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use solidcraft_derive::Walk;
 use solidcraft_feature_measure::{MeasureBody, MeasureHost, measure_items};
 use solidcraft_geom::prelude::*;
