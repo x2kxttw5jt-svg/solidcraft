@@ -784,6 +784,7 @@ pub const SECTIONS: &[Section] = &[
             "scan.align",
             "solid.pattern.circular",
             "solid.pattern.path",
+            "solid.pattern.point_csys",
         ],
     },
     Section { tab: "MODEL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
@@ -1231,6 +1232,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("sketch.rectangle.two_point", "Rectangle"),
     ("solid.move", "Move / Copy"),
     ("solid.pattern.rectangular", "Pattern"),
+    ("solid.pattern.point_csys", "Pattern by Point / CSYS"),
     ("surface.extrude", "Extrude"),
     ("surface.revolve", "Revolve"),
     ("surface.sweep", "Sweep"),
@@ -2487,6 +2489,11 @@ mod tests {
             let (cmds, n) = layout("MODEL", panel, &specs).unwrap();
             assert_eq!(cmds.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), expected);
         }
+        let (arrange, _) = layout("MODEL", "ARRANGE", &specs).unwrap();
+        assert!(
+            arrange.iter().any(|c| c.id == "solid.pattern.point_csys"),
+            "ARRANGE must list solid.pattern.point_csys"
+        );
         for (tab, panel, id) in [
             ("MODEL", "CREATE", "plastic.boss"),
             ("INSERT", "FILES", "component.insert_design"),

@@ -2506,6 +2506,28 @@ mod tests {
     }
 
     #[test]
+    fn pattern_type_can_switch_to_point_csys() {
+        let session = solidcraft_engine::Session::default();
+        let mut d = Dialog::new(
+            Kind::PatternRect {
+                count: "3".into(),
+                spacing: "10".into(),
+                count2: "1".into(),
+                spacing2: "10".into(),
+                extent: "30".into(),
+                extent2: "30".into(),
+                list: String::new(),
+                list2: String::new(),
+            },
+            vec![SelInput::new("Objects", BODIES, true), SelInput::new("Direction", AXES | EDGES, false), SelInput::new("Direction 2", AXES | EDGES, false)],
+        );
+        switch_pattern_type(&mut d, &session, 0, 3);
+        assert!(matches!(&d.kind, Kind::PointPattern { orientation: 0 }));
+        assert_eq!(d.inputs.len(), 2);
+        assert_eq!(d.inputs[1].label, "Locations");
+    }
+
+    #[test]
     fn dual_measure_values_wrap_at_high_precision_in_a_narrow_panel() {
         let mut h = Harness::new();
         h.app.preferences.length_decimals = 8;
