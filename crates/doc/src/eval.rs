@@ -17103,7 +17103,36 @@ fn feature_tools_with_constructor(
     let unnamed = |bodies: Vec<Body>| -> Vec<Traced> { bodies.into_iter().map(Traced::unnamed).collect() };
     match &f.kind {
         FeatureKind::Form { .. } => Ok(vec![form_tool(doc, vals, f, st)?.tool]),
-        FeatureKind::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body: _, profile_edges: _, surface } => {
+        FeatureKind::Extrude {
+            sketch,
+            profiles,
+            extent,
+            operation,
+            targets,
+            thin,
+            profile_body,
+            profile_edges,
+            surface,
+            profile_region_flip,
+        } => {
+            if let (Some(body), true) = (profile_body.as_deref(), !profile_edges.is_empty()) {
+                if let Some(tools) = crate::eval_edge_region::try_nonplanar_edge_extrude(
+                    doc,
+                    vals,
+                    f,
+                    st,
+                    sketch.0,
+                    body,
+                    profile_edges,
+                    *surface,
+                    *profile_region_flip,
+                    extent,
+                    profiles,
+                    thin.is_some(),
+                )? {
+                    return Ok(tools);
+                }
+            }
             let ss = constructor_profile_in_frame(doc, require_sketch(doc, st, sketch.0, "sketch")?, f)?;
             if *surface && thin.is_none() {
                 if *operation != Operation::NewBody {
@@ -18786,7 +18815,7 @@ fn sketch_in_feature_frame(doc: &Document, sketch: &SolvedSketch, consumer: u64)
     profile_in_frame(doc, sketch, consumer)
 }
 
-fn constructor_profile_in_frame(doc: &Document, sketch: &SolvedSketch, feature: &Feature) -> Result<SolvedSketch> {
+pub(super) fn constructor_profile_in_frame(doc: &Document, sketch: &SolvedSketch, feature: &Feature) -> Result<SolvedSketch> {
     if let Some(consumer_in_lca) = feature.profile_frame {
         if !crate::is_placement(&consumer_in_lca) {
             return Err(DocError::Invalid("stored profile frame is invalid".into()));

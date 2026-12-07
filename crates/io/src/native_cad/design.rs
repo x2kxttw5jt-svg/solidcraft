@@ -405,6 +405,7 @@ impl Builder {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         };
         let id = self.add(kind, name)?;
         self.named(id, made);

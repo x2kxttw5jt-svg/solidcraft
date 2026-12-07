@@ -37,6 +37,28 @@ fn a_closed_planar_edge_loop_extrudes_as_a_solid() {
 }
 
 #[test]
+#[test]
+fn an_open_edge_chain_surface_extrude_makes_a_sheet() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    let edges = vec![json!([20.0, 0.0, 20.0]), json!([40.0, 15.0, 20.0])];
+    run(
+        &mut s,
+        "solid.extrude",
+        json!({
+            "profile_body": "Block",
+            "profile_edges": edges,
+            "distance": 5,
+            "surface": true,
+            "operation": "new",
+        }),
+    );
+    let st = s.model.state();
+    let sheet = st.bodies.iter().find(|b| b.name != "Block").expect("sheet");
+    assert!(sheet.body.is_surface());
+}
+
+#[test]
 fn an_open_edge_chain_needs_thin_or_surface() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
