@@ -1,0 +1,17 @@
+{
+  "en": {
+    "CURVES": "Curves",
+    "ui.curves_create_primitives": "Primitives",
+    "ui.curves_edit_appearance": "Appearance"
+  },
+  "de": {
+    "CURVES": "Kurven",
+    "ui.curves_create_primitives": "Grundformen",
+    "ui.curves_edit_appearance": "Darstellung"
+  },
+  "ko": {
+    "CURVES": "곡선",
+    "ui.curves_create_primitives": "기본 곡선",
+    "ui.curves_edit_appearance": "표시"
+  }
+}
