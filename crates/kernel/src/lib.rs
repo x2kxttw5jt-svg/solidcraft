@@ -184,6 +184,7 @@ mod step_in;
 mod step_out;
 #[cfg(test)]
 mod step_wire_tests;
+mod step_helix;
 mod step_helix_tests;
 mod stitch_split;
 mod surface_extend;
@@ -710,6 +711,7 @@ pub use step_out::StepExport;
 pub use step_out::StepHeader;
 pub use step_out::step_export_bodies;
 pub use step_out::step_export_products_with_curves;
+pub use step_helix::helix_wire_shape;
 pub use solidcore_step::wireframe::StepCurveFont;
 pub use solidcore_step::wireframe::WireCurvePresentation;
 pub use solidcore_step::wireframe::WireShape;

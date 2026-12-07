@@ -75,7 +75,7 @@ pub fn wire_shape(shape: &CurveShape, doc: &Document) -> std::result::Result<Wir
         CurveShape::Helix { geom } => {
             let tol = doc.helix_step_fit_tolerance_mm;
             let tol = if tol.is_finite() && tol > 0.0 { tol } else { solidcraft_doc::curve_helix::DEFAULT_HELIX_STEP_FIT_MM };
-            solidcore_step::wireframe_helix::helix_wire_shape(
+            solidcraft_kernel::helix_wire_shape(
                 [geom.axis_origin.x, geom.axis_origin.y, geom.axis_origin.z],
                 [geom.axis.x, geom.axis.y, geom.axis.z],
                 [geom.x_ref.x, geom.x_ref.y, geom.x_ref.z],
@@ -85,7 +85,7 @@ pub fn wire_shape(shape: &CurveShape, doc: &Document) -> std::result::Result<Wir
                 geom.right_handed(),
                 tol,
             )
-            .map_err(|e| solidcraft_doc::DocError::Invalid(e.into()))
+            .map_err(|e| DocError::Invalid(e.to_string()))
         }
     }
 }

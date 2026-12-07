@@ -5579,6 +5579,7 @@ impl FeatureKind {
             "SplitFaceFeature" => "split_face",
             "ConstructionAxis" => "construction_axis",
             "ConstructionPoint" => "construction_point",
+            "CoordinateSystem" => "coordinate_system",
             "ModelLine" | "ModelSpline" | "ModelArc" | "ModelHelix" => "model_curve",
             "MoveFeature" => "move",
             "ScaleFeature" => "scale",
