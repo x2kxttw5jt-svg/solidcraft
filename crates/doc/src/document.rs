@@ -1355,6 +1355,9 @@ pub enum FeatureKind {
         /// When the edge chain is open and not thin: extrude as an uncapped sheet (surface) body.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         surface: bool,
+        /// When a closed non-planar loop splits two face regions, take the smaller unless this is set.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        profile_region_flip: bool,
     },
     Revolve {
         sketch: SketchId,
@@ -5329,7 +5332,7 @@ impl FeatureKind {
         targets: Vec<BodyName>,
         thin: Option<ThinWall>,
     ) -> Self {
-        Self::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body: None, profile_edges: Vec::new(), surface: false }
+        Self::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body: None, profile_edges: Vec::new(), surface: false, profile_region_flip: false }
     }
 
     /// A plastic part feature: a boss, lip, snap fit or rest (its result depends on the plastic

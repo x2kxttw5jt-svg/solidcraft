@@ -13,7 +13,7 @@ pub fn face(order: &Order, i: usize) -> Result<FaceId> {
 }
 
 /// Record edge `i`'s kernel edge; [`Error::Argument`] for an index past the edges.
-pub(crate) fn edge(order: &Order, i: usize) -> Result<EdgeId> {
+pub fn edge(order: &Order, i: usize) -> Result<EdgeId> {
     order.edges.get(i).copied().ok_or(Error::Argument)
 }
 

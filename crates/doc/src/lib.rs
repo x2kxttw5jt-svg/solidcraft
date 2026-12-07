@@ -47,6 +47,7 @@ mod chain_between;
 pub mod end_plate;
 mod envelope;
 mod eval;
+mod eval_edge_region;
 pub mod expr;
 pub mod face_anchor;
 mod feature_geometry;
