@@ -2519,6 +2519,12 @@ fn coordinate_system_dynamic_absolute_translate() {
 }
 
 #[test]
+fn pattern_point_csys_command_is_registered() {
+    let spec = crate::cmd::find_command("solid.pattern.point_csys").expect("Pattern by Point / CSYS command");
+    assert_eq!(spec.label, "Pattern by Point / CSYS");
+}
+
+#[test]
 fn pattern_by_points_copies_with_translation() {
     let mut s = part();
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
