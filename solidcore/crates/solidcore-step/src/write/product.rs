@@ -55,12 +55,23 @@ pub struct ExportBody<'a> {
     pub layer: String,
 }
 
+/// A free wireframe curve exported with a product (model curves, sketch paths in space, …).
+pub struct ExportWireCurve {
+    pub name: String,
+    pub shape: crate::wireframe::WireShape,
+    pub color: Option<Colour>,
+    pub font: crate::wireframe::StepCurveFont,
+    pub width_mm: f64,
+}
+
 /// A part or assembly: its own bodies and placed child products.
 pub struct ExportProduct<'a> {
     /// The product's name; `Part` when blank.
     pub name: String,
     /// The product's own bodies, in its frame.
     pub bodies: Vec<ExportBody<'a>>,
+    /// Standalone wireframe curves in this product's frame.
+    pub wire_curves: Vec<ExportWireCurve>,
     /// (child product index, rigid placement in this product, column-major 4×4, occurrence name).
     pub children: Vec<(usize, [[f64; 4]; 4], String)>,
 }
@@ -247,7 +258,9 @@ pub fn products_with_face_names(
     let reached: Vec<(usize, &ExportProduct)> = products.iter().enumerate().filter(|(i, _)| reach.get(*i).copied().unwrap_or(false)).collect();
     // Only these are written: bodies in products the root does not reach do not count, and
     // neither do bodies with no face (they write no shape).
-    if !reached.iter().flat_map(|(_, p)| &p.bodies).any(|b| !b.record.faces.is_empty()) {
+    let has_bodies = reached.iter().flat_map(|(_, p)| &p.bodies).any(|b| !b.record.faces.is_empty());
+    let has_curves = reached.iter().flat_map(|(_, p)| &p.wire_curves).any(|_| true);
+    if !has_bodies && !has_curves {
         return Err(ExportError::Nothing);
     }
     for p in products {
@@ -410,6 +423,23 @@ pub fn products_with_face_names(
         for (kind, (body_ctx, list)) in solids.chain(sheets) {
             let rep = w.add_distinct(kind, &[s(&name), refs(&[list, vec![origin]].concat()), r(body_ctx)]);
             w.add_distinct("SHAPE_REPRESENTATION_RELATIONSHIP", &[s(""), s(""), r(srep), r(rep)]);
+        }
+        if !p.wire_curves.is_empty() {
+            let list: Vec<crate::wireframe::WireCurve> = p
+                .wire_curves
+                .iter()
+                .map(|c| {
+                    let rgb = c.color.as_ref().map(|col| col.rgb);
+                    crate::wireframe::WireCurve {
+                        name: c.name.clone(),
+                        shape: c.shape.clone(),
+                        presentation: crate::wireframe::WireCurvePresentation { color: rgb, font: c.font, width_mm: c.width_mm },
+                    }
+                })
+                .collect();
+            if let Err(e) = crate::wireframe::write_wireframe(&mut w, ctx, srep, &name, &list, &mut styled) {
+                return Err(ExportError::Body { name: name.clone(), reason: e });
+            }
         }
     }
     if !product_ids.is_empty() {
@@ -595,7 +625,7 @@ pub fn bodies_with_face_ids(bodies: Vec<ExportBody<'_>>, header: &Header) -> Res
 pub fn bodies_with_face_names(bodies: Vec<ExportBody<'_>>, header: &Header, face_name: impl Fn(usize, usize) -> String) -> Result<Exported> {
     let name =
         if header.file_name.is_empty() { "Part".to_string() } else { strip_suffix(strip_suffix(&header.file_name, ".step"), ".stp").to_string() };
-    let p = ExportProduct { name, bodies, children: Vec::new() };
+    let p = ExportProduct { name, bodies, wire_curves: Vec::new(), children: Vec::new() };
     products_with_face_names(&[p], 0, header, |_, body, face| face_name(body, face))
 }
 

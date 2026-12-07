@@ -151,6 +151,7 @@ pub mod safe_zip;
 pub mod sdf;
 mod sketch2d;
 mod svg;
+pub mod step_wire;
 mod svg_out;
 /// Explicit development-test seams; absent from ordinary production builds.
 #[cfg(any(test, feature = "dxf-legacy-baseline-tests"))]
@@ -1698,7 +1699,7 @@ pub fn export_named_step(
     name: &str,
     meta: &Metadata,
 ) -> Result<(Vec<u8>, Vec<String>)> {
-    export_step_bodies(&selected(state, bodies)?, name, meta, Some(names))
+    export_step_bodies(&selected(state, bodies)?, name, meta, Some(names), Some(state), None, true)
 }
 
 fn export_step_bodies(
@@ -1706,13 +1707,25 @@ fn export_step_bodies(
     name: &str,
     meta: &Metadata,
     names: Option<&StepFaceNames>,
+    state: Option<&ModelState>,
+    doc: Option<&Document>,
+    include_curves: bool,
 ) -> Result<(Vec<u8>, Vec<String>)> {
     let (bodies, notes) = exact_bodies(selected, "STEP")?;
     let header = step_header(format!("{name}.step"), meta);
     let exported: Vec<_> =
         bodies.iter().map(|b| solidcraft_kernel::ExportBody { name: b.name.clone(), body: &b.body, color: b.body.color() }).collect();
+    let wire_curves = state
+        .zip(doc)
+        .map(|(st, d)| step_wire::export_wire_curves(st, d, include_curves, 0))
+        .unwrap_or_default();
     let Some(names) = names else {
-        return Ok((solidcraft_kernel::step_export_bodies(&exported, &header)?.into_bytes(), notes));
+        let bytes = if wire_curves.is_empty() {
+            solidcraft_kernel::step_export_bodies(&exported, &header)?.into_bytes()
+        } else {
+            solidcraft_kernel::step_export_products_with_curves(&exported, &wire_curves, &header)?
+        };
+        return Ok((bytes, notes));
     };
     let by_body: std::collections::BTreeMap<_, _> = bodies.iter().enumerate().map(|(i, b)| (b.name.as_str(), i)).collect();
     let mut resolved = std::collections::BTreeMap::new();
@@ -2108,7 +2121,7 @@ pub fn export_with_parts_noted(
             let meshes: Vec<(String, Mesh)> = items.into_iter().map(|(b, m)| (b.name.clone(), m)).collect();
             (obj(&meshes).into_bytes(), notes)
         }
-        Format::Step => export_step_bodies(&sel, name, meta, None)?,
+        Format::Step => export_step_bodies(&sel, name, meta, None, Some(state), None, true)?,
         Format::Iges => {
             let (exact, notes) = exact_bodies(&sel, "IGES")?;
             let bs: Vec<solidcraft_kernel::ExportBody> =
@@ -2261,10 +2274,21 @@ pub fn step_assembly(doc: &Document, local: &ModelState, name: &str) -> Result<(
     use solidcraft_kernel::{ExportBody, ExportProduct};
     let mut index: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     index.insert(0, 0);
-    let mut products = vec![ExportProduct { name: doc.name.clone(), bodies: Vec::new(), children: Vec::new() }];
+    let include_curves = true;
+    let mut products = vec![ExportProduct {
+        name: doc.name.clone(),
+        bodies: Vec::new(),
+        wire_curves: step_wire::export_wire_curves(local, doc, include_curves, 0),
+        children: Vec::new(),
+    }];
     for c in &doc.components {
         index.insert(c.id, products.len());
-        products.push(ExportProduct { name: c.name.clone(), bodies: Vec::new(), children: Vec::new() });
+        products.push(ExportProduct {
+            name: c.name.clone(),
+            bodies: Vec::new(),
+            wire_curves: step_wire::export_wire_curves(local, doc, include_curves, c.id),
+            children: Vec::new(),
+        });
     }
     let framed: Vec<Option<solidcraft_kernel::Body>> = local
         .bodies
@@ -2392,7 +2416,7 @@ impl<'d> Posed<'d> {
             (format!("{} ({of})", plain.name), bodies)
         };
         let at = products.len();
-        products.push(solidcraft_kernel::ExportProduct { name, bodies, children: Vec::new() });
+        products.push(solidcraft_kernel::ExportProduct { name, bodies, wire_curves: Vec::new(), children: Vec::new() });
         self.made.insert((component, key), at);
         let inner: Vec<&'d solidcraft_doc::Occurrence> = self.children.get(&component).cloned().unwrap_or_default();
         let mut children = Vec::with_capacity(inner.len());
@@ -3247,12 +3271,14 @@ mod tests {
         let part = |name: &str, label: &str, body| ExportProduct {
             name: name.into(),
             bodies: vec![ExportBody { name: label.into(), body, color: None }],
+            wire_curves: Vec::new(),
             children: Vec::new(),
         };
         let products = vec![
             ExportProduct {
                 name: "Frame".into(),
                 bodies: Vec::new(),
+                wire_curves: Vec::new(),
                 children: vec![(1, at(0.0), "Plate-1".into()), (2, at(20.0), "Post-1".into()), (2, at(30.0), "Post-2".into())],
             },
             part("Plate", "Cut-Extrude3", &plate),

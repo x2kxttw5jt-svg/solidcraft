@@ -1,0 +1,15 @@
+{
+  "en": {
+    "cmd.curve.project": "Project Curve",
+    "ui.project_curve_curves": "Curves to project",
+    "ui.project_curve_targets": "Targets",
+    "ui.project_curve_direction": "Direction",
+    "ui.project_curve_along_face_normal": "Along face normal",
+    "ui.project_curve_along_vector": "Along vector",
+    "ui.project_curve_toward_point": "Toward point",
+    "ui.project_curve_closest": "Closest point",
+    "ui.project_curve_both_directions": "Both directions",
+    "ui.project_curve_hit_closest": "Keep closest hit",
+    "ui.project_curve_hit_first": "Keep first hit along direction"
+  }
+}

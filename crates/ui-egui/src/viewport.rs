@@ -688,6 +688,10 @@ pub enum Hit {
     ConstructionPoint {
         name: String,
     },
+    /// A model curve (a line, spline or arc that belongs to no sketch), by feature name.
+    ModelCurve {
+        name: String,
+    },
     /// An origin or construction axis.
     Axis {
         name: String,
@@ -4550,7 +4554,10 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             let colour = if conflicting { c4(tk.sketch_conflict) } else { sketch_color(&tk, col) };
             // Lost projections and constraint conflicts keep their diagnostic colour while another sketch is edited.
             let colour = if faded && !conflicting && col != colors::SKETCH_LOST { faded_colour(colour) } else { colour };
-            strokes.push((segs, sc.color(colour), if cons { 1.2 } else { 2.0 }, haloed));
+            let width = owners
+                .get(k)
+                .map_or(if cons { 1.2 } else { 2.0 }, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
+            strokes.push((segs, sc.color(colour), width, haloed));
         }
         // Active sketches retain their existing through-body display. Inactive sketches
         // can opt into the same behaviour in Preferences.
@@ -4983,12 +4990,7 @@ fn shadow_ellipse(sc: &mut GpuScene, dark: u32, at: impl Fn(f64, f64) -> [f32; 3
 /// is where the pattern stands at the first point ([`crate::sketch_display::dash_phase`]), so a
 /// line cut to the view keeps its dashes in place while the view pans.
 pub(crate) fn sketch_segments(pts: &[Vec3], mode: u8, unit: f64, phase: f64) -> Vec<(Vec3, Vec3)> {
-    match mode {
-        // Construction, and infinite lines (#1359), which are construction too.
-        1 | 3 => dashes(pts, &[0.3 * unit, 0.2 * unit], phase),
-        2 => dashes(pts, &[0.6 * unit, 0.15 * unit, 0.05 * unit, 0.15 * unit], phase),
-        _ => pts.windows(2).map(|w| (w[0], w[1])).collect(),
-    }
+    solidcraft_engine::render::stroke_segments(pts, mode, unit, phase)
 }
 
 /// The drawn pieces of a polyline in a dash pattern (on, off, on, off… lengths), its first point
@@ -5430,6 +5432,25 @@ pub(crate) fn round_pick_feedback(app: &SolveApp) -> (Vec<(Vec3, Vec3)>, Vec<Vec
 /// The construction points the dialog's preview makes or moves, while that preview is shown.
 fn preview_points(app: &SolveApp) -> &[Vec3] {
     if app.dialog.is_some() && app.preview.active && !app.preview.rolled_back { &app.preview.points } else { &[] }
+}
+
+/// Model curves shown: (name, polyline in the world). Hidden construction geometry is left out,
+/// the same way a construction point's eye hides it.
+fn model_curve_polylines(
+    app: &SolveApp,
+) -> Vec<(
+    String,
+    Vec<Vec3>,
+    Option<[u8; 3]>,
+    Option<solidcraft_engine::sketch::CurveLineStyle>,
+    Option<solidcraft_engine::sketch::CurveStrokeWeight>,
+)> {
+    let scratch = interaction_session(app);
+    solidcraft_engine::view::model_curves(scratch.as_ref().unwrap_or(&app.session))
+        .into_iter()
+        .filter(|(_, name, _, _, _, _)| app.session.construction_visible(name))
+        .map(|(_, name, pts, color, line_style, stroke_weight)| (name, pts, color, line_style, stroke_weight))
+        .collect()
 }
 
 /// Construction points shown: (name, position).
@@ -6031,7 +6052,8 @@ pub fn same_target(a: &Hit, b: &Hit) -> bool {
         (Hit::Profile { sketch: s, index: i }, Hit::Profile { sketch: t, index: j }) => s == t && i == j,
         (Hit::Plane { name: a, .. }, Hit::Plane { name: b, .. })
         | (Hit::Axis { name: a }, Hit::Axis { name: b })
-        | (Hit::ConstructionPoint { name: a }, Hit::ConstructionPoint { name: b }) => a == b,
+        | (Hit::ConstructionPoint { name: a }, Hit::ConstructionPoint { name: b })
+        | (Hit::ModelCurve { name: a }, Hit::ModelCurve { name: b }) => a == b,
         (Hit::PointCloudPoint { cloud: a, index: i, .. }, Hit::PointCloudPoint { cloud: b, index: j, .. }) => a == b && i == j,
         (Hit::MemberEnd { feature: f, line: l, end: e, .. }, Hit::MemberEnd { feature: g, line: m, end: k, .. }) => f == g && l == m && e == k,
         _ => false,
@@ -6355,6 +6377,16 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
             if dd < 8.0 && best.wants(rank) {
                 best.offer(rank, Hit::ConstructionPoint { name });
             }
+        }
+    }
+    for (name, samples, _, _, _) in model_curve_polylines(app) {
+        let mut dd = f32::INFINITY;
+        for span in samples.windows(2) {
+            let (Some(a), Some(b)) = (proj.to_screen(span[0]), proj.to_screen(span[1])) else { continue };
+            dd = dd.min(seg_dist(pos, a, b));
+        }
+        if dd < 6.0 && best.wants((dd, prefer_free)) {
+            best.offer((dd, prefer_free), Hit::ModelCurve { name });
         }
     }
     // The nearest sketch or construction point: a woken point further off yields to it.
@@ -7648,6 +7680,7 @@ pub fn hit_sel(h: &Hit) -> Option<Sel> {
         Hit::Plane { name, .. } => Sel::Plane { name: name.clone() },
         Hit::Axis { name } => Sel::Axis { name: name.clone() },
         Hit::ConstructionPoint { name } => Sel::ConstructionPoint { name: name.clone() },
+        Hit::ModelCurve { name } => Sel::ModelCurve { name: name.clone() },
         Hit::PointCloudPoint { cloud, index, point, .. } => Sel::PointCloudPoint { cloud: *cloud, index: *index, point: *point },
         // Only the Frame Member dialog's path takes one (`dialogs_frame::end_pick`).
         Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. } => return None,
@@ -7703,6 +7736,7 @@ pub(crate) fn sel_hit(app: &SolveApp, sel: &Sel) -> Option<Hit> {
             let at = crate::selection::line_midpoint(sk, sk.curve_index(id)?)?;
             Hit::SketchMidpoint { sketch, id: id.clone(), at }
         }
+        Sel::ModelCurve { name } => Hit::ModelCurve { name: name.clone() },
         Sel::Body { .. } | Sel::Feature { .. } | Sel::Occurrence { .. } | Sel::SketchConstraint { .. } | Sel::Drawing { .. } => return None,
     })
 }
@@ -8524,6 +8558,10 @@ fn hash_sel(sel: &Sel, h: &mut impl Hasher) {
             cloud.hash(h);
             index.hash(h);
             hash_vec3(*point, h);
+        }
+        Sel::ModelCurve { name } => {
+            19u8.hash(h);
+            name.hash(h);
         }
     }
 }
@@ -9416,6 +9454,24 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let r = view_size * 0.04;
             for d in [Vec3::X, Vec3::Y, Vec3::Z] {
                 sc.line((p - d * r).to_f32(), (p + d * r).to_f32(), col, 2.0, true);
+            }
+        }
+        let (unit, _) = grid_step(app.cam.half_height());
+        for (name, samples, override_color, line_style, stroke_weight) in model_curve_polylines(app) {
+            let on = sel.iter().any(|x| matches!(x, Sel::ModelCurve { name: n } if *n == name))
+                || matches!(hover, Some(Hit::ModelCurve { name: n }) if *n == name)
+                || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
+            let base = crate::model_curve_color::color32(app, override_color);
+            let col = c4(if on { t.sel_edge } else { base });
+            let w = stroke_weight.unwrap_or_default().model_pixels(on);
+            let mode = line_style.unwrap_or_default().segment_mode();
+            let segments = if mode == 0 {
+                samples.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()
+            } else {
+                crate::viewport::sketch_segments(&samples, mode, unit, 0.0)
+            };
+            for (a, b) in segments {
+                reference_line(&mut sc, a.to_f32(), b.to_f32(), col, w, true);
             }
         }
         // The saved cable routes' centrelines follow the joints as the view shows them
@@ -11301,8 +11357,9 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                         dialog_pick(app, &hit, sel);
                     }
                 } else if let Some(mut dialog) = app.dialog.take() {
+                    let filled = crate::model_curve_pick::pick_empty_space(&mut dialog, app, &proj, p);
                     // A pick field clicked into says what it is for when the click is not one (#10428).
-                    if dialog.awaiting_pick {
+                    if !filled && dialog.awaiting_pick {
                         dialog.pick_refused = dialog.active_input().and_then(|i| i.tip);
                     }
                     // A sketch clicked for a pattern's or Mirror's objects: say why it is not taken (#10057).

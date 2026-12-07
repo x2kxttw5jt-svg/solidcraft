@@ -20,7 +20,8 @@ use crate::schema::sketch::{
 use crate::schema::sketch_dimension::{DimensionResult, SketchDimensionParams};
 use crate::schema::sketch_dimensioned::{DrawDimensionedParams, DrawDimensionedResult};
 use crate::schema::sketch_session::{
-    Activated, Attachment, BrokenLink, ChainParams, ChainResult, ConstructionParams, ConstructionResult, CreateParams, CreateResult, CurveGroupKind,
+    Activated, Attachment, BrokenLink, ChainParams, ChainResult, ConstructionParams, ConstructionResult, CreateParams, CreateResult, CurveColourParams,
+    CurveColourResult, CurveGroupKind,
     DeleteParams, DeleteResult, DetachPointParams, DetachPointResult, DimensionTextParams, DimensionTextResult, DragEndParams, DragEndResult,
     DragParams, DragResult, Frame, MovePointParams, MovePointResult, MovePointsParams, MovePointsResult, MovedPoint, OptionsParams, OptionsReply,
     OptionsResult, SetColorParams, SetColorResult, SketchOptions, SolveParams, SolveResult, UnlinkCurveGroupParams, UnlinkCurveGroupResult,
@@ -60,6 +61,7 @@ macro_rules! model_operand_doc {
 
 const CREATE_CONTRACT: TypedContract<CreateParams> = TypedContract::new();
 const CONSTRUCTION_CONTRACT: TypedContract<ConstructionParams> = TypedContract::new();
+const CURVE_COLOUR_CONTRACT: TypedContract<CurveColourParams> = TypedContract::new();
 const DELETE_CONTRACT: TypedContract<DeleteParams> = TypedContract::new();
 const DETACH_POINT_CONTRACT: TypedContract<DetachPointParams> = TypedContract::new();
 const UNLINK_CURVE_GROUP_CONTRACT: TypedContract<UnlinkCurveGroupParams> = TypedContract::new();
@@ -391,6 +393,12 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&AXIS_ALIGN_CONTRACT)
         .output(output_schema_for::<ConstraintResult>)
         .params("line: id | points: [a, b] (point ids or {midpoint: line_id}, as for sketch.constraint.horizontal_vertical); makes the line vertical, or one point plumb above the other, whichever way the line or points run now"),
+    CommandSpec::new("sketch.curve_colour", "Curve Colour", crate::checked!("sketch.curve_colour", curve_colour))
+        .in_sketch_part()
+        .icon("appearance")
+        .contract(&CURVE_COLOUR_CONTRACT)
+        .output(output_schema_for::<CurveColourResult>)
+        .params("curves: [ids]; color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to clear; weight?: 0.25…4 line-width multiple, or null to clear"),
     CommandSpec::new("sketch.construction", "Normal/Construction", crate::checked!("sketch.construction", construction))
         .in_sketch_part()
         .at("SKETCH", "CREATE")
@@ -464,7 +472,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&OPTIONS_CONTRACT)
         .output(output_schema_for::<OptionsResult>)
         .params(
-        "sketch?: id|name (default active); any of show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons, grid, snap, slice, sketch_3d: bool. Returns them all",
+        "sketch?: id|name (default active); any of show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons, grid, snap, slice, sketch_3d, custom_curve_colours: bool. Returns them all",
     ),
     CommandSpec::new("sketch.set_color", "Sketch Color", crate::checked!("sketch.set_color", set_color))
         .icon("sketch")
@@ -5840,6 +5848,97 @@ fn line_ends(sk: &Sketch, l: usize) -> (usize, usize) {
 // ---------------------------------------------------------------------------------------------
 // Editing
 
+fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "sketch.curve_colour";
+    let ids = string_list(cmd, p, "curves")?;
+    if ids.is_empty() {
+        return Err(bad(cmd, "`curves` must list curve ids"));
+    }
+    let color = match p.get("color") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => Some(
+            Some(crate::cmd::inspect::color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\", [r, g, b] or null"))?),
+        ),
+    };
+    let weight = match p.get("weight") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => {
+            let w = v.as_f64().filter(|w| w.is_finite()).ok_or_else(|| bad(cmd, "`weight` must be a number or null"))?;
+            if !(0.25..=4.0).contains(&w) {
+                return Err(bad(cmd, "`weight` must be between 0.25 and 4"));
+            }
+            Some(Some(w as f32))
+        }
+    };
+    let line_style = match p.get("line_style") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => {
+            let s = v.as_str().ok_or_else(|| bad(cmd, "`line_style` must be a name or null"))?;
+            Some(Some(
+                serde_json::from_value(serde_json::Value::String(s.into()))
+                    .map_err(|_| bad(cmd, "`line_style` is not recognised"))?,
+            ))
+        }
+    };
+    let stroke_weight = match p.get("stroke_weight") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => {
+            let w: solidcraft_sketch::CurveStrokeWeight = if let Some(s) = v.as_str() {
+                serde_json::from_value(serde_json::Value::String(s.into()))
+                    .map_err(|_| bad(cmd, "`stroke_weight` is not recognised"))?
+            } else if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
+                solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32)
+            } else {
+                return Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"));
+            };
+            Some(Some(w.sketch_scale()))
+        }
+    };
+    if color.is_none() && weight.is_none() && line_style.is_none() && stroke_weight.is_none() {
+        return Err(bad(cmd, "give `color`, `weight`, `line_style` and/or `stroke_weight`"));
+    }
+    let (changed, info) = edit_solve(s, p, cmd, false, |sk, _| {
+        let mut n = 0usize;
+        for id in &ids {
+            let ci = sk.curve_index(id).ok_or_else(|| bad(cmd, format!("unknown curve `{id}`")))?;
+            let Some(cu) = sk.curves.get_mut(ci) else { continue };
+            if let Some(c) = color {
+                cu.color = c;
+                n += 1;
+            }
+            if let Some(w) = weight {
+                cu.weight = w;
+                n += 1;
+            }
+            if let Some(w) = stroke_weight {
+                cu.weight = w;
+                n += 1;
+            }
+            if let Some(ls) = line_style {
+                cu.line_style = ls;
+                n += 1;
+            }
+        }
+        Ok(n)
+    })?;
+    reply(
+        cmd,
+        CurveColourResult {
+            curves: ids,
+            color,
+            weight,
+            line_style,
+            changed,
+            sketch: info,
+            param_warnings: Vec::new(),
+        },
+    )
+}
+
 fn construction(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "sketch.construction";
     let ids = if p.get("curves").is_some_and(|v| !v.is_null()) { string_list(cmd, p, "curves")? } else { Vec::new() };
@@ -6641,6 +6740,7 @@ fn options_of(v: &solidcraft_sketch::SketchView) -> SketchOptions {
         snap: !v.no_snap,
         slice: v.slice,
         sketch_3d: v.three_d,
+        custom_curve_colours: v.custom_curve_colours,
     }
 }
 
@@ -6658,6 +6758,7 @@ fn sketch_options(s: &mut Session, p: &Value) -> Result<Value> {
         "snap",
         "slice",
         "sketch_3d",
+        "custom_curve_colours",
     ];
     if let Some(o) = p.as_object()
         && let Some(k) = o.keys().find(|k| *k != "sketch" && !keys.contains(&k.as_str()))
@@ -6691,6 +6792,7 @@ fn sketch_options(s: &mut Session, p: &Value) -> Result<Value> {
         put("snap", &mut v.no_snap, true);
         put("slice", &mut v.slice, false);
         put("sketch_3d", &mut v.three_d, false);
+        put("custom_curve_colours", &mut v.custom_curve_colours, false);
         Ok(options_of(v))
     })?;
     reply(cmd, OptionsResult { options: OptionsReply::Changed { options: v, sketch: info }, param_warnings: Vec::new() })
@@ -6798,3 +6900,7 @@ mod symmetry_point_tests;
 #[cfg(test)]
 #[path = "sketch_pierce_tests.rs"]
 mod pierce_tests;
+
+#[cfg(test)]
+#[path = "sketch_curve_display_tests.rs"]
+mod sketch_curve_display_tests;

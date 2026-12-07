@@ -1513,6 +1513,8 @@ pub struct ModelState {
     /// (#14644). Unlike `construct`, never mapped into another frame: datums of a coordinate
     /// system are placed from it through their exact placement.
     pub frames: BTreeMap<u64, Mat>,
+    /// Model curves (lines, splines, arcs) as evaluated, in each feature's component frame.
+    pub model_curves: Vec<crate::curve::SolvedModelCurve>,
     /// Frame members as made and trimmed so far (`frame.member`, `frame.trim`).
     pub frame_members: Vec<crate::frame::MemberRecord>,
     /// Evaluation-cache keys of the sketches (by sketch feature id).
@@ -1719,6 +1721,7 @@ impl ModelState {
             surface_sheets,
             construct,
             frames,
+            model_curves,
             frame_members,
             sketch_keys,
             blend_edges,
@@ -1752,6 +1755,7 @@ impl ModelState {
             surface_sheets: surface_sheets.clone(),
             construct: construct.clone(),
             frames: frames.clone(),
+            model_curves: model_curves.clone(),
             frame_members: frame_members.clone(),
             sketch_keys: sketch_keys.clone(),
             blend_edges: blend_edges.clone(),
@@ -1856,6 +1860,18 @@ impl ModelState {
         // a feature must change the key (#9544). A state without any hashes as before.
         if !self.construct.is_empty() {
             serde_json::to_string(&self.construct).unwrap_or_default().hash(&mut h);
+        }
+        // Model curves so far, the same way: a sweep or loft that follows one must rebuild when
+        // the curve moves. A state without any hashes as before.
+        if !self.model_curves.is_empty() {
+            for c in &self.model_curves {
+                c.feature.hash(&mut h);
+                c.name.hash(&mut h);
+                c.component.hash(&mut h);
+                for p in &c.samples {
+                    [p.x, p.y, p.z].map(f64::to_bits).hash(&mut h);
+                }
+            }
         }
         // Designs without frame members retain their existing cache identities.
         if !self.frame_members.is_empty() {
@@ -6875,6 +6891,18 @@ fn hash_object_faces_pinned(
     true
 }
 
+/// A sweep or loft that follows model curves in another component reads that component, so
+/// moving the component rebuilds it.
+fn read_model_curves(doc: &Document, f: &Feature, path: &[crate::PathEntry], reads: &mut PlacementReads) {
+    for id in path.iter().filter_map(crate::PathEntry::model_id) {
+        if let Some(owner) = doc.feature(id).map(|g| g.component)
+            && owner != f.component
+        {
+            reads.components.insert(owner);
+        }
+    }
+}
+
 /// Where the geometry a feature reads from other components is placed, as its own component
 /// sees it: the placement of each component (or occurrence path) it reads relative to its own
 /// frame. A feature that reads nothing outside its own frame gives 0, so moving parts around
@@ -6995,15 +7023,27 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
     };
     match &f.kind {
         FeatureKind::Sweep { sketch, path_sketch, path, path_body, rails, .. } => {
-            if path_body.is_none() {
+            let model_path = path.iter().any(|entry| entry.model_id().is_some());
+            if path_body.is_none() && !model_path {
                 read_mapped_sketch(&mut reads, path_sketch.0);
                 for entry in path {
-                    read_mapped_sketch(&mut reads, entry.split(*path_sketch).0.0);
+                    if let Some((sid, _)) = entry.sketch_curve(*path_sketch) {
+                        read_mapped_sketch(&mut reads, sid.0);
+                    }
                 }
                 read_mapped_sketch(&mut reads, sketch.0);
-            }
-            for sketch in rails.iter().flat_map(crate::SweepRail::sketches) {
+            } else if path_body.is_none() {
                 read_mapped_sketch(&mut reads, sketch.0);
+                read_model_curves(doc, f, path, &mut reads);
+            }
+            for rail in rails {
+                if rail.curves.iter().any(|entry| entry.model_id().is_some()) {
+                    read_model_curves(doc, f, &rail.curves, &mut reads);
+                } else {
+                    for sketch in rail.sketches() {
+                        read_mapped_sketch(&mut reads, sketch.0);
+                    }
+                }
             }
         }
         FeatureKind::SurfaceSweep { sketch, path_sketch, path_body, rails, .. } => {
@@ -7025,8 +7065,14 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
             for sec in sections {
                 read_mapped_sketch(&mut reads, sec.sketch.0);
             }
-            for sketch in rails.iter().chain(centerline).flat_map(crate::SweepRail::sketches) {
-                read_mapped_sketch(&mut reads, sketch.0);
+            for rail in rails.iter().chain(centerline.iter()) {
+                if rail.curves.iter().any(|entry| entry.model_id().is_some()) {
+                    read_model_curves(doc, f, &rail.curves, &mut reads);
+                } else {
+                    for sketch in rail.sketches() {
+                        read_mapped_sketch(&mut reads, sketch.0);
+                    }
+                }
             }
         }
         FeatureKind::SurfaceLoft { sections, rails, .. } => {
@@ -7515,6 +7561,11 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
             }
         }
         FeatureKind::ConstructionPoint { def } => {
+            for r in def.refs() {
+                reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
+            }
+        }
+        FeatureKind::ModelCurve { def, .. } => {
             for r in def.refs() {
                 reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
             }
@@ -18898,6 +18949,23 @@ fn feature_tools_with_constructor(
                 let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
                 return regions.iter().map(|r| Ok(tool(r, kernel::sweep_with(&ss.plane, r, &segs, &ctl)?))).collect();
             }
+            // A path of model curves (lines, splines, arcs that belong to no sketch), in the
+            // feature's frame. The profile is still a sketch.
+            if path.iter().any(|entry| entry.model_id().is_some()) {
+                if path.iter().any(|entry| entry.model_id().is_none()) {
+                    return Err(DocError::Invalid("the path is model curves or sketch curves, not both".into()));
+                }
+                let profile = sketch_in_feature_frame(doc, ss, f.component)?;
+                let ss = &profile;
+                let regions = solidcraft_sketch::merge_regions(&select_profiles(ss, profiles)?);
+                let start = regions.first().map(|r| ss.plane.to_world(r.centroid())).unwrap_or_default();
+                let tool = |r: &Region2, body: Body| crate::lineage::ProfileRoles::swept(Some(ss), Some(r)).tool(body, None);
+                let along = model_point_path(doc, st, path, f.component, start, ModelCurveChainRole::SweepPath)?;
+                let path_start = along.points().first().copied().unwrap_or(start);
+                let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
+                let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
+                return regions.iter().map(|r| Ok(tool(r, kernel::sweep_point_path_with(&ss.plane, r, &along, &ctl)?))).collect();
+            }
             // Each path curve in the sketch it is in, mapped into the feature's frame: the path
             // may join the curves of several sketches (#16168). The profile and the path are read
             // through the frame captured when the sweep was made, so the body it builds moves with
@@ -19060,6 +19128,12 @@ pub(crate) fn rail_polylines(doc: &Document, st: &ModelState, rails: &[crate::Sw
             if rail.curves.is_empty() {
                 return Err(DocError::Invalid("a guide rail needs its curves".into()));
             }
+            if rail.curves.iter().any(|entry| entry.model_id().is_some()) {
+                if rail.curves.iter().any(|entry| entry.model_id().is_none()) {
+                    return Err(DocError::Invalid("a guide rail is model curves or sketch curves, not both".into()));
+                }
+                return Ok(model_point_path(doc, st, &rail.curves, consumer, start, ModelCurveChainRole::GuideRail)?.points());
+            }
             let mut mapped: Vec<(crate::SketchId, std::rc::Rc<SolvedSketch>)> = Vec::new();
             for sketch in rail.sketches() {
                 let rs = require_sketch(doc, st, sketch.0, "rail sketch")?;
@@ -19084,6 +19158,18 @@ pub(crate) fn rail_polylines(doc: &Document, st: &ModelState, rails: &[crate::Sw
 fn centerline_segments(doc: &Document, st: &ModelState, line: &crate::SweepRail, consumer: u64, start: Vec3) -> Result<Vec<kernel::PathSeg>> {
     if line.curves.is_empty() {
         return Err(DocError::Invalid("a loft's centerline needs its curves".into()));
+    }
+    if line.curves.iter().any(|entry| entry.model_id().is_some()) {
+        if line.curves.iter().any(|entry| entry.model_id().is_none()) {
+            return Err(DocError::Invalid("a loft's centerline is model curves or one sketch's curves, not both".into()));
+        }
+        let mut segs = model_centerline_segments(doc, st, &line.curves, consumer, start)?;
+        if let (Some(first), Some(last)) = (segs.first(), segs.last())
+            && last.end().dist(start) < first.start().dist(start)
+        {
+            segs = segs.into_iter().rev().map(|seg| seg.reversed()).collect();
+        }
+        return Ok(segs);
     }
     let cs = require_sketch(doc, st, line.sketch.0, "centerline sketch")?;
     let mapped = path_in_frame(doc, cs, consumer)?;
@@ -19272,6 +19358,9 @@ fn path_curves(
     component: u64,
     frames: &ReadFrames,
 ) -> Result<Vec<PathCurve>> {
+    if path.iter().any(|entry| entry.model_id().is_some()) {
+        return Err(DocError::Invalid("a model curve is not a curve of the path sketch".into()));
+    }
     let mut mapped: Vec<(u64, std::rc::Rc<SolvedSketch>)> = Vec::new();
     // The wires that are in the world stay in the world: they follow what they are linked to.
     let inverse =
@@ -19299,10 +19388,21 @@ fn sweep_readers(doc: &Document, profile: u64, path: &[crate::PathEntry], path_s
     let owner = |sketch: u64| doc.feature(sketch).map(|f| f.component).unwrap_or(0);
     let mut owners = vec![owner(profile)];
     for entry in path {
-        owners.push(owner(entry.split(path_sketch).0.0));
+        match entry.model_id() {
+            Some(id) => owners.push(doc.feature(id).map(|f| f.component).unwrap_or(0)),
+            None => owners.push(owner(entry.split(path_sketch).0.0)),
+        }
     }
-    for sketch in rails.iter().flat_map(crate::SweepRail::sketches) {
-        owners.push(owner(sketch.0));
+    for rail in rails {
+        if rail.curves.iter().any(|entry| entry.model_id().is_some()) {
+            for id in rail.curves.iter().filter_map(crate::PathEntry::model_id) {
+                owners.push(doc.feature(id).map(|f| f.component).unwrap_or(0));
+            }
+        } else {
+            for sketch in rail.sketches() {
+                owners.push(owner(sketch.0));
+            }
+        }
     }
     owners
 }
@@ -19355,9 +19455,13 @@ fn path_points(curves: &[PathCurve], start: Vec3) -> Result<Option<kernel::Point
             pieces.push(kernel::PathPiece::Segs(segs.iter().map(|s| kernel::PathSeg::of_sketch(&c.ss.plane, s)).collect()));
         }
     }
-    // Pieces are put end to end from the end nearest `start`, whatever order they were picked
-    // in (#16168); they must meet within the sketches' tolerance (projected curves are only
-    // that close).
+    chain_pieces(pieces, start, "the path curves are not connected end to end")
+}
+
+/// Pieces put end to end from the end nearest `start`, whatever order they were picked in
+/// (#16168). They must meet within a millimetre (projected curves are only that close). `None`
+/// when there are no pieces.
+fn chain_pieces(pieces: Vec<kernel::PathPiece>, start: Vec3, disconnected: &str) -> Result<Option<kernel::PointPath>> {
     let tol = 1e-3;
     let ends = |p: &kernel::PathPiece| {
         let pts = p.points();
@@ -19416,7 +19520,7 @@ fn path_points(curves: &[PathCurve], start: Vec3) -> Result<Option<kernel::Point
         }
         let Some((i, reverse, d)) = best else { break };
         if d > tol {
-            return Err(DocError::Invalid("the path curves are not connected end to end".into()));
+            return Err(DocError::Invalid(disconnected.into()));
         }
         let mut p = rest.swap_remove(i);
         if reverse {
@@ -19426,6 +19530,102 @@ fn path_points(curves: &[PathCurve], start: Vec3) -> Result<Option<kernel::Point
         chain.push(p);
     }
     Ok(Some(kernel::PointPath { pieces: chain }))
+}
+
+/// Whether model curves are chained as a sweep path, a guide rail or a loft centerline (wording
+/// only).
+#[derive(Clone, Copy)]
+enum ModelCurveChainRole {
+    SweepPath,
+    GuideRail,
+    Centerline,
+}
+
+impl ModelCurveChainRole {
+    fn label(self) -> &'static str {
+        match self {
+            Self::SweepPath => "the path",
+            Self::GuideRail => "a guide rail",
+            Self::Centerline => "the centerline",
+        }
+    }
+
+    fn disconnected(self) -> &'static str {
+        match self {
+            Self::SweepPath => "the path curves are not connected end to end",
+            Self::GuideRail => "a guide rail is a chain of model curves that are not connected end to end",
+            Self::Centerline => "the centerline is a chain of model curves that are not connected end to end",
+        }
+    }
+}
+
+/// Model curves chained as a loft centerline in `consumer`'s frame (lines and arcs only).
+fn model_centerline_segments(
+    doc: &Document,
+    st: &ModelState,
+    entries: &[crate::PathEntry],
+    consumer: u64,
+    start: Vec3,
+) -> Result<Vec<kernel::PathSeg>> {
+    if entries.is_empty() || entries.len() > crate::curve::MAX_CURVES_IN_PATH {
+        return Err(DocError::Invalid(format!(
+            "{} needs 1…{} model curves",
+            ModelCurveChainRole::Centerline.label(),
+            crate::curve::MAX_CURVES_IN_PATH
+        )));
+    }
+    let mut pieces = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let id =
+            entry.model_id().ok_or_else(|| DocError::Invalid(format!("{} entry is not a model curve", ModelCurveChainRole::Centerline.label())))?;
+        let solved = st
+            .model_curves
+            .iter()
+            .find(|c| c.feature == id)
+            .ok_or_else(|| DocError::Unknown(format!("model curve {id} (it must come earlier in the timeline)")))?;
+        let shape = solved.shape.in_frame(doc, solved.component, consumer)?;
+        pieces.push(shape.to_centerline_piece()?);
+    }
+    let disconnected = ModelCurveChainRole::Centerline.disconnected();
+    let Some(path) = chain_pieces(pieces, start, disconnected)? else {
+        return Err(DocError::Invalid(format!("{} has no curves", ModelCurveChainRole::Centerline.label())));
+    };
+    let mut segs = Vec::new();
+    for piece in path.pieces {
+        match piece {
+            kernel::PathPiece::Segs(part) => segs.extend(part),
+            kernel::PathPiece::Polyline(_) | kernel::PathPiece::Spline { .. } => {
+                return Err(DocError::Invalid("not supported yet: a spline in a loft's centerline (it takes lines and arcs)".into()));
+            }
+        }
+    }
+    Ok(segs)
+}
+
+/// Model curves joined as one path in `consumer`'s frame, from the end nearest `start`.
+fn model_point_path(
+    doc: &Document,
+    st: &ModelState,
+    entries: &[crate::PathEntry],
+    consumer: u64,
+    start: Vec3,
+    role: ModelCurveChainRole,
+) -> Result<kernel::PointPath> {
+    if entries.is_empty() || entries.len() > crate::curve::MAX_CURVES_IN_PATH {
+        return Err(DocError::Invalid(format!("{} needs 1…{} model curves", role.label(), crate::curve::MAX_CURVES_IN_PATH)));
+    }
+    let mut pieces = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let id = entry.model_id().ok_or_else(|| DocError::Invalid(format!("{} entry is not a model curve", role.label())))?;
+        let solved = st
+            .model_curves
+            .iter()
+            .find(|c| c.feature == id)
+            .ok_or_else(|| DocError::Unknown(format!("model curve {id} (it must come earlier in the timeline)")))?;
+        let shape = solved.shape.in_frame(doc, solved.component, consumer)?;
+        pieces.push(shape.to_piece()?);
+    }
+    chain_pieces(pieces, start, role.disconnected())?.ok_or_else(|| DocError::Invalid(format!("{} has no curves", role.label())))
 }
 
 fn path_segments(ps: &SolvedSketch, ids: &[String], start: Vec3) -> Result<Vec<kernel::PathSeg>> {
@@ -27469,6 +27669,38 @@ fn eval_feature_kind(
                 name: f.name.clone(),
                 geom: crate::construct::ConstructGeom::Point(p),
                 bodies,
+            });
+            Ok(())
+        }
+        FeatureKind::ModelCurve { def, color, line_style, stroke_weight, start, end } => {
+            let line = matches!(def, crate::curve::ModelCurveDef::Line { .. });
+            let arc = matches!(def, crate::curve::ModelCurveDef::Arc { .. });
+            let spline = matches!(def, crate::curve::ModelCurveDef::Spline { .. });
+            for cond in [start.as_ref(), end.as_ref()].into_iter().flatten() {
+                crate::curve_end::validate_end(cond, line, arc, spline)
+                    .map_err(|m| DocError::Invalid(m.into()))?;
+                if crate::curve_end::reference_required(cond.continuity) {
+                    return Err(DocError::Invalid(
+                        "model curve G1/G2 end conditions are stored but not solved yet; the reference must stay valid for a later release".into(),
+                    ));
+                }
+            }
+            let cst = construction_state(doc, st, f.component)?;
+            let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
+            let shape = def.resolve(&ctx)?;
+            let samples = shape.to_piece()?.points();
+            if samples.len() < 2 {
+                return Err(DocError::Invalid("the curve has no length".into()));
+            }
+            st.model_curves.push(crate::curve::SolvedModelCurve {
+                feature: f.id,
+                component: f.component,
+                name: f.name.clone(),
+                shape,
+                samples,
+                color: *color,
+                line_style: *line_style,
+                stroke_weight: *stroke_weight,
             });
             Ok(())
         }

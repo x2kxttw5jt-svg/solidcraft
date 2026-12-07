@@ -663,6 +663,7 @@ fn a_misspelt_key_is_reported() {
                 snap: true,
                 slice: false,
                 sketch_3d: false,
+                custom_curve_colours: false,
             },
             sketch: None,
         },

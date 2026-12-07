@@ -135,18 +135,19 @@ pub static COMMANDS: &[CommandSpec] = &[
             "path: [curve ids in order; an entry {sketch, curve} is a curve of that sketch, so the path may join curves of several sketches (#16168)]; ",
             "path_body?: body name; ",
             "path_edges?: [points on its edges] (the path is a chain of that body's edges, instead of a sketch's curves); ",
+            "path_curves?: [feature names or ids] (model curves — lines, splines or arcs that belong to no sketch — joined as the path, instead of path_sketch/path or path_body); ",
             "orientation?: perpendicular (default: square to the path, turning with it) | parallel (as drawn: the profile moves without turning; the path must keep crossing its plane) | [x,y,z] (square to the path, its turn about the path fixed by this direction); ",
             "twist?: angle expr (the profile turns this much about the path over its length; within 4 turns); ",
             "scale?: expr (the profile's scale at the end, linear along the path; 0.01…100); ",
-            "rails?: [{sketch?: sketch (default path_sketch), curves: [curve ids in order]}] (guide rails, one or two, each meeting every plane square to the path once along it, from the end nearest the path's start: one rail turns the profile so its point where the rail starts stays on the rail and scales it with the rail's distance from the path; two rails carry it between them, its points where they start staying on both; rails take the default orientation, no twist and no scale, and a path without sharp corners); ",
+            "rails?: [{sketch?: sketch (default path_sketch), curves: [curve ids in order]} | {model_curves: [feature names or ids]}] (guide rails, one or two, each meeting every plane square to the path once along it, from the end nearest the path's start: one rail turns the profile so its point where the rail starts stays on the rail and scales it with the rail's distance from the path; two rails carry it between them, its points where they start staying on both; rails take the default orientation, no twist and no scale, and a path without sharp corners; a model_curves rail is lines, splines or arcs that belong to no sketch); ",
             "rail_fit?: scale (default: the profile grows and shrinks evenly) | stretch (only across to the rail, between the rails); ",
             "operation?, touching?, targets?, name?, body_name?",
         )),
     CommandSpec::new("solid.loft", "Loft", loft).begins_edit().at("SOLID", "CREATE").icon("loft").params(concat!(
         "sections: [{sketch, profiles?} | {sketch, point: id, tip?: pointed|tangent} (the loft closes at the sketch point: pointed, the default, in an apex; tangent in a dome that reaches the point tangent to the plane through it parallel to the profile's sketch plane, not with rails) | {face: [x,y,z], body?} (a planar face of a body: its outline, which follows the face)] (2…50, in order; matching hole counts, no holes at an apex); ",
-        "rails?: [{sketch, curves: [ids in order]}] (1…16 guide rails from the first section to the last, through every section's outline: the loft follows them between the sections, passing through every rail; not with sections that have holes; one or two to an apex); ",
+        "rails?: [{sketch, curves: [ids in order]} | {model_curves: [feature names or ids]}] (1…16 guide rails from the first section to the last, through every section's outline: the loft follows them between the sections, passing through every rail; not with sections that have holes; one or two to an apex; a model_curves rail is lines, splines or arcs that belong to no sketch); ",
         "rail_fit?: scale|stretch (one or two rails; with three or more it has no effect: each section is warped between them to pass through them all; default scale: with one rail the sections grow evenly with the rail's distance from their middle, with two with the distance between the rails; stretch: only that way); ",
-        "centerline?: {sketch, curves: [ids in order]} (one chain of lines and arcs meeting tangent, crossing or ending on the plane of every section, in the sections' order; it need not pass through the profiles: the loft follows it like a sweep along its path, the sections between staying square to it while they blend from one profile to the next; not with rails, an apex or sections that have holes); ",
+        "centerline?: {sketch, curves: [ids in order]} | {model_curves: [feature names or ids]} (one chain of lines and arcs meeting tangent, crossing or ending on the plane of every section, in the sections' order; it need not pass through the profiles: the loft follows it like a sweep along its path, the sections between staying square to it while they blend from one profile to the next; a model_curves centerline is lines, splines or arcs that belong to no sketch; not with rails, an apex or sections that have holes); ",
         "connectors?: [[{curve: id, at: 0…1}, …]] (at most 64, each one point on every section in order, on a curve of that section's sketch at the fraction of the curve's own parameter: the walls join these points; the vertices between pair as without them; not on sections with holes, an apex or a centerline); ",
         "leave?: [null | {angle?: degrees within 85 either way (default 0, positive turns outwards), strength?: above 0 and below 3 (default 1)}, same for the last section] (how the loft leaves its first section and arrives at its last against the loft without it; not with rails, an apex or a centerline); ",
         "operation?, touching?, targets? (Join excludes hidden bodies from automatic targets; explicit targets or participants may include them), name?, body_name?",
@@ -7374,9 +7375,21 @@ fn sweep(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => (feature_sketch(s, p, cmd)?, None, None),
     };
-    let (path_sketch, path, path_body, path_edges) = sweep_path(s, p, cmd)?;
+    let model_path = model_curve_entries(s, p.get("path_curves"), cmd, "path_curves")?;
+    let (path_sketch, path, path_body, path_edges) = if model_path.is_empty() {
+        sweep_path(s, p, cmd)?
+    } else {
+        if p.get("path_sketch").is_some_and(|v| !v.is_null())
+            || p.get("path").is_some_and(|v| !v.is_null())
+            || p.get("path_body").is_some_and(|v| !v.is_null())
+        {
+            return Err(bad(cmd, "a path of model curves replaces `path_sketch`, `path` and `path_body`"));
+        }
+        (0, model_path, None, Vec::new())
+    };
     let (orientation, twist, scale) = sweep_options(s, p, cmd)?;
-    let (rails, rail_fit) = sweep_rails(s, p, cmd, path_body.is_none().then_some(path_sketch))?;
+    let sketch_path = path_body.is_none() && path.iter().all(|entry| entry.model_id().is_none());
+    let (rails, rail_fit) = sweep_rails(s, p, cmd, sketch_path.then_some(path_sketch))?;
     let operation = operation(p, cmd)?;
     let mut targets = face_join_targets(s, p, operation, &[sketch], cmd)?;
     // A sweep from a face joins the body the face is on, as a revolve's does (#2747).
@@ -7462,6 +7475,7 @@ fn one_sketch_path(s: &Session, p: &Value, cmd: &str) -> Result<(u64, Vec<String
             solidcraft_doc::PathEntry::OfPathSketch(id) => Ok(id),
             solidcraft_doc::PathEntry::OfSketch { sketch, curve } if sketch.0 == path_sketch => Ok(curve),
             solidcraft_doc::PathEntry::OfSketch { .. } => Err(bad(cmd, "the path's curves must all be in `path_sketch`")),
+            solidcraft_doc::PathEntry::OfModelCurve { .. } => Err(bad(cmd, "the path's curves must all be in `path_sketch`")),
         })
         .collect::<Result<Vec<_>>>()?;
     Ok((path_sketch, path, path_body, path_edges))
@@ -7631,6 +7645,14 @@ pub(super) fn guide_rails(s: &Session, p: &Value, cmd: &str, what: &str, default
     }
     let mut rails = Vec::with_capacity(given.len());
     for rail in given {
+        if rail.get("model_curves").is_some() {
+            if rail.get("sketch").is_some_and(|v| !v.is_null()) || rail.get("curves").is_some() {
+                return Err(bad(cmd, "a rail is model curves or sketch curves, not both"));
+            }
+            let curves = model_curve_entries(s, rail.get("model_curves"), cmd, "rails[].model_curves")?;
+            rails.push(SweepRail { sketch: SketchId(0), curves });
+            continue;
+        }
         let sketch = match (rail.get("sketch").filter(|v| !v.is_null()), default_sketch) {
             (None, Some(sketch)) => sketch,
             (None, None) => return Err(bad(cmd, "each rail needs the `sketch` its curves are in")),
@@ -7945,12 +7967,50 @@ pub(super) fn loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKind> {
 /// A loft's `centerline` (`{sketch, curves}`): one chain of curves of one sketch, saved as a
 /// guide rail is. What the chain must be (lines and arcs, crossing every section's plane) is the
 /// design's evaluation to check.
+/// Model curves named by `v` (a feature name or id, or a list of them), as path entries.
+/// Absent or null is an empty list.
+fn model_curve_entries(s: &Session, v: Option<&Value>, cmd: &str, what: &str) -> Result<Vec<solidcraft_doc::PathEntry>> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(Vec::new()) };
+    let items: Vec<Value> = match v {
+        Value::String(_) => vec![v.clone()],
+        Value::Array(a) => a.clone(),
+        _ => return Err(bad(cmd, format!("`{what}` must be a model curve name or a list of them"))),
+    };
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    if items.len() > solidcraft_doc::curve::MAX_CURVES_IN_PATH {
+        return Err(bad(cmd, format!("`{what}` needs 1…{} model curves", solidcraft_doc::curve::MAX_CURVES_IN_PATH)));
+    }
+    items
+        .iter()
+        .map(|item| {
+            let name = item.as_str().ok_or_else(|| bad(cmd, format!("each `{what}` entry must be a feature name or id")))?;
+            let feature = s.doc.find_feature(name).ok_or_else(|| bad(cmd, format!("no model curve `{name}`")))?;
+            if !matches!(feature.kind, FeatureKind::ModelCurve { .. }) {
+                return Err(bad(cmd, format!("`{name}` is not a model curve")));
+            }
+            Ok(solidcraft_doc::PathEntry::OfModelCurve { model_curve: feature.id })
+        })
+        .collect()
+}
+
 fn loft_centerline(s: &Session, p: &Value, cmd: &str) -> Result<Option<SweepRail>> {
     let given = match p.get("centerline") {
         None | Some(Value::Null) => return Ok(None),
         Some(v @ Value::Object(_)) => v,
-        Some(_) => return Err(bad(cmd, "`centerline` must be one chain of curves: {sketch, curves: [ids]}")),
+        Some(_) => return Err(bad(cmd, "`centerline` must be one chain of curves: {sketch, curves: [ids]} or {model_curves}")),
     };
+    if given.get("model_curves").is_some() {
+        if given.get("sketch").is_some_and(|v| !v.is_null()) || given.get("curves").is_some() {
+            return Err(bad(cmd, "a centerline is model curves or sketch curves, not both"));
+        }
+        let curves = model_curve_entries(s, given.get("model_curves"), cmd, "centerline.model_curves")?;
+        if curves.is_empty() {
+            return Err(bad(cmd, "the centerline needs its model curves"));
+        }
+        return Ok(Some(SweepRail { sketch: SketchId(0), curves }));
+    }
     if given.get("sketch").is_none_or(Value::is_null) {
         return Err(bad(cmd, "the centerline needs the `sketch` its curves are in"));
     }

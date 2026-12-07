@@ -1362,6 +1362,9 @@ impl Sketch {
                 infinite: false,
                 spline_handle_of: None,
                 spline_control_polygon_of: None,
+                color: None,
+                weight: None,
+                line_style: None,
             });
         }
         for li in &lay.lone {

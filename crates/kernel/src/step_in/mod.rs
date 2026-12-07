@@ -176,10 +176,24 @@ pub struct LeftOut {
     pub item: u64,
 }
 
+/// A free wireframe curve read from a STEP file (GEOMETRIC_CURVE_SET or a bare curve).
+#[derive(Clone, Debug)]
+pub struct ImportedWireCurve {
+    pub name: String,
+    pub shape: solidcore_step::wireframe::WireShape,
+    pub color: Option<[f32; 3]>,
+    /// Line type and width from `CURVE_STYLE` when present.
+    pub presentation: solidcore_step::wireframe::WireCurvePresentation,
+    /// Product path to the part that holds the curve (same as [`ImportedBody::path`]).
+    pub path: Vec<String>,
+}
+
 /// Result of [`step_import`].
 #[derive(Clone, Debug)]
 pub struct StepImport {
     pub bodies: Vec<ImportedBody>,
+    /// Standalone wireframe curves that are not edges of a solid.
+    pub wire_curves: Vec<ImportedWireCurve>,
     /// Root products (an assembly tree; a plain part is a single root).
     pub tree: Vec<StepNode>,
     /// What could not be read (unsupported entities, faces left out…).
@@ -391,6 +405,28 @@ type M4 = [[f64; 4]; 4];
 const IDENTITY: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 /// `a · b`.
+fn transform_point(m: &M4, p: [f64; 3]) -> [f64; 3] {
+    [
+        m[0][0] * p[0] + m[1][0] * p[1] + m[2][0] * p[2] + m[3][0],
+        m[0][1] * p[0] + m[1][1] * p[1] + m[2][1] * p[2] + m[3][1],
+        m[0][2] * p[0] + m[1][2] * p[1] + m[2][2] * p[2] + m[3][2],
+    ]
+}
+
+fn transform_wire_shape(shape: &solidcore_step::wireframe::WireShape, m: &M4) -> solidcore_step::wireframe::WireShape {
+    use solidcore_step::wireframe::WireShape;
+    match shape {
+        WireShape::Line { start, end } => WireShape::Line { start: transform_point(m, *start), end: transform_point(m, *end) },
+        WireShape::Arc { start, through, end } => WireShape::Arc {
+            start: transform_point(m, *start),
+            through: transform_point(m, *through),
+            end: transform_point(m, *end),
+        },
+        WireShape::Spline { fit } => WireShape::Spline { fit: fit.iter().map(|p| transform_point(m, *p)).collect() },
+        WireShape::Polyline(pts) => WireShape::Polyline(pts.iter().map(|p| transform_point(m, *p)).collect()),
+    }
+}
+
 fn mat_mul(a: &M4, b: &M4) -> M4 {
     let mut out = [[0.0; 4]; 4];
     for (col, out_col) in out.iter_mut().enumerate() {
@@ -530,6 +566,8 @@ struct Reader {
     color_names: HashMap<u64, String>,
     /// Opacity of styled items with a transparency (1 = opaque).
     opacity: HashMap<u64, f32>,
+    /// Items with `CURVE_STYLE` presentation (wire curves and edge styles).
+    wire_presentation: HashMap<u64, solidcore_step::wireframe::WireCurvePresentation>,
     /// Styled item → the item it styles.
     styled_items: HashMap<u64, u64>,
     /// Items, styled items and representations an `INVISIBILITY` record lists.
@@ -581,6 +619,7 @@ struct Reader {
     /// steps (no worker threads: [`StepReading::step`]).
     check_outcomes: Vec<checks::Outcome>,
     bodies: Vec<ImportedBody>,
+    wire_curves: Vec<ImportedWireCurve>,
     /// Each of `bodies`: its item and placement (where a healed part goes: [`checks::Heals`]).
     instances: Vec<(u64, M4)>,
     /// Solids the walk found, in file order, to be converted into bodies afterwards (so the
@@ -625,6 +664,7 @@ impl Reader {
             colors: HashMap::new(),
             color_names: HashMap::new(),
             opacity: HashMap::new(),
+            wire_presentation: HashMap::new(),
             styled_items: HashMap::new(),
             invisible_targets: HashSet::new(),
             invisible: HashSet::new(),
@@ -647,6 +687,7 @@ impl Reader {
             check_of: HashMap::new(),
             check_outcomes: Vec::new(),
             bodies: Vec::new(),
+            wire_curves: Vec::new(),
             instances: Vec::new(),
             plan: Vec::new(),
             batches: Vec::new(),
@@ -773,17 +814,25 @@ impl Reader {
                     if let Some(item) = rf(2) {
                         self.styled_items.insert(id, item);
                     }
-                    if let Some(item) = rf(2)
-                        && let Some((c, name)) = self.find_colour(p.get(1))
-                    {
-                        if !self.colors.contains_key(&item)
-                            && let Some(name) = name
-                        {
-                            self.color_names.insert(item, name);
+                    if let Some(item) = rf(2) {
+                        if let Some((c, name)) = self.find_colour(p.get(1)) {
+                            if !self.colors.contains_key(&item)
+                                && let Some(name) = name
+                            {
+                                self.color_names.insert(item, name);
+                            }
+                            self.colors.entry(item).or_insert(c);
+                            if let Some(t) = self.find_transparency(p.get(1)) {
+                                self.opacity.entry(item).or_insert((1.0 - t).clamp(0.0, 1.0));
+                            }
                         }
-                        self.colors.entry(item).or_insert(c);
-                        if let Some(t) = self.find_transparency(p.get(1)) {
-                            self.opacity.entry(item).or_insert((1.0 - t).clamp(0.0, 1.0));
+                        if let Ok(Some((pres, unknown_font))) =
+                            solidcore_step::wireframe::read_curve_presentation(&self.ex, p.get(1), 1.0)
+                        {
+                            if unknown_font {
+                                self.warn(format!("#{item}: unknown STEP curve font; using continuous"));
+                            }
+                            self.wire_presentation.entry(item).or_insert(pres);
                         }
                     }
                 }
@@ -1291,6 +1340,12 @@ impl Reader {
                         }
                     }
                 }
+                "GEOMETRIC_CURVE_SET" => {
+                    self.read_wire_curves(item, u, m, path, product);
+                }
+                name if solidcore_step::wireframe::is_wireframe_item(name) => {
+                    self.read_wire_curves(item, u, m, path, product);
+                }
                 "MAPPED_ITEM" => {
                     let Some(map) = self.mapped_item(item) else { continue };
                     match self.mapped_placement(&map, u, m) {
@@ -1304,6 +1359,32 @@ impl Reader {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Reads free curves at a wireframe item, with per-entity warnings.
+    fn read_wire_curves(&mut self, item: u64, units: Units, placement: &M4, path: &[String], product: &str) {
+        match solidcore_step::wireframe::read_wire_entries(&self.ex, item, units.units) {
+            Ok(curves) => {
+                for entry in curves {
+                    let c = entry.curve;
+                    let mut presentation =
+                        self.wire_presentation.get(&entry.entity_id).or_else(|| self.wire_presentation.get(&item)).cloned().unwrap_or_default();
+                    let color = presentation
+                        .color
+                        .or_else(|| self.colors.get(&entry.entity_id).copied())
+                        .or_else(|| self.colors.get(&item).copied());
+                    presentation.color = color;
+                    self.wire_curves.push(ImportedWireCurve {
+                        name: if c.name.is_empty() { format!("{product} curve") } else { c.name },
+                        shape: transform_wire_shape(&c.shape, placement),
+                        color,
+                        presentation,
+                        path: path.to_vec(),
+                    });
+                }
+            }
+            Err(why) => self.warn(format!("{product}: wire curve #{item}: {why}")),
         }
     }
 
@@ -2629,16 +2710,18 @@ impl LiveReading {
         } else {
             checks::ImportChecks::start(jobs, heals, rd.workers, over)
         };
-        if rd.bodies.is_empty() {
-            let why = warnings.first().cloned().unwrap_or_else(|| "the file has no solids".into());
+        if rd.bodies.is_empty() && rd.wire_curves.is_empty() {
+            let why = warnings.first().cloned().unwrap_or_else(|| "the file has no solids or wire curves".into());
             return Err(KernelError::Failed(match self.body_index {
                 Some(index) => format!("STEP body_index {index} could not be imported ({why})"),
                 None => format!("STEP import: no bodies ({why})"),
             }));
         }
         let bodies = std::mem::take(&mut rd.bodies);
+        let wire_curves = std::mem::take(&mut rd.wire_curves);
         Ok(StepImport {
             bodies,
+            wire_curves,
             tree,
             warnings,
             report,

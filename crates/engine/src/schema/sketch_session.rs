@@ -222,7 +222,8 @@ option_flags!(
     grid,
     snap,
     slice,
-    sketch_3d
+    sketch_3d,
+    custom_curve_colours
 );
 
 // ---------------------------------------------------------------------------------------------
@@ -558,6 +559,57 @@ pub struct ConstructionParams {
     /// The sketch. Default: the one being edited.
     #[serde(default)]
     pub sketch: Option<SketchTarget>,
+}
+
+/// Set per-curve colour and line weight while a sketch uses custom curve colours.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields, transform = curves_only)]
+pub struct CurveColourParams {
+    /// The curves, by id.
+    #[serde(default, deserialize_with = "curves", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<EntityIds>")]
+    pub curves: Option<EntityIds>,
+    /// `#rrggbb`, `[r, g, b]` with values 0–255, or null to clear the colour override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
+    /// Line-width multiple 0.25…4, or null to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<serde_json::Value>,
+    /// Line type name, or null to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// Preset (`thin`, `normal`, `thick`) or pixel width; null to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
+    /// The sketch. Default: the one being edited.
+    #[serde(default)]
+    pub sketch: Option<SketchTarget>,
+}
+
+fn curves_only(schema: &mut Schema) {
+    require(schema, "curves");
+}
+
+/// What `sketch.curve_colour` returns.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CurveColourResult {
+    /// The curves that were changed, by id.
+    pub curves: Vec<String>,
+    /// The colour applied when `color` was given; omitted when `color` was not in the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Option<[u8; 3]>>,
+    /// The weight applied when `weight` was given; omitted when `weight` was not in the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<Option<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub line_style: Option<Option<solidcraft_sketch::CurveLineStyle>>,
+    /// How many curves were updated.
+    pub changed: usize,
+    /// The sketch's solve; null when it was not solved again.
+    pub sketch: Option<SketchSolve>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub param_warnings: Vec<String>,
 }
 
 /// What `sketch.construction` returns.
@@ -1149,6 +1201,10 @@ pub struct OptionsParams {
     #[serde(default, deserialize_with = "sketch_3d", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<bool>")]
     pub sketch_3d: Option<bool>,
+    /// Draw curves in their own colours while editing, instead of constraint-status colours.
+    #[serde(default, deserialize_with = "custom_curve_colours", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bool>")]
+    pub custom_curve_colours: Option<bool>,
     /// The sketch. Default: the one being edited.
     #[serde(default)]
     pub sketch: Option<SketchTarget>,
@@ -1179,6 +1235,8 @@ pub struct SketchOptions {
     pub slice: bool,
     /// It is a 3D sketch: drawing may leave the sketch plane.
     pub sketch_3d: bool,
+    /// Curves use their own colours while editing, not constraint-status colours.
+    pub custom_curve_colours: bool,
 }
 
 /// What `sketch.options` returns.

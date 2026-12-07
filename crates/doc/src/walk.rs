@@ -34,11 +34,11 @@ pub(crate) trait Walk {
     fn walk_geometry_mut<'a>(&'a mut self, _: &mut dyn FnMut(GeoItemMut<'a>)) {}
 }
 
-impl Walk for [u8; 3] {}
 impl Walk for String {}
 impl Walk for std::sync::Arc<str> {}
 impl Walk for bool {}
 impl Walk for u64 {}
+impl Walk for u8 {}
 impl Walk for i8 {}
 impl Walk for f64 {}
 impl Walk for usize {}
@@ -128,6 +128,8 @@ impl Walk for Option<solidcraft_kernel::SharedRecords> {}
 impl Walk for crate::document::Operation {}
 impl Walk for crate::hardware_catalog::HardwareKind {}
 impl Walk for solidcraft_kernel::Continuity {}
+impl Walk for solidcraft_sketch::CurveLineStyle {}
+impl Walk for solidcraft_sketch::CurveStrokeWeight {}
 impl Walk for solidcraft_kernel::DraftCorner {}
 impl Walk for crate::MorphMapMode {}
 impl Walk for crate::MorphProjection {}
@@ -861,6 +863,33 @@ impl Walk for crate::frame::MemberPair {
     fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
         f(Geo::Construct(&mut self.a));
         f(Geo::Construct(&mut self.b));
+    }
+}
+
+impl Walk for crate::curve::ModelCurveDef {
+    fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
+        plane_exprs(self.refs(), f);
+    }
+    fn walk_exprs_mut<'a>(&'a mut self, f: &mut dyn FnMut(ExprItemMut<'a>)) {
+        plane_exprs_mut(self.refs_mut(), f);
+    }
+    construct_geometry!();
+}
+
+impl Walk for crate::curve_end::ModelCurveEndCondition {
+    fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
+        plane_exprs(vec![&self.anchor], f);
+    }
+    fn walk_exprs_mut<'a>(&'a mut self, f: &mut dyn FnMut(ExprItemMut<'a>)) {
+        plane_exprs_mut(vec![&mut self.anchor], f);
+    }
+    fn walk_geometry<'a>(&'a self, f: &mut dyn FnMut(GeoItem<'a>)) {
+        f(Geo::Construct(&self.anchor));
+        // `reference` duplicates edge/face/sketch picks that are not stored as [`GeoRef`] yet; walk
+        // them when end conditions are wired to the same rename path as construction geometry.
+    }
+    fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
+        f(Geo::Construct(&mut self.anchor));
     }
 }
 

@@ -12,6 +12,7 @@ fn recent_step_lookups_survive_more_than_four_live_imports() {
     let empty = || {
         Arc::new(StepImport {
             bodies: Vec::new(),
+            wire_curves: Vec::new(),
             tree: Vec::new(),
             warnings: Vec::new(),
             report: ImportReport::default(),
@@ -2858,12 +2859,14 @@ fn bodies_know_their_product_and_instance() {
     let part = |name: &str, label: &str, body| ExportProduct {
         name: name.into(),
         bodies: vec![ExportBody { name: label.into(), body, color: None }],
+        wire_curves: Vec::new(),
         children: Vec::new(),
     };
     let products = vec![
         ExportProduct {
             name: "Frame".into(),
             bodies: Vec::new(),
+            wire_curves: Vec::new(),
             children: vec![(1, at(0.0), "Plate-1".into()), (2, at(20.0), "Post-1".into()), (2, at(30.0), "Post-2".into())],
         },
         part("Plate", "Cut-Extrude3", &plate),

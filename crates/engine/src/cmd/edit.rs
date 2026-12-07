@@ -3823,6 +3823,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         .chain(super::tab_slot::COMMANDS)
         .chain(super::shaft_spline::COMMANDS)
         .chain(super::construct::COMMANDS)
+        .chain(super::curve::COMMANDS)
         .chain(super::surface::COMMANDS)
         .chain(super::surface_boundary::COMMANDS)
         .chain(super::surface_morph::COMMANDS)
@@ -3983,6 +3984,14 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         && let Some(parameters) = params.as_object_mut()
     {
         parameters.entry("stays_surface").or_insert_with(|| json!(stays));
+    }
+    if let FeatureKind::ModelCurve { color: stored, .. } = &old.kind
+        && matches!(cid, "curve.line" | "curve.spline" | "curve.arc")
+        && let Some(parameters) = params.as_object_mut()
+        && !parameters.contains_key("color")
+        && let Some(color) = stored
+    {
+        parameters.insert("color".into(), json!(color));
     }
     // An edit keeps the stored `grow`.
     if let FeatureKind::DeleteFace { grow, .. } = &old.kind

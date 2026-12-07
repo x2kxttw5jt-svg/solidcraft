@@ -88,7 +88,9 @@ impl Category {
             Sel::Edge { .. } => Category::Edges,
             Sel::Vertex { .. } | Sel::PointCloudPoint { .. } => Category::Vertices,
             Sel::Body { .. } | Sel::Occurrence { .. } => Category::Bodies,
-            Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. } | Sel::Drawing { .. } => Category::Construction,
+            Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. } | Sel::ModelCurve { .. } | Sel::Drawing { .. } => {
+                Category::Construction
+            }
         }
     }
 
@@ -411,6 +413,7 @@ fn rank(s: &Sel, sketching: bool) -> (u8, u8) {
         Sel::Plane { .. } => 8,
         Sel::Axis { .. } => 9,
         Sel::Drawing { .. } => 10,
+        Sel::ModelCurve { .. } => 11,
     };
     let own = matches!(s, Sel::SketchPoint { .. } | Sel::SketchMidpoint { .. } | Sel::SketchCurve { .. });
     (if sketching && !own { 1 } else { 0 }, kind)
@@ -519,6 +522,7 @@ pub fn label(app: &SolveApp, sel: &Sel) -> String {
         Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => {
             crate::dialogs::component_origin_label(&app.session, app.preferences.origin_plane_names, name).unwrap_or_else(|| name.clone())
         }
+        Sel::ModelCurve { name } => name.clone(),
     }
 }
 
@@ -553,6 +557,11 @@ fn icon(app: &SolveApp, sel: &Sel) -> &'static str {
         Sel::Profile { .. } => "sketch",
         Sel::Plane { .. } => "plane",
         Sel::Axis { .. } => "axis",
+        Sel::ModelCurve { name } => match app.session.doc.find_feature(name).map(|f| &f.kind) {
+            Some(solidcraft_engine::doc::FeatureKind::ModelCurve { def: solidcraft_engine::doc::curve::ModelCurveDef::Spline { .. }, .. }) => "spline",
+            Some(solidcraft_engine::doc::FeatureKind::ModelCurve { def: solidcraft_engine::doc::curve::ModelCurveDef::Arc { .. }, .. }) => "arc3",
+            _ => "line",
+        },
     }
 }
 
@@ -698,7 +707,12 @@ fn hierarchy_for(app: &SolveApp, sel: &Sel) -> Vec<GroupSeg> {
             let comp = app.session.doc.feature(*id).map(|f| f.component).unwrap_or(0);
             component_chain(app, comp)
         }
-        Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. } | Sel::PointCloudPoint { .. } | Sel::Drawing { .. } => Vec::new(),
+        Sel::Plane { .. }
+        | Sel::Axis { .. }
+        | Sel::ConstructionPoint { .. }
+        | Sel::ModelCurve { .. }
+        | Sel::PointCloudPoint { .. }
+        | Sel::Drawing { .. } => Vec::new(),
     }
 }
 
