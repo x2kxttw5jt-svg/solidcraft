@@ -4832,7 +4832,8 @@ pub(super) fn normalize_pattern_exclusions(
     match pattern {
         PatternKind::Rectangular { skip, skip_members, .. }
         | PatternKind::Circular { skip, skip_members, .. }
-        | PatternKind::Path { skip, skip_members, .. } => {
+        | PatternKind::Path { skip, skip_members, .. }
+        | PatternKind::PointCsys { skip, skip_members, .. } => {
             groups.sort_unstable();
             groups.dedup();
             kept_members.sort_unstable();
