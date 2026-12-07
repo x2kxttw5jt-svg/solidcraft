@@ -26960,7 +26960,13 @@ fn eval_feature_kind(
             let before: Option<Vec<Body>> = (*operation == Operation::Cut).then(|| st.bodies.iter().map(|b| b.body.clone()).collect());
             let unchanged = |st: &ModelState, warning: &mut Option<String>| {
                 if before.as_deref().is_some_and(|before| cut_left_bodies_unchanged(before, st)) {
-                    append_warning(warning, "the cut removes no material; check where its profile lies, the direction and the distance".into());
+                    let note = match &f.kind {
+                        FeatureKind::Extrude { profile_body: Some(_), profile_edges, .. } if !profile_edges.is_empty() => {
+                            "the cut removes no material; for a profile from model edges try Join or New body, or aim the extrusion into the body to cut"
+                        }
+                        _ => "the cut removes no material; check where its profile lies, the direction and the distance",
+                    };
+                    append_warning(warning, note.into());
                 }
             };
             // An extrude that cuts a sheet made from surfaces leaves pockets as deep as it was drawn,
