@@ -11,7 +11,12 @@ use solidcraft_engine::doc::pbr_appearance::PbrParameters;
 
 use crate::SolveApp;
 use crate::dialogs::Kind;
-use crate::selection::{self, BODIES, FACES, MODEL_CURVES, SelInput};
+use crate::selection::{self, Accept, BODIES, FACES, MODEL_CURVES, SelInput};
+use solidcraft_engine::doc::FeatureKind;
+
+/// What the Reference geometry Apply To mode accepts in the viewport and Browser.
+const REFERENCE_ACCEPT: Accept =
+    selection::PLANES | selection::AXES | selection::CONSTRUCTION_POINTS | selection::FEATURES;
 use crate::viewport::Hit;
 
 /// A named look: colour and opacity.
@@ -193,6 +198,8 @@ pub struct Ap {
     pub local: crate::dialogs_library::LocalLibrary,
     /// Apply to faces instead of bodies.
     pub faces: bool,
+    /// Apply to construction planes, axes, points and coordinate systems.
+    pub reference: bool,
     /// Apply to model curves (construction path features) instead of bodies or faces.
     pub curves: bool,
     /// Apply to sketch curves instead of bodies, faces or model curves.
@@ -285,7 +292,8 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 preset_id: None,
                 only_available: false,
                 local: Default::default(),
-                faces,
+                faces: faces && !reference,
+                reference,
                 curves,
                 sketch_curves,
                 color,
@@ -398,20 +406,50 @@ fn run_assign(app: &mut SolveApp, k: &Ap, p: Value) -> Result<(), String> {
     }
 }
 
+fn coordinate_system_feature(session: &solidcraft_engine::Session, name: &str) -> bool {
+    session.doc.find_feature(name).is_some_and(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. }))
+}
+
+fn reference_lists(targets: &[Sel], session: &solidcraft_engine::Session) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
+    let mut planes = Vec::new();
+    let mut axes = Vec::new();
+    let mut points = Vec::new();
+    let mut coordinate_systems = Vec::new();
+    for x in targets {
+        match x {
+            Sel::Plane { name } if coordinate_system_feature(session, name) => coordinate_systems.push(name.clone()),
+            Sel::Plane { name } => planes.push(name.clone()),
+            Sel::Axis { name } => axes.push(name.clone()),
+            Sel::ConstructionPoint { name } => points.push(name.clone()),
+            Sel::Feature { id } => {
+                if let Some(f) = session.doc.feature(*id)
+                    && matches!(f.kind, FeatureKind::CoordinateSystem { .. })
+                {
+                    coordinate_systems.push(f.name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    (planes, axes, points, coordinate_systems)
+}
+
 /// The command giving `targets` (bodies or faces) a look.
-pub(crate) fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: Option<&str>, pbr: Option<PbrParameters>) -> Option<Value> {
+pub(crate) fn apply_params(
+    targets: &[Sel],
+    session: &solidcraft_engine::Session,
+    color: [u8; 3],
+    opacity: f64,
+    look: Option<&str>,
+    pbr: Option<PbrParameters>,
+) -> Option<Value> {
     let bodies: Vec<String> = targets.iter().filter_map(|x| if let Sel::Body { name } = x { Some(name.clone()) } else { None }).collect();
     let faces: Vec<Value> = targets
         .iter()
         .filter_map(|x| if let Sel::Face { body, point, .. } = x { Some(json!({"body": body, "point": [point.x, point.y, point.z]})) } else { None })
         .collect();
-    let planes: Vec<String> = targets.iter().filter_map(|x| if let Sel::Plane { name } = x { Some(name.clone()) } else { None }).collect();
-    let axes: Vec<String> = targets.iter().filter_map(|x| if let Sel::Axis { name } = x { Some(name.clone()) } else { None }).collect();
-    let points: Vec<String> = targets
-        .iter()
-        .filter_map(|x| if let Sel::ConstructionPoint { name } = x { Some(name.clone()) } else { None })
-        .collect();
-    if bodies.is_empty() && faces.is_empty() && planes.is_empty() && axes.is_empty() && points.is_empty() {
+    let (planes, axes, points, coordinate_systems) = reference_lists(targets, session);
+    if bodies.is_empty() && faces.is_empty() && planes.is_empty() && axes.is_empty() && points.is_empty() && coordinate_systems.is_empty() {
         return None;
     }
     let mut p = json!({"color": hex(color), "pbr": pbr});
@@ -437,7 +475,10 @@ pub(crate) fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: 
     if !points.is_empty() {
         p["points"] = json!(points);
     }
-    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() {
+    if !coordinate_systems.is_empty() {
+        p["coordinate_systems"] = json!(coordinate_systems);
+    }
+    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() || !coordinate_systems.is_empty() {
         if let Some(obj) = p.as_object_mut() {
             obj.remove("pbr");
         }
@@ -477,7 +518,7 @@ pub(super) fn selected_params(k: &Ap, items: &[Sel], session: &solidcraft_engine
     let mut p = if let Some(component) = &k.component {
         Some(json!({"components": [component], "color": hex(k.color), "opacity": k.opacity, "name": k.look}))
     } else {
-        apply_params(items, k.color, k.opacity, k.look.as_deref(), k.pbr)
+        apply_params(items, session, k.color, k.opacity, k.look.as_deref(), k.pbr)
     }?;
     // All entry points apply the complete owned response, including explicit clearing.
     p["pbr"] = json!(k.pbr);
@@ -515,9 +556,18 @@ pub(crate) fn without_look(mut p: Value) -> Value {
 
 /// What a swatch dropped now would land on: the face or body under the cursor in the viewport,
 /// or the bodies of the Browser row under it.
-fn drop_target(app: &SolveApp, faces: bool) -> Vec<Sel> {
+fn drop_target(app: &SolveApp, k: &Ap) -> Vec<Sel> {
+    if k.reference {
+        if let Some(hit) = &app.viewport.hover {
+            let input = SelInput::new("Reference geometry", REFERENCE_ACCEPT, true);
+            if let Some(sel) = input.accepts(hit, app.session.active_sketch, |_, _| true) {
+                return vec![sel];
+            }
+        }
+        return Vec::new();
+    }
     match &app.viewport.hover {
-        Some(Hit::Face { body, index, point }) if faces => vec![Sel::Face { body: body.clone(), index: *index, point: *point }],
+        Some(Hit::Face { body, index, point }) if k.faces => vec![Sel::Face { body: body.clone(), index: *index, point: *point }],
         Some(Hit::Face { body, .. } | Hit::Edge { body, .. } | Hit::Vertex { body, .. }) => vec![Sel::Body { name: body.clone() }],
         _ => app.viewport.hover_bodies.iter().map(|n| Sel::Body { name: n.clone() }).collect(),
     }
@@ -730,6 +780,7 @@ pub(crate) fn rows(
         k.curves = true;
         k.sketch_curves = true;
         k.faces = false;
+        k.reference = false;
         if let Some(input) = inputs.first_mut() {
             input.label = "Curves";
             input.accept = crate::selection::SKETCH_LINES;
@@ -740,6 +791,7 @@ pub(crate) fn rows(
             k.curves = true;
             k.sketch_curves = false;
             k.faces = false;
+            k.reference = false;
             input.label = "Curves";
             input.accept = MODEL_CURVES | selection::FEATURES;
         }
@@ -759,12 +811,30 @@ pub(crate) fn rows(
             k.component = None;
         }
     } else {
-        let mut mode = usize::from(k.faces);
-        host.show([Field::choice("ap_mode", "Apply To", &mut mode, &["Bodies", "Faces"])]);
-        if (mode == 1) != k.faces {
-            k.faces = mode == 1;
+        const APPLY_TO: &[&str] = &["Bodies", "Faces", "Reference geometry"];
+        let mut mode = if k.reference { 2 } else if k.faces { 1 } else { 0 };
+        host.show([Field::choice("ap_mode", "Apply To", &mut mode, APPLY_TO)]);
+        let reference = mode == 2;
+        let faces = mode == 1;
+        if reference != k.reference || faces != k.faces {
+            k.reference = reference;
+            k.faces = faces && !reference;
+            k.curves = false;
+            k.sketch_curves = false;
+            if reference && k.pbr.is_some() {
+                if let Some(parameters) = k.pbr.take() {
+                    k.opaque_parameters = parameters;
+                }
+                k.opacity = k.translucent_opacity;
+            }
             if let Some(input) = inputs.first_mut() {
-                let (label, accept) = if k.faces { ("Faces", FACES) } else { ("Bodies", BODIES) };
+                let (label, accept) = if k.reference {
+                    ("Reference geometry", REFERENCE_ACCEPT)
+                } else if k.faces {
+                    ("Faces", FACES)
+                } else {
+                    ("Bodies", BODIES)
+                };
                 drafts.replace_pick(input, label, accept);
             }
         }
@@ -794,7 +864,8 @@ pub(crate) fn rows(
             },
         )
         .with_help(tr!(app, "appearance.pbr_help"))
-        .target("appearance:pbr"),
+        .target("appearance:pbr")
+        .enabled(!k.reference),
     ]);
     if k.opacity != opacity {
         detach_preset(k);
@@ -943,8 +1014,8 @@ pub(crate) fn rows(
             k.note = Some(error);
             return false;
         }
-        let targets = drop_target(app, k.faces);
-        if let Some(mut p) = apply_params(&targets, look.color, look.opacity, k.look.as_deref(), look.pbr) {
+        let targets = drop_target(app, k);
+        if let Some(mut p) = apply_params(&targets, &app.session, look.color, look.opacity, k.look.as_deref(), look.pbr) {
             if let Some(pbr) = look.pbr {
                 p["pbr"] = json!(pbr);
             }
@@ -998,6 +1069,34 @@ mod tests {
         s.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10})).unwrap();
         s.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "corner": [20, 0, 0]})).unwrap();
         SolveApp::new(s, Services::default())
+    }
+
+    fn ap_targets(faces: bool, reference: bool) -> Ap {
+        Ap {
+            preset_id: None,
+            only_available: false,
+            local: Default::default(),
+            faces,
+            reference,
+            curves: false,
+            sketch_curves: false,
+            color: [0, 0, 0],
+            line_style_ix: 0,
+            weight_ix: 1,
+            weight_px: 2.0,
+            opacity: 1.0,
+            pbr: None,
+            translucent_opacity: 1.0,
+            opaque_parameters: PbrParameters::default(),
+            look: None,
+            category: 0,
+            search: String::new(),
+            component: None,
+            remove_override: false,
+            applied: None,
+            live: false,
+            note: None,
+        }
     }
 
     #[test]
@@ -1145,12 +1244,13 @@ mod tests {
         let mut a = app();
         let p = Vec3::new(5.0, 5.0, 10.0);
         a.viewport.hover = Some(Hit::Face { body: "Body1".into(), index: 0, point: p });
-        assert_eq!(drop_target(&a, false), vec![Sel::Body { name: "Body1".into() }]);
-        assert_eq!(drop_target(&a, true), vec![Sel::Face { body: "Body1".into(), index: 0, point: p }]);
+        assert_eq!(drop_target(&a, &ap_targets(false, false)), vec![Sel::Body { name: "Body1".into() }]);
+        assert_eq!(drop_target(&a, &ap_targets(true, false)), vec![Sel::Face { body: "Body1".into(), index: 0, point: p }]);
         a.viewport.hover = None;
         a.viewport.hover_bodies = vec!["Body2".into()];
-        assert_eq!(drop_target(&a, false), vec![Sel::Body { name: "Body2".into() }]);
-        let face = apply_params(&[Sel::Face { body: "Body1".into(), index: 0, point: p }], [1, 2, 3], 0.5, None, None).unwrap();
+        assert_eq!(drop_target(&a, &ap_targets(false, false)), vec![Sel::Body { name: "Body2".into() }]);
+        let face =
+            apply_params(&[Sel::Face { body: "Body1".into(), index: 0, point: p }], &a.session, [1, 2, 3], 0.5, None, None).unwrap();
         assert_eq!(face["faces"][0]["body"], "Body1");
         assert_eq!(face["opacity"], 0.5);
         assert!(!library(&mut a).is_empty());
@@ -1195,7 +1295,7 @@ mod tests {
         let Kind::Appearance(k) = &a.dialog.as_ref().unwrap().kind else { panic!("appearance dialog") };
         assert_eq!(k.opacity, 0.25);
         assert_eq!(k.look.as_deref(), Some("Tinted glass"));
-        let p = apply_params(&[Sel::Body { name: "Body2".into() }], look.color, look.opacity, Some(&look.name), look.pbr).unwrap();
+        let p = apply_params(&[Sel::Body { name: "Body2".into() }], &a.session, look.color, look.opacity, Some(&look.name), look.pbr).unwrap();
         a.run("appearance.assign", p).unwrap();
         assert_eq!(a.session.doc.appearances.bodies.get("Body1"), a.session.doc.appearances.bodies.get("Body2"));
     }
@@ -1360,7 +1460,7 @@ mod tests {
         }
         h.step(&json!({"click":{"handle":"dialog:Apply To"}})).unwrap();
         h.frames(2);
-        for option in ["Bodies", "Faces"] {
+        for option in ["Bodies", "Faces", "Reference geometry"] {
             assert!(crate::scenario::handle_at(&format!("dialog:Apply To:{option}")).is_some());
         }
         let body_picks = h.app.dialog.as_ref().unwrap().inputs[0].items.clone();
@@ -1403,6 +1503,34 @@ mod tests {
             assert!(crate::scenario::handle_at(handle).is_some(), "missing {handle}");
         }
     }
+    #[test]
+    fn reference_geometry_mode_assigns_construction_plane_colours() {
+        let mut h = crate::scenario::Harness::new();
+        h.app
+            .run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "TintPlane"}))
+            .unwrap();
+        h.app.session.selection = vec![Sel::Plane { name: "TintPlane".into() }];
+        h.app.start("appearance.assign");
+        let Kind::Appearance(k) = &h.app.dialog.as_ref().unwrap().kind else { panic!("appearance") };
+        assert!(k.reference);
+        assert_eq!(h.app.dialog.as_ref().unwrap().inputs[0].label, "Reference geometry");
+        let mut d = h.app.dialog.clone().unwrap();
+        if let Kind::Appearance(k) = &mut d.kind {
+            k.color = [51, 102, 204];
+            k.opacity = 0.4;
+        }
+        let cmds = apply_commands(&h.app, &d).unwrap();
+        assert_eq!(cmds[0].0, "appearance.assign");
+        assert_eq!(cmds[0].1["planes"], json!(["TintPlane"]));
+        h.app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
+        let plane = h.app.session.doc.appearances.construction.get("TintPlane").unwrap();
+        let solidcraft_engine::doc::appearance::ConstructionItemAppearance::Plane(look) = plane else {
+            panic!("plane override");
+        };
+        assert_eq!(look.fill.color, [51, 102, 204]);
+        assert!((look.fill.opacity - 0.4).abs() < 1e-9);
+    }
+
     fn pack_entry(available: bool) -> Value {
         json!({"id":"starter.wood.test-preview","name":"Uniform wood preview","category":"Wood","color":[110,76,50],"opacity":1.0,
             "pbr":{"metallic":0.0,"roughness":0.6,"dielectric_ior":1.5},"available":available,
@@ -1706,7 +1834,8 @@ mod tests {
             state.color = [31, 61, 91];
             state.opacity = 1.0;
             state.pbr = response;
-            let params = apply_params(&dialog.inputs[0].items, state.color, state.opacity, state.look.as_deref(), state.pbr).unwrap();
+            let params =
+                apply_params(&dialog.inputs[0].items, &a.session, state.color, state.opacity, state.look.as_deref(), state.pbr).unwrap();
             assert!(params.get("pbr").is_some(), "the complete owned response is explicit");
             assert_eq!(params["pbr"], json!(response));
             let original = a.session.doc.clone();

@@ -43,6 +43,13 @@ pub(crate) fn axis_kind(s: &Session, name: &str) -> Option<ConstructionAppearanc
         })
 }
 
+pub(crate) fn coordinate_system_kind(s: &Session, name: &str) -> Option<()> {
+    s.doc
+        .find_feature(name)
+        .filter(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. }))
+        .map(|_| ())
+}
+
 pub(crate) fn point_kind(s: &Session, name: &str) -> Option<ConstructionAppearanceKind> {
     if name == "O" {
         return Some(ConstructionAppearanceKind::Point);

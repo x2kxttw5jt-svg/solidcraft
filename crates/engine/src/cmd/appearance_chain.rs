@@ -51,6 +51,7 @@ pub(super) fn chain(s: &mut Session, p: &Value) -> Result<Value> {
             if super::construction_appearance::plane_kind(s, name).is_some()
                 || super::construction_appearance::axis_kind(s, name).is_some()
                 || super::construction_appearance::point_kind(s, name).is_some()
+                || super::construction_appearance::coordinate_system_kind(s, name).is_some()
             {
                 AppearanceTarget::Construction(name)
             } else {
