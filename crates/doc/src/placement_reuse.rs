@@ -335,6 +335,7 @@ fn local_pattern_kind(doc: &Document, before: &ModelState, components: &HashMap<
             Some(body) => body_owned_by(doc, before, &body.0, own),
             None => own_sketch(doc, components, path_sketch.0, own),
         },
+        crate::PatternKind::PointCsys { .. } => false,
     }
 }
 

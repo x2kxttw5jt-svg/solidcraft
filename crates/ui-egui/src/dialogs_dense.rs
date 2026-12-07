@@ -71,6 +71,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::ScanAlign(_) => Some("scan.align"),
         Kind::Remove => Some("solid.remove"),
         Kind::PathPattern { .. } => Some("solid.pattern.path"),
+        Kind::PointPattern { .. } => Some("solid.pattern.point_csys"),
         Kind::Combine { .. } => Some("solid.combine"),
         Kind::FingerJoint { .. } => Some("solid.finger_joint"),
         Kind::Rib { web, .. } => Some(if *web { "solid.web" } else { "solid.rib" }),
@@ -1815,6 +1816,18 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
                 &[("pattern.orientation_identical", "identical"), ("pattern.orientation_path", "path")],
             );
             extra_options(host, "feature_options", &mut d.extra, &[("Flip direction", "flip")]);
+            pattern_skip_group(app, d, host);
+        }
+        Kind::PointPattern { orientation } => {
+            render(
+                host,
+                [Field::choice(
+                    "point_csys_orientation",
+                    "Orientation",
+                    orientation,
+                    &["Keep original", "Align to target CSYS"],
+                )],
+            );
             pattern_skip_group(app, d, host);
         }
         Kind::ScaleInk { factor, .. } => {

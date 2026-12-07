@@ -21712,11 +21712,11 @@ fn source_pattern_transforms(
                 None => pattern_seed_center(doc, vals, st, component, features, bodies, placements)?,
             };
             let r0 = crate::IDENTITY;
-            let resolve_loc = |g: &GeoRef| -> Result<(Vec3, crate::Mat)> {
+            let resolve_loc = |g: &crate::construct::GeoRef| -> Result<(Vec3, crate::Mat)> {
                 if let Ok(p) = crate::construct::point(&ctx, g) {
                     return Ok((p, crate::IDENTITY));
                 }
-                if let GeoRef::Datum { datum } = g {
+                if let crate::construct::GeoRef::Datum { datum } = g {
                     if let crate::construct::ConstructGeom::Frame { origin, x, y } =
                         crate::construct::resolve_datum(doc, Some(&cst), datum)?
                     {
