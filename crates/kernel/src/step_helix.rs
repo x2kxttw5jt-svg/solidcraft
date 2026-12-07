@@ -16,5 +16,5 @@ pub fn helix_wire_shape(
     tolerance_mm: f64,
 ) -> Result<WireShape> {
     solidcore_step::wireframe_helix::helix_wire_shape(origin, axis, x_ref, radius, height, turns, right_handed, tolerance_mm)
-        .map_err(|e| KernelError::Invalid(e))
+        .map_err(KernelError::Invalid)
 }

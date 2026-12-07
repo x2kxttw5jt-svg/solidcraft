@@ -706,9 +706,10 @@ mod tests {
         let part = ExportProduct {
             name: "Part".into(),
             bodies: vec![ExportBody { name: "B".into(), record: &record, color: None, faces: Vec::new(), layer: String::new() }],
+            wire_curves: Vec::new(),
             children: vec![],
         };
-        let root = ExportProduct { name: "Root".into(), bodies: vec![], children: vec![(1, m, String::new())] };
+        let root = ExportProduct { name: "Root".into(), bodies: vec![], wire_curves: Vec::new(), children: vec![(1, m, String::new())] };
         products(&[root, part], 0, &Header::default())
     }
 
@@ -754,10 +755,11 @@ mod tests {
     fn a_body_the_root_does_not_reach_is_nothing_to_export() {
         let bx = solidcore_ops::make_box([0.0; 3], [1.0, 2.0, 3.0]).unwrap();
         let (record, _) = bx.to_record().unwrap();
-        let root = ExportProduct { name: "Root".into(), bodies: vec![], children: vec![] };
+        let root = ExportProduct { name: "Root".into(), bodies: vec![], wire_curves: Vec::new(), children: vec![] };
         let stray = ExportProduct {
             name: "Stray".into(),
             bodies: vec![ExportBody { name: "B".into(), record: &record, color: None, faces: Vec::new(), layer: String::new() }],
+            wire_curves: Vec::new(),
             children: vec![],
         };
         let list = [root, stray];
@@ -807,9 +809,10 @@ mod tests {
             ExportProduct {
                 name: "Root".into(),
                 bodies: vec![on("A", "Panels"), on("B", "Frame/Rails"), on("C", ""), on("D", "  ")],
+                wire_curves: Vec::new(),
                 children: vec![(1, IDENTITY, String::new())],
             },
-            ExportProduct { name: "Child".into(), bodies: vec![on("E", "Panels")], children: vec![] },
+            ExportProduct { name: "Child".into(), bodies: vec![on("E", "Panels")], wire_curves: Vec::new(), children: vec![] },
         ];
         let text = products(&list, 0, &Header::default()).unwrap();
         let ex = p21::parse(&text).unwrap();
@@ -843,9 +846,10 @@ mod tests {
             ExportProduct {
                 name: "Root".into(),
                 bodies: vec![body("Air", &record), body("Steel", &record)],
+                wire_curves: Vec::new(),
                 children: vec![(1, IDENTITY, String::new())],
             },
-            ExportProduct { name: "Insert".into(), bodies: vec![body("Magnet", &record)], children: vec![] },
+            ExportProduct { name: "Insert".into(), bodies: vec![body("Magnet", &record)], wire_curves: Vec::new(), children: vec![] },
         ];
         let header = Header::default();
         let original = products_with_face_ids(&list, 0, &header).unwrap();
@@ -873,13 +877,14 @@ mod tests {
         faces.reverse();
         let order: Vec<_> = faces.iter().map(|face| face.face as usize).collect();
         let list = [
-            ExportProduct { name: "Unused".into(), bodies: vec![body("Unused", &record)], children: vec![] },
+            ExportProduct { name: "Unused".into(), bodies: vec![body("Unused", &record)], wire_curves: Vec::new(), children: vec![] },
             ExportProduct {
                 name: "Root".into(),
                 bodies: vec![body("First", &record), body("Second", &record)],
+                wire_curves: Vec::new(),
                 children: vec![(2, IDENTITY, String::new())],
             },
-            ExportProduct { name: "Child".into(), bodies: vec![body("Third", &record)], children: vec![] },
+            ExportProduct { name: "Child".into(), bodies: vec![body("Third", &record)], wire_curves: Vec::new(), children: vec![] },
         ];
         let written = products_with_face_ids(&list, 1, &Header::default()).unwrap();
         assert_eq!(written.text, products(&list, 1, &Header::default()).unwrap());
@@ -960,6 +965,7 @@ mod tests {
                 ExportProduct {
                     name: format!("P{i}"),
                     bodies: if last { vec![body("B", record)] } else { vec![] },
+                    wire_curves: Vec::new(),
                     children: if last { vec![] } else { vec![(i + 1, IDENTITY, String::new()), (i + 1, IDENTITY, String::new())] },
                 }
             })
@@ -996,15 +1002,26 @@ mod tests {
             let mut list = vec![ExportProduct {
                 name: "Root".into(),
                 bodies: vec![],
+                wire_curves: Vec::new(),
                 children: vec![(1, IDENTITY, String::new()), (31, IDENTITY, String::new())],
             }];
             for i in 1..=30 {
                 let children = if i == 30 { vec![] } else { vec![(i + 1, IDENTITY, String::new())] };
-                list.push(ExportProduct { name: format!("X{i}"), bodies: if i == 30 { vec![body("B", &record)] } else { vec![] }, children });
+                list.push(ExportProduct {
+                    name: format!("X{i}"),
+                    bodies: if i == 30 { vec![body("B", &record)] } else { vec![] },
+                    wire_curves: Vec::new(),
+                    children,
+                });
             }
             for j in 0..m {
                 let next = if j + 1 == m { 1 } else { 32 + j };
-                list.push(ExportProduct { name: format!("Y{j}"), bodies: vec![], children: vec![(next, IDENTITY, String::new())] });
+                list.push(ExportProduct {
+                    name: format!("Y{j}"),
+                    bodies: vec![],
+                    wire_curves: Vec::new(),
+                    children: vec![(next, IDENTITY, String::new())],
+                });
             }
             list
         };
@@ -1035,8 +1052,8 @@ mod tests {
     fn an_unnamed_occurrence_of_a_blank_product_is_named_part() {
         let record = box_record();
         let list = [
-            ExportProduct { name: "Root".into(), bodies: vec![], children: vec![(1, IDENTITY, String::new())] },
-            ExportProduct { name: " ".into(), bodies: vec![body("B", &record)], children: vec![] },
+            ExportProduct { name: "Root".into(), bodies: vec![], wire_curves: Vec::new(), children: vec![(1, IDENTITY, String::new())] },
+            ExportProduct { name: " ".into(), bodies: vec![body("B", &record)], wire_curves: Vec::new(), children: vec![] },
         ];
         let text = products(&list, 0, &Header::default()).unwrap();
         assert!(text.contains("PRODUCT('Part','Part'"), "{text}");

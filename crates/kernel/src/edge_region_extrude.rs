@@ -121,10 +121,10 @@ fn direction_tangent_to_region(body: &Body, region: &[usize], direction: Vec3) -
             let u = Vec3::from(*u_axis);
             let v = Vec3::from(*v_axis);
             let n = u.cross(v);
-            if let Some(nu) = n.normalized() {
-                if nu.dot(dir).abs() > 1e-3 {
-                    continue;
-                }
+            if let Some(nu) = n.normalized()
+                && nu.dot(dir).abs() > 1e-3
+            {
+                continue;
             }
             let _ = origin;
         }
@@ -135,10 +135,10 @@ fn direction_tangent_to_region(body: &Body, region: &[usize], direction: Vec3) -
                 let Some(edge) = r.edges.get(e) else { continue };
                 if let solidcore_record::brep::Curve::Line { start, end } = &edge.curve {
                     let along = Vec3::from(*end) - Vec3::from(*start);
-                    if let Some(au) = along.normalized() {
-                        if au.dot(dir).abs() > 1.0 - 1e-3 {
-                            return true;
-                        }
+                    if let Some(au) = along.normalized()
+                        && au.dot(dir).abs() > 1.0 - 1e-3
+                    {
+                        return true;
                     }
                 }
             }

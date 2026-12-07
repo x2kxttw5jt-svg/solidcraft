@@ -111,8 +111,7 @@ pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usiz
         let mut out = Vec::new();
         let mut prev_e = start_e;
         let mut v = from_v;
-        loop {
-            let Some(edges) = at_vertex.get(&v) else { break };
+        while let Some(edges) = at_vertex.get(&v) {
             let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
             if candidates.len() != 1 {
                 break;

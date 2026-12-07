@@ -132,7 +132,7 @@ pub fn step_export_products_with_curves(bodies: &[ExportBody], wire_curves: &[Ex
     let product = ExportProduct {
         name,
         bodies: bodies.iter().map(|b| ExportBody { name: b.name.clone(), body: b.body, color: b.color }).collect(),
-        wire_curves: wire_curves.iter().cloned().collect(),
+        wire_curves: wire_curves.to_vec(),
         children: Vec::new(),
     };
     Ok(step_export_products(&[product], 0, header)?.into_bytes())
