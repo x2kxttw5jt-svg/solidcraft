@@ -2507,6 +2507,56 @@ fn coordinate_system_origin_and_two_points_method() {
 }
 
 #[test]
+fn coordinate_system_dynamic_absolute_translate() {
+    let mut s = part();
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"method": "dynamic", "translate": ["10 mm", "0", "0"], "name": "Shifted"}),
+    );
+    let (o, x, _, z) = frame(&s, "Shifted");
+    assert!(near(o, Vec3::new(10.0, 0.0, 0.0)) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?}");
+}
+
+#[test]
+fn pattern_by_points_copies_with_translation() {
+    let mut s = part();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({
+            "features": ["Seed"],
+            "locations": [{"point": [0, 0, 5]}, {"point": [30, 0, 5]}],
+            "orientation": "keep_original"
+        }),
+    );
+    assert_eq!(s.doc.features.iter().filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Pattern { .. })).count(), 1);
+    let st = s.world_state().unwrap();
+    assert_eq!(st.bodies.len(), 2, "expected two bodies after pattern-by-point");
+}
+
+#[test]
+fn coordinate_system_offset_from_another_csys() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "Base"}));
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "offset_csys",
+            "reference": "Base",
+            "translate": ["0", "20 mm", "0"],
+            "rotate": ["0", "0", "90 deg"],
+            "name": "Rotated"
+        }),
+    );
+    let (o, x, _, _) = frame(&s, "Rotated");
+    assert!(near(o, Vec3::new(0.0, 20.0, 0.0)), "{o:?}");
+    assert!(near(x, Vec3::Y) || near(x, Vec3::new(0.0, 1.0, 0.0)), "{x:?}");
+}
+
+#[test]
 fn coordinate_system_three_planes_method_refuses_parallel_planes() {
     let mut s = part();
     run(&mut s, "construct.plane.offset", json!({"offset": "0 mm", "name": "A"}));

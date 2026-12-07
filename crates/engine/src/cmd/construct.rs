@@ -494,6 +494,48 @@ fn frame_flip(p: &Value, cmd: &str, key: &str) -> Result<bool> {
     }
 }
 
+fn csys_reference(p: &Value, cmd: &str) -> Result<Option<String>> {
+    match p.get("reference") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(name)) if name == "absolute" => Ok(None),
+        Some(Value::String(name)) => Ok(Some(name.clone())),
+        Some(_) => Err(bad(cmd, "`reference` must be \"absolute\" or a coordinate system name")),
+    }
+}
+
+fn point_expr_triple(p: &Value, cmd: &str, key: &str, unit: &str) -> Result<solidcraft_doc::PointExpr> {
+    let arr = p.get(key).and_then(Value::as_array).ok_or_else(|| bad(cmd, format!("`{key}` must be [a, b, c]")))?;
+    if arr.len() != 3 {
+        return Err(bad(cmd, format!("`{key}` must have three entries")));
+    }
+    let item = |v: &Value, i: usize| -> Result<String> {
+        match v {
+            Value::Number(n) => Ok(if unit.is_empty() { n.to_string() } else { format!("{n} {unit}") }),
+            Value::String(s) => Ok(s.clone()),
+            _ => Err(bad(cmd, format!("`{key}[{i}]` must be a number or expression"))),
+        }
+    };
+    Ok([
+        solidcraft_doc::Expr::new(item(&arr[0], 0)?),
+        solidcraft_doc::Expr::new(item(&arr[1], 1)?),
+        solidcraft_doc::Expr::new(item(&arr[2], 2)?),
+    ])
+}
+
+fn csys_offset_values(p: &Value, cmd: &str) -> Result<solidcraft_doc::csys::CsysOffsetValues> {
+    let translate = if p.get("translate").is_some() {
+        point_expr_triple(p, cmd, "translate", "mm")?
+    } else {
+        solidcraft_doc::point_expr(Vec3::ZERO)
+    };
+    let rotate = if p.get("rotate").is_some() {
+        point_expr_triple(p, cmd, "rotate", "deg")?
+    } else {
+        solidcraft_doc::point_expr(Vec3::ZERO)
+    };
+    Ok(solidcraft_doc::csys::CsysOffsetValues { translate, rotate })
+}
+
 fn geo_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<GeoRef>> {
     let Some(arr) = p.get(key).and_then(Value::as_array) else {
         return Err(bad(cmd, format!("`{key}` must be an array of references")));
@@ -559,6 +601,14 @@ fn csys_method(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc::csys
             z_plane: geo(s, p.get("z_plane"), cmd, "z_plane")?,
         }),
         Some("object_csys") => Ok(CsysMethod::ObjectCsys { object: geo(s, p.get("object"), cmd, "object")? }),
+        Some("dynamic") => Ok(CsysMethod::Dynamic {
+            reference: csys_reference(p, cmd)?.map(Into::into),
+            offset: csys_offset_values(p, cmd)?,
+        }),
+        Some("offset_csys") => Ok(CsysMethod::OffsetCsys {
+            reference: csys_reference(p, cmd)?.map(Into::into),
+            offset: csys_offset_values(p, cmd)?,
+        }),
         Some("absolute") => Ok(CsysMethod::Absolute),
         Some(other) => Err(bad(cmd, format!("unknown `method` `{other}`"))),
     }

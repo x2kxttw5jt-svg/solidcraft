@@ -1,11 +1,34 @@
 //! Coordinate system definitions (#14644): NX-style methods, resolved to a right-handed frame.
 
 use solidcraft_geom::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::walk::Vec3;
 
 use crate::construct::{self, Ctx, GeoRef};
-use crate::{Dir, DocError, Result};
+use crate::expr::Kind;
+use crate::{Dir, DocError, FeatureKind, PointExpr, Result};
+
+/// Translation (mm in the reference frame) and rotation (degrees about reference X, Y, Z).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct CsysOffsetValues {
+    #[serde(default = "zero_point_expr")]
+    #[walk(length = "Translation")]
+    pub translate: PointExpr,
+    #[serde(default = "zero_point_expr")]
+    #[walk(angle = "Rotation")]
+    pub rotate: PointExpr,
+}
+
+impl Default for CsysOffsetValues {
+    fn default() -> Self {
+        Self { translate: zero_point_expr(), rotate: zero_point_expr() }
+    }
+}
+
+fn zero_point_expr() -> PointExpr {
+    crate::point_expr(Vec3::ZERO)
+}
 
 /// How a coordinate system is defined. Serialized with `"method"`; older designs without it
 /// load as [`Self::ZAxisXAxisOrigin`] with `origin` / `z` / `x` fields only.
@@ -85,6 +108,20 @@ pub enum CsysMethod {
     },
     /// The active component's absolute axes at the origin.
     Absolute,
+    /// On-screen manipulator and typed offset from a reference CSYS (`reference` absent = absolute).
+    Dynamic {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<crate::FeatureName>,
+        #[serde(flatten)]
+        offset: CsysOffsetValues,
+    },
+    /// Translation and rotation relative to another coordinate system.
+    OffsetCsys {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<crate::FeatureName>,
+        #[serde(flatten)]
+        offset: CsysOffsetValues,
+    },
 }
 
 impl Default for CsysMethod {
@@ -106,6 +143,7 @@ impl CsysMethod {
             Self::ThreePlanes { x_plane, y_plane, z_plane } => vec![x_plane, y_plane, z_plane],
             Self::ObjectCsys { object } => vec![object],
             Self::Absolute => Vec::new(),
+            Self::Dynamic { .. } | Self::OffsetCsys { .. } => Vec::new(),
         }
     }
 
@@ -144,6 +182,7 @@ impl CsysMethod {
             Self::ThreePlanes { x_plane, y_plane, z_plane } => vec![x_plane, y_plane, z_plane],
             Self::ObjectCsys { object } => vec![object],
             Self::Absolute => Vec::new(),
+            Self::Dynamic { .. } | Self::OffsetCsys { .. } => Vec::new(),
         }
     }
 }
@@ -191,7 +230,92 @@ pub fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec3)> {
         CsysMethod::PlaneVector { plane, vector, origin, vector_flip } => plane_vector(ctx, plane, vector, origin.as_ref(), *vector_flip),
         CsysMethod::ThreePlanes { x_plane, y_plane, z_plane } => three_planes(ctx, x_plane, y_plane, z_plane),
         CsysMethod::ObjectCsys { object } => object_csys(ctx, object),
+        CsysMethod::Dynamic { reference, offset } | CsysMethod::OffsetCsys { reference, offset } => {
+            offset_from_reference(ctx, reference, offset)
+        }
     }
+}
+
+fn offset_from_reference(ctx: &Ctx, reference: &Option<crate::FeatureName>, offset: &CsysOffsetValues) -> Result<(Vec3, Vec3, Vec3)> {
+    let (o, x, y) = resolve_reference_frame(ctx, reference.as_ref())?;
+    let t = eval_lengths(ctx, &offset.translate)?;
+    let r = eval_angles(ctx, &offset.rotate)?;
+    mat_to_frame(&apply_reference_offset(&construct::frame_matrix(o, x, y), t, r))
+}
+
+fn resolve_reference_frame(ctx: &Ctx, reference: Option<&crate::FeatureName>) -> Result<(Vec3, Vec3, Vec3)> {
+    let Some(feature) = reference else {
+        return Ok((Vec3::ZERO, Vec3::X, Vec3::Y));
+    };
+    let f = ctx.doc.find_feature(feature).ok_or_else(|| invalid(&format!("no coordinate system `{feature}`")))?;
+    if !matches!(f.kind, FeatureKind::CoordinateSystem { .. }) {
+        return Err(invalid("the reference must be a coordinate system feature"));
+    }
+    if f.component != ctx.component {
+        return Err(invalid("the reference coordinate system must be in the same component"));
+    }
+    let m = ctx
+        .st
+        .frames
+        .get(&f.id)
+        .ok_or_else(|| invalid("place the reference coordinate system earlier in the timeline"))?;
+    mat_to_frame(m)
+}
+
+fn eval_lengths(ctx: &Ctx, p: &PointExpr) -> Result<Vec3> {
+    Ok(Vec3::new(
+        crate::eval::val(ctx.vals, &p[0], Kind::Length)?,
+        crate::eval::val(ctx.vals, &p[1], Kind::Length)?,
+        crate::eval::val(ctx.vals, &p[2], Kind::Length)?,
+    ))
+}
+
+fn eval_angles(ctx: &Ctx, p: &PointExpr) -> Result<Vec3> {
+    Ok(Vec3::new(
+        crate::eval::val(ctx.vals, &p[0], Kind::Angle)?,
+        crate::eval::val(ctx.vals, &p[1], Kind::Angle)?,
+        crate::eval::val(ctx.vals, &p[2], Kind::Angle)?,
+    ))
+}
+
+fn mat_to_frame(m: &crate::Mat) -> Result<(Vec3, Vec3, Vec3)> {
+    let o = Vec3::new(m[3][0], m[3][1], m[3][2]);
+    let x = Vec3::new(m[0][0], m[0][1], m[0][2]);
+    let y = Vec3::new(m[1][0], m[1][1], m[1][2]);
+    let x = x.normalized().ok_or_else(|| invalid("the X axis has no length"))?;
+    let y = y.normalized().ok_or_else(|| invalid("the Y axis has no length"))?;
+    Ok((o, x, y))
+}
+
+/// Apply `t` (mm) and `r` (degrees about reference X, Y, Z) in the reference frame, on the right of `base`.
+fn apply_reference_offset(base: &crate::Mat, t: Vec3, r: Vec3) -> crate::Mat {
+    let x = Vec3::new(base[0][0], base[0][1], base[0][2]);
+    let y = Vec3::new(base[1][0], base[1][1], base[1][2]);
+    let z = Vec3::new(base[2][0], base[2][1], base[2][2]);
+    let mut local = crate::IDENTITY;
+    for (axis, deg) in [(x, r.x), (y, r.y), (z, r.z)] {
+        if deg.abs() > 1e-12 {
+            local = crate::mat_mul(&local, &rotate_4x4(axis, deg.to_radians()));
+        }
+    }
+  local = crate::mat_mul(&local, &translate_4x4(t));
+    crate::mat_mul(base, &local)
+}
+
+fn translate_4x4(t: Vec3) -> crate::Mat {
+    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [t.x, t.y, t.z, 1.0]]
+}
+
+fn rotate_4x4(axis: Vec3, ang: f64) -> crate::Mat {
+    let k = axis.normalized().unwrap_or(Vec3::Z);
+    let (c, s) = (ang.cos(), ang.sin());
+    let tt = 1.0 - c;
+    let r = [
+        [tt * k.x * k.x + c, tt * k.x * k.y - s * k.z, tt * k.x * k.z + s * k.y],
+        [tt * k.x * k.y + s * k.z, tt * k.y * k.y + c, tt * k.y * k.z - s * k.x],
+        [tt * k.x * k.z - s * k.y, tt * k.y * k.z + s * k.x, tt * k.z * k.z + c],
+    ];
+    [[r[0][0], r[0][1], r[0][2], 0.0], [r[1][0], r[1][1], r[1][2], 0.0], [r[2][0], r[2][1], r[2][2], 0.0], [0.0, 0.0, 0.0, 1.0]]
 }
 
 fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
