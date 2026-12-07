@@ -34,6 +34,7 @@ const BODY_LIST_CONTRACT: TypedContract<BodyListParams> = TypedContract::new();
 const THREADS_CONTRACT: TypedContract<ModelThreadsParams> = TypedContract::new();
 const BODY_FEATURES_CONTRACT: TypedContract<BodyFeaturesParams> = TypedContract::new();
 const MEASURE_CONTRACT: TypedContract<MeasureParams> = TypedContract::new();
+const MEASURE_FEATURE_CONTRACT: TypedContract<super::measure_feature::Params> = TypedContract::new();
 const DOCUMENT_INSPECT_CONTRACT: TypedContract<DocumentInspectParams> = TypedContract::new();
 const DOCUMENT_REVISION_CONTRACT: TypedContract<DocumentRevisionParams> = TypedContract::new();
 const DOC_INFO_CONTRACT: TypedContract<DocInfoParams> = TypedContract::new();
@@ -80,6 +81,18 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&MEASURE_CONTRACT)
         .output(output_schema_for::<MeasureResult>)
         .params("bodies?: [names] (default all); within?: {min:[x,y,z], max:[x,y,z]} (world mm); mode?: intersects|inside (default intersects, includes touching); names_only?: bool (each world body's name and its definition's, nothing measured) → closed per body; volume_mm3, center_of_mass, density_g_cm3 and mass_g only for closed, consistently oriented bodies; area, bbox and counts for all; total.open_bodies_skipped counts bodies excluded from volume/mass totals; unmeasured_bodies?: [{body, reason}] and warnings? name bodies that could not be measured at all (left out of every total); or items: [1-2 selections, or 3-64 round edges or cylinder faces with parallel axes] (face/edge: type, body, and point on it or index from model.faces/model.edges, or both) → length/area/volume; a face's perimeter_mm, with outer_perimeter_mm and inner_perimeter_mm on a flat face with holes; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle; three or more round items (a row of holes, a bolt circle): spacing {pattern: line|circle|none, order, gaps (centre to centre, in order along the row or round the circle), span, even, pitch, odd_gaps, and for a circle pcd, pcd_center, angle_deg}"),
+    CommandSpec::new("inspect.measure_feature", "Measure Feature", crate::checked!("inspect.measure_feature", super::measure_feature::run))
+        .at("SOLID", "INSPECT")
+        .icon("measure")
+        .contract(&MEASURE_FEATURE_CONTRACT)
+        .output(output_schema_for::<super::measure_feature::Reply>)
+        .params(
+            "items: [1-2 selections, as inspect.measure]; quantity?: auto|distance|angle|length|radius|diameter|area|volume; \
+             between?: min|center (two-item distance); direction?: edge, face (cylinder axis), face+point (normal), two points `{a,b}`, \
+             `{axis: X|Y|Z|construction axis name}` or a saved axis definition (projects two-item distance along the direction); \
+             param?: read-only parameter name (default next dN); feature?: timeline name \
+             → feature id, param name, preview (inspect.measure reply for the picks)",
+        ),
     CommandSpec::new("document.inspect", "Inspect Design", crate::checked!("document.inspect", inspect))
         .icon("inspect")
         .noundo().read_only()
@@ -1245,6 +1258,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     let planes = string_list(cmd, p, "planes")?;
     let axes = string_list(cmd, p, "axes")?;
     let points = string_list(cmd, p, "points")?;
+    let coordinate_systems = string_list(cmd, p, "coordinate_systems")?;
     for name in &planes {
         construction_appearance::plane_kind(s, name).ok_or_else(|| bad(cmd, format!("no plane `{name}`")))?;
     }
@@ -1254,6 +1268,9 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     for name in &points {
         construction_appearance::point_kind(s, name).ok_or_else(|| bad(cmd, format!("no construction point `{name}`")))?;
     }
+    for name in &coordinate_systems {
+        construction_appearance::coordinate_system_kind(s, name).ok_or_else(|| bad(cmd, format!("no coordinate system `{name}`")))?;
+    }
     let edge_color = match p.get("edge_color") {
         None | Some(serde_json::Value::Null) => None,
         Some(v) => Some(color_param(v).ok_or_else(|| bad(cmd, "`edge_color` must be \"#rrggbb\" or [r, g, b]"))?),
@@ -1261,7 +1278,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     if edge_color.is_some() && planes.is_empty() {
         return Err(bad(cmd, "`edge_color` applies only with `planes`"));
     }
-    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() {
+    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() || !coordinate_systems.is_empty() {
         if let Some(l) = &look
             && l.pbr.is_some()
         {
@@ -1275,8 +1292,18 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             ConstructionItemAppearance::validate_scalar(&edge).map_err(|e| bad(cmd, e.to_string()))?;
         }
     }
-    if bodies.is_empty() && faces.is_empty() && comps.is_empty() && planes.is_empty() && axes.is_empty() && points.is_empty() {
-        return Err(bad(cmd, "give `bodies`, `faces`, `components`, `planes`, `axes` or `points`"));
+    if bodies.is_empty()
+        && faces.is_empty()
+        && comps.is_empty()
+        && planes.is_empty()
+        && axes.is_empty()
+        && points.is_empty()
+        && coordinate_systems.is_empty()
+    {
+        return Err(bad(
+            cmd,
+            "give `bodies`, `faces`, `components`, `planes`, `axes`, `points` or `coordinate_systems`",
+        ));
     }
     // Persistent names of the picked faces.
     let st_names: Vec<(String, solidcore_record::Vec3, Option<String>)> = faces
@@ -1365,6 +1392,15 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             None => {
                 a.construction.remove(name);
             }
+        }
+    }
+    for name in &coordinate_systems {
+        let Some(id) = s.doc.find_feature(name).map(|f| f.id) else {
+            continue;
+        };
+        let Some(f) = s.doc_mut().feature_mut(id) else { continue };
+        if let solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } = &mut f.kind {
+            *color = look.as_ref().map(|l| l.color);
         }
     }
     // Clearing a face: drop every entry on that face, not just at the same point.
