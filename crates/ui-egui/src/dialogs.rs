@@ -1331,8 +1331,9 @@ impl Dialog {
     pub(crate) fn new(kind: Kind, inputs: Vec<SelInput>) -> Dialog {
         let chain_applied = matches!(kind, Kind::Fillet { chain: true, .. });
         let edge_chain_rule_synced = matches!(kind, Kind::Fillet { chain: true, .. })
-            .then(|| "tangent".to_string())
+            .then(|| "face_edges".to_string())
             .or_else(|| matches!(kind, Kind::Fillet { .. }).then(|| "single".to_string()));
+        let extra = fillet_open_extra(&kind);
         Dialog {
             kind,
             inputs,
@@ -1353,7 +1354,7 @@ impl Dialog {
             reset_scroll: true,
             preview_enabled: true,
             repeat_after_apply: false,
-            extra: serde_json::Map::new(),
+            extra,
             projection_alternate: None,
             revolve_second_angle: None,
             mode_drafts: ModeDrafts::default(),
@@ -3479,7 +3480,7 @@ pub(crate) fn fillet_rule_key(chain: bool, extra: &serde_json::Map<String, serde
     if !chain {
         return "single";
     }
-    extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
+    extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("face_edges")
 }
 
 fn face_chain_rule_enum(rule: &str) -> solidcraft_engine::doc::FaceChainRule {
@@ -3536,7 +3537,7 @@ fn expand_chain_highlight(
     caps: crate::selection::ChainRuleCaps,
     extra: &serde_json::Map<String, serde_json::Value>,
 ) -> Vec<Sel> {
-    let curve_rule = extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent");
+    let curve_rule = extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("face_edges");
     let face_rule = face_chain_rule_key(extra);
     let curve_on = caps.curve && curve_rule != "single";
     let face_on = caps.face && face_rule != "single";
@@ -8433,6 +8434,14 @@ fn fillet_kind(size: &str, chamfer: bool) -> Kind {
     Kind::Fillet { radius: size.into(), chamfer, chain: true, ctype: 0, distance2: size.into(), angle: "45 deg".into(), flip: false, setback: None }
 }
 
+fn fillet_open_extra(kind: &Kind) -> serde_json::Map<String, serde_json::Value> {
+    let mut extra = serde_json::Map::new();
+    if matches!(kind, Kind::Fillet { chain: true, .. }) {
+        extra.insert("edge_chain_rule".into(), json!("face_edges"));
+    }
+    extra
+}
+
 /// A length field's first text: `number` in the design's units, with the unit written out so the
 /// field shows it as the other dialogs show theirs ("20 mm", "20 in"). OK makes the size the bare
 /// number would.
@@ -10025,7 +10034,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["tangent_chain"] = json!(false);
                     p["edge_chain_rule"] = json!("single");
                 } else if *chain {
-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
+                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("face_edges"));
                 }
                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 ("solid.chamfer", p)
@@ -10042,7 +10051,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["tangent_chain"] = json!(false);
                     p["edge_chain_rule"] = json!("single");
                 } else if *chain {
-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
+                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("face_edges"));
                 }
                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 if matches!(style, Some("variable" | "spline")) {
