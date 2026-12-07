@@ -1,7 +1,7 @@
 //! Model curves in STEP wireframe export and import as timeline model-curve features.
 
 use serde_json::json;
-use solidcraft_doc::{curve::CurveShape, Document, ModelState};
+use solidcraft_doc::{curve::CurveShape, DocError, Document, ModelState};
 use solidcraft_kernel::{ExportWireCurve, ImportedWireCurve, StepCurveFont, WireShape};
 use solidcraft_sketch::{CurveLineStyle, CurveStrokeWeight};
 
@@ -67,38 +67,48 @@ pub fn from_step_width_mm(mm: f64) -> CurveStrokeWeight {
 }
 
 /// Maps an evaluated model curve to STEP wire geometry.
-pub fn wire_shape(shape: &CurveShape) -> WireShape {
+pub fn wire_shape(shape: &CurveShape, doc: &Document) -> std::result::Result<WireShape, DocError> {
     match shape {
-        CurveShape::Line { a, b } => WireShape::Line { start: [a.x, a.y, a.z], end: [b.x, b.y, b.z] },
-        CurveShape::Arc { a, b, c } => WireShape::Arc { start: [a.x, a.y, a.z], through: [b.x, b.y, b.z], end: [c.x, c.y, c.z] },
-        CurveShape::Spline { fit } => {
-            WireShape::Spline { fit: fit.iter().map(|p| [p.x, p.y, p.z]).collect() }
+        CurveShape::Line { a, b } => Ok(WireShape::Line { start: [a.x, a.y, a.z], end: [b.x, b.y, b.z] }),
+        CurveShape::Arc { a, b, c } => Ok(WireShape::Arc { start: [a.x, a.y, a.z], through: [b.x, b.y, b.z], end: [c.x, c.y, c.z] }),
+        CurveShape::Spline { fit } => Ok(WireShape::Spline { fit: fit.iter().map(|p| [p.x, p.y, p.z]).collect() }),
+        CurveShape::Helix { geom } => {
+            let tol = doc.helix_step_fit_tolerance_mm;
+            let tol = if tol.is_finite() && tol > 0.0 { tol } else { solidcraft_doc::curve_helix::DEFAULT_HELIX_STEP_FIT_MM };
+            solidcraft_kernel::helix_wire_shape(
+                [geom.axis_origin.x, geom.axis_origin.y, geom.axis_origin.z],
+                [geom.axis.x, geom.axis.y, geom.axis.z],
+                [geom.x_ref.x, geom.x_ref.y, geom.x_ref.z],
+                geom.radius,
+                geom.height,
+                geom.turns,
+                geom.right_handed(),
+                tol,
+            )
+            .map_err(|e| DocError::Invalid(e.to_string()))
         }
     }
 }
 
 /// Wire curves of `component` in that component's frame, optionally filtered by `include`.
-pub fn export_wire_curves(state: &ModelState, doc: &Document, include: bool, component: u64) -> Vec<ExportWireCurve> {
+pub fn export_wire_curves(state: &ModelState, doc: &Document, include: bool, component: u64) -> std::result::Result<Vec<ExportWireCurve>, DocError> {
     if !include {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    state
-        .model_curves
-        .iter()
-        .filter(|c| c.component == component)
-        .filter_map(|c| {
-            let shape = if c.component == component {
-                c.shape.clone()
-            } else {
-                c.shape.in_frame(doc, c.component, component).ok()?
-            };
-            let shape = wire_shape(&shape);
-            let color = c.color.map(|rgb| [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0]);
-            let font = c.line_style.map(step_font).unwrap_or_default();
-            let width_mm = c.stroke_weight.map(step_width_mm).unwrap_or(STEP_WIDTH_NORMAL_MM);
-            Some(ExportWireCurve { name: c.name.clone(), shape, color, font, width_mm })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for c in state.model_curves.iter().filter(|c| c.component == component) {
+        let shape = if c.component == component {
+            c.shape.clone()
+        } else {
+            c.shape.in_frame(doc, c.component, component)?
+        };
+        let shape = wire_shape(&shape, doc)?;
+        let color = c.color.map(|rgb| [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0]);
+        let font = c.line_style.map(step_font).unwrap_or_default();
+        let width_mm = c.stroke_weight.map(step_width_mm).unwrap_or(STEP_WIDTH_NORMAL_MM);
+        out.push(ExportWireCurve { name: c.name.clone(), shape, color, font, width_mm });
+    }
+    Ok(out)
 }
 
 fn style_json(c: &ImportedWireCurve) -> (Option<serde_json::Value>, Option<serde_json::Value>) {

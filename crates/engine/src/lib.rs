@@ -6399,6 +6399,7 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         name,
         units,
         certify_geometry,
+        helix_step_fit_tolerance_mm,
         metadata,
         params,
         text_params,
@@ -6456,6 +6457,7 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         && *name == b.name
         && *units == b.units
         && *certify_geometry == b.certify_geometry
+        && *helix_step_fit_tolerance_mm == b.helix_step_fit_tolerance_mm
         && *metadata == b.metadata
         && *params == b.params
         && *text_params == b.text_params

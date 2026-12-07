@@ -151,7 +151,7 @@ pub mod safe_zip;
 pub mod sdf;
 mod sketch2d;
 mod svg;
-mod step_wire;
+pub mod step_wire;
 mod svg_out;
 /// Explicit development-test seams; absent from ordinary production builds.
 #[cfg(any(test, feature = "dxf-legacy-baseline-tests"))]
@@ -1718,6 +1718,7 @@ fn export_step_bodies(
     let wire_curves = state
         .zip(doc)
         .map(|(st, d)| step_wire::export_wire_curves(st, d, include_curves, 0))
+        .transpose()?
         .unwrap_or_default();
     let Some(names) = names else {
         let bytes = if wire_curves.is_empty() {
@@ -2278,7 +2279,7 @@ pub fn step_assembly(doc: &Document, local: &ModelState, name: &str) -> Result<(
     let mut products = vec![ExportProduct {
         name: doc.name.clone(),
         bodies: Vec::new(),
-        wire_curves: step_wire::export_wire_curves(local, doc, include_curves, 0),
+        wire_curves: step_wire::export_wire_curves(local, doc, include_curves, 0)?,
         children: Vec::new(),
     }];
     for c in &doc.components {
@@ -2286,7 +2287,7 @@ pub fn step_assembly(doc: &Document, local: &ModelState, name: &str) -> Result<(
         products.push(ExportProduct {
             name: c.name.clone(),
             bodies: Vec::new(),
-            wire_curves: step_wire::export_wire_curves(local, doc, include_curves, c.id),
+            wire_curves: step_wire::export_wire_curves(local, doc, include_curves, c.id)?,
             children: Vec::new(),
         });
     }

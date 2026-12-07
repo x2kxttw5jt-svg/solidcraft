@@ -1,4 +1,4 @@
-//! Picking points for SOLID ▸ CONSTRUCT model curves (`curve.line`, `curve.spline`, `curve.arc`)
+//! Picking points for SOLID ▸ CONSTRUCT model curves (`curve.line`, `curve.spline`, `curve.arc`, `curve.helix`)
 //! when the ray hits no geometry: project onto a work plane, snap to the sketch grid when it
 //! applies, and accept typed X/Y/Z in the dialog.
 
@@ -18,7 +18,7 @@ use crate::tool_form::Field;
 use crate::viewport::Proj;
 
 pub(crate) fn is_curve_command(command: &str) -> bool {
-    matches!(command, "curve.line" | "curve.spline" | "curve.arc")
+    matches!(command, "curve.line" | "curve.spline" | "curve.arc" | "curve.helix")
 }
 
 fn construct_curve(d: &Dialog) -> Option<(&str, &[&'static str])> {

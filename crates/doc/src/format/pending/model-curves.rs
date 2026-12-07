@@ -1,4 +1,4 @@
-//! A design can hold model curves (`model_curve`: a line, a fit spline or a circular arc that
+//! A design can hold model curves (`model_curve`: a line, a fit spline, a circular arc or a helix that
 //! belongs to the timeline and to no sketch) and a sweep or loft can follow them (`path`,
 //! `rails` and `centerline` entries `{"model_curve": <feature id>}`). Each model curve may store
 //! an optional `color` as `[r, g, b]`; when it is absent the curve uses the default model-curve
