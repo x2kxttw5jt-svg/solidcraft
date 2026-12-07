@@ -19639,11 +19639,11 @@ pub(crate) enum SecondEnd {
 
 /// A chosen extrude direction, as a unit vector in the feature's frame, and its component on
 /// the profile normal.
-struct AlongRun {
-    u: Vec3,
-    c: f64,
+pub(crate) struct AlongRun {
+    pub(crate) u: Vec3,
+    pub(crate) c: f64,
     /// Parallel to the normal, so the walls need no lean.
-    aligned: bool,
+    pub(crate) aligned: bool,
 }
 
 /// The direction `along` has now. A vector is evaluated. A reference is found in the model and
