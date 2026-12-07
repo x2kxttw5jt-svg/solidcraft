@@ -2858,3 +2858,28 @@ fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
     assert_eq!(reopened.doc.appearances.construction.len(), 2);
     assert!(!reopened.doc.appearances.construction.contains_key("TintPlane"));
 }
+
+#[test]
+fn coordinate_system_appearance_assign_sets_triad_tint_colour() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 0], "name": "TintedCsys"}));
+    let id = s.doc.find_feature("TintedCsys").unwrap().id;
+    run(
+        &mut s,
+        "appearance.assign",
+        json!({"coordinate_systems": ["TintedCsys"], "color": "#c42824", "opacity": 1.0}),
+    );
+    assert_eq!(
+        s.doc.feature(id).and_then(|f| match &f.kind {
+            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
+            _ => None,
+        }),
+        Some([196, 40, 36])
+    );
+    run(&mut s, "appearance.assign", json!({"coordinate_systems": ["TintedCsys"], "color": null}));
+    assert!(matches!(
+        s.doc.feature(id).unwrap().kind,
+        solidcraft_doc::FeatureKind::CoordinateSystem { color: None, .. }
+    ));
+}

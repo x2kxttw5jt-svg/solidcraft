@@ -38,8 +38,8 @@ pub(super) struct Targets {
     components: Vec<u64>,
 }
 impl Targets {
-    fn params(&self, look: &Look) -> Option<Value> {
-        let mut params = dialogs_appearance::apply_params(&self.items, look.color, look.opacity, Some(&look.name), look.pbr)
+    fn params(&self, session: &solidcraft_engine::Session, look: &Look) -> Option<Value> {
+        let mut params = dialogs_appearance::apply_params(&self.items, session, look.color, look.opacity, Some(&look.name), look.pbr)
             .or_else(|| (!self.components.is_empty()).then(|| look_params(look)))?;
         if !self.components.is_empty() {
             // Assignment's existing target form accepts component names or string IDs.
@@ -169,13 +169,13 @@ fn assigned_looks(app: &SolveApp) -> impl Iterator<Item = &Look> {
 pub(super) fn assign(app: &mut SolveApp, targets: &Targets, from: &Look, to: &Look, all_users: bool) -> Result<(), String> {
     if all_users {
         app.run("appearance.replace", json!({"from":look_params(from),"to":look_params(to)}))?;
-    } else if let Some(params) = targets.params(to) {
+    } else if let Some(params) = targets.params(&app.session, to) {
         app.run("appearance.assign", params)?;
     }
     Ok(())
 }
 pub(super) fn clear(app: &mut SolveApp, targets: &Targets, look: &Look) -> Result<(), String> {
-    if let Some(params) = targets.params(look) {
+    if let Some(params) = targets.params(&app.session, look) {
         app.run("appearance.assign", dialogs_appearance::without_look(params))?;
     }
     Ok(())

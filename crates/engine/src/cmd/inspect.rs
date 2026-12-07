@@ -1258,6 +1258,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     let planes = string_list(cmd, p, "planes")?;
     let axes = string_list(cmd, p, "axes")?;
     let points = string_list(cmd, p, "points")?;
+    let coordinate_systems = string_list(cmd, p, "coordinate_systems")?;
     for name in &planes {
         construction_appearance::plane_kind(s, name).ok_or_else(|| bad(cmd, format!("no plane `{name}`")))?;
     }
@@ -1267,6 +1268,9 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     for name in &points {
         construction_appearance::point_kind(s, name).ok_or_else(|| bad(cmd, format!("no construction point `{name}`")))?;
     }
+    for name in &coordinate_systems {
+        construction_appearance::coordinate_system_kind(s, name).ok_or_else(|| bad(cmd, format!("no coordinate system `{name}`")))?;
+    }
     let edge_color = match p.get("edge_color") {
         None | Some(serde_json::Value::Null) => None,
         Some(v) => Some(color_param(v).ok_or_else(|| bad(cmd, "`edge_color` must be \"#rrggbb\" or [r, g, b]"))?),
@@ -1274,7 +1278,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     if edge_color.is_some() && planes.is_empty() {
         return Err(bad(cmd, "`edge_color` applies only with `planes`"));
     }
-    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() {
+    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() || !coordinate_systems.is_empty() {
         if let Some(l) = &look
             && l.pbr.is_some()
         {
@@ -1288,8 +1292,18 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             ConstructionItemAppearance::validate_scalar(&edge).map_err(|e| bad(cmd, e.to_string()))?;
         }
     }
-    if bodies.is_empty() && faces.is_empty() && comps.is_empty() && planes.is_empty() && axes.is_empty() && points.is_empty() {
-        return Err(bad(cmd, "give `bodies`, `faces`, `components`, `planes`, `axes` or `points`"));
+    if bodies.is_empty()
+        && faces.is_empty()
+        && comps.is_empty()
+        && planes.is_empty()
+        && axes.is_empty()
+        && points.is_empty()
+        && coordinate_systems.is_empty()
+    {
+        return Err(bad(
+            cmd,
+            "give `bodies`, `faces`, `components`, `planes`, `axes`, `points` or `coordinate_systems`",
+        ));
     }
     // Persistent names of the picked faces.
     let st_names: Vec<(String, solidcore_record::Vec3, Option<String>)> = faces
@@ -1378,6 +1392,15 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             None => {
                 a.construction.remove(name);
             }
+        }
+    }
+    for name in &coordinate_systems {
+        let Some(id) = s.doc.find_feature(name).map(|f| f.id) else {
+            continue;
+        };
+        let Some(f) = s.doc_mut().feature_mut(id) else { continue };
+        if let solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } = &mut f.kind {
+            *color = look.as_ref().map(|l| l.color);
         }
     }
     // Clearing a face: drop every entry on that face, not just at the same point.
