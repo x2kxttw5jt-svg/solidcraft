@@ -42,11 +42,22 @@ pub(super) fn chain(s: &mut Session, p: &Value) -> Result<Value> {
     // A placed copy's name (`KB (K:2)`) means the body it shows, as appearance.assign takes it
     // (#9740); a name that is neither is left for the chain to refuse.
     let body = target.get("body").map(|b| name(cmd, b).map(|n| s.own_body_name(n).unwrap_or_else(|| n.to_string()))).transpose()?;
-    let target = match (body.as_deref(), target.get("face"), target.get("component")) {
-        (Some(body), None, None) if target.len() == 1 => AppearanceTarget::Body(body),
-        (Some(body), Some(face), None) if target.len() == 2 => AppearanceTarget::Face { body, face: face_index(s, cmd, body, face)? },
-        (None, None, Some(id)) if target.len() == 1 => AppearanceTarget::Component(component(s, cmd, id)?),
-        _ => return Err(bad(cmd, "target must be {body}, {body, face}, or {component}")),
+    let target = match (body.as_deref(), target.get("face"), target.get("component"), target.get("construction")) {
+        (Some(body), None, None, None) if target.len() == 1 => AppearanceTarget::Body(body),
+        (Some(body), Some(face), None, None) if target.len() == 2 => AppearanceTarget::Face { body, face: face_index(s, cmd, body, face)? },
+        (None, None, Some(id), None) if target.len() == 1 => AppearanceTarget::Component(component(s, cmd, id)?),
+        (None, None, None, Some(construction)) if target.len() == 1 => {
+            let name = name(cmd, construction)?;
+            if super::construction_appearance::plane_kind(s, name).is_some()
+                || super::construction_appearance::axis_kind(s, name).is_some()
+                || super::construction_appearance::point_kind(s, name).is_some()
+            {
+                AppearanceTarget::Construction(name)
+            } else {
+                return Err(bad(cmd, format!("no reference geometry `{name}`")));
+            }
+        }
+        _ => return Err(bad(cmd, "target must be {body}, {body, face}, {component}, or {construction}")),
     };
     let chain = s.doc.appearance_chain(&s.model.state(), target).map_err(|e| bad(cmd, e.to_string()))?;
     let reply = AppearanceChainResult {

@@ -536,19 +536,58 @@ pub static COMMANDS: &[CommandSpec] = &[
         )),
 ];
 
+fn extrude_along_unit(s: &Session, along: &ExtrudeAlong, cmd: &str) -> Option<Vec3> {
+    let u = match along {
+        ExtrudeAlong::Vector { dir } => dir_expr_now(s, dir.clone(), "along", cmd).ok()?.1,
+        ExtrudeAlong::Model { geo } => {
+            solidcraft_doc::construct::model_axis_in(Some(&s.doc), &s.model.state(), geo, s.active_component).ok()?.1
+        }
+    };
+    u.normalized().filter(|d| d.is_finite())
+}
+
+/// [`extrude_base`] uses this for auto-operation and preview probes. `None` means use the
+/// profile or edge-plane `fallback` normal (outward for model edges). `direction` / reverse flip
+/// travel via [`extrude_reach`], not this axis.
+pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> Option<Vec3> {
+    const CMD: &str = "solid.extrude";
+    if p.get("along").is_none() {
+        return None;
+    }
+    if let Ok(sk) = feature_sketch(s, p, "Extrude") {
+        if let Ok(Some(along)) = along_param(s, sk, p, CMD) {
+            return extrude_along_unit(s, &along, CMD);
+        }
+    }
+    let v = p.get("along")?;
+    if let Ok(d) = axis_dir_form(v) {
+        return d.normalized().filter(|d| d.is_finite());
+    }
+    if let Some(dir) = v.get("dir").and_then(|d| axis_dir_form(d).ok()) {
+        return dir.normalized().filter(|d| d.is_finite());
+    }
+    None
+}
+
 /// Where an extrude starts and which way is positive: a point inside the (first) profile or
-/// face, and the unit normal.
+/// face, and the unit direction material is probed along ([`extrude_probe_normal`] when `along` is set).
 fn extrude_base(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
     if let Some(fp) = p.get("face").or_else(|| p.get("faces").and_then(Value::as_array).and_then(|faces| faces.first())).and_then(vec3) {
-        return Some((fp, super::face::face_normal_in(s, fp, str_(p, "face_body"))?));
+        let n = super::face::face_normal_in(s, fp, str_(p, "face_body"))?;
+        let axis = extrude_probe_normal(s, p, n).unwrap_or(n);
+        return Some((fp, axis));
+    }
+    if let Some(base) = super::extrude_edges::extrude_base_from_edges(s, p) {
+        return Some(base);
     }
     let sid = feature_sketch(s, p, "Extrude").ok()?;
     let st = s.model.state();
     let ss = st.sketch(sid)?;
+    let axis = |n: Vec3| extrude_probe_normal(s, p, n).unwrap_or(n);
     if bool_(p, "thin").unwrap_or(false) {
         let thin = thin_param(s, p, sid, "solid.extrude").ok()?;
         let q = thin_regions(s, ss, &thin).ok()?.first()?.interior_point();
-        return Some((ss.plane.to_world(q), ss.plane.normal()));
+        return Some((ss.plane.to_world(q), axis(ss.plane.normal())));
     }
     let ps = &ss.profiles;
     let q = match profiles(p, "Extrude").ok()? {
@@ -569,7 +608,7 @@ fn extrude_base(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
             ps.get(*indices.first()?)?.region.interior_point()
         }
     };
-    Some((ss.plane.to_world(q), ss.plane.normal()))
+    Some((ss.plane.to_world(q), axis(ss.plane.normal())))
 }
 
 /// How far an extrude with these parameters goes from its profile along the profile's normal
@@ -643,7 +682,9 @@ fn auto_operation_in(s: &Session, p: &Value, st: &solidcraft_doc::ModelState, fr
         started_on = Some(name);
         (point, normal)
     } else {
-        if p.get("face").is_none()
+        if super::extrude_edges::has_profile_edges(p) {
+            started_on = str_(p, "profile_body").map(str::to_string);
+        } else if p.get("face").is_none()
             && let Ok(sketch) = feature_sketch(s, p, "Extrude")
         {
             hidden_face = hidden_face_body(s, sketch);
@@ -5743,6 +5784,16 @@ pub(super) fn plane_param_named(s: &Session, v: Option<&Value>, cmd: &str, key: 
             Ok(PlaneRef::Origin { name: n.trim().to_ascii_uppercase() })
         }
         Some(Value::String(n)) => {
+            // A coordinate system's plane by name or key (#14644: `CS1` is its XY, `CS1/XZ`),
+            // saved as its datum by id.
+            if let Some(datum) = super::construct::datum_param(s, n, DatumItem::XY, None)
+                .filter(|d| matches!(d.source, solidcraft_doc::construct::DatumSource::Frame(_)))
+            {
+                return match super::construct::is_plane(datum.item) {
+                    true => Ok(PlaneRef::Datum { datum }),
+                    false => Err(bad(cmd, format!("`{}` is not a plane: give a coordinate system's XY, XZ or YZ", n.trim()))),
+                };
+            }
             // A construction plane feature by name first, so a name that looks like a datum key
             // still reaches it; a component origin plane is saved as its datum, so it follows
             // the placement instead of staying where it was picked.

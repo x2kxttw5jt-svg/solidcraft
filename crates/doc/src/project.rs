@@ -1060,7 +1060,7 @@ fn resolve_uncached(
                         // The origin axis of a component (#15086), where that component now stands,
                         // in the sketch's frame.
                         Some(datum) => {
-                            let resolved = crate::construct::resolve_datum(doc, &datum)?;
+                            let resolved = crate::construct::resolve_datum(doc, Some(st), &datum)?;
                             let geom = if frame.is_some() {
                                 let inverse = crate::mat_inverse(&frame_mat)
                                     .ok_or_else(|| DocError::Invalid("the sketch's frame cannot be inverted".into()))?;

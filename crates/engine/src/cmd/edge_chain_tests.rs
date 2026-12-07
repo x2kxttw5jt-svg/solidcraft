@@ -72,6 +72,29 @@ fn fillet_edge_chain_rule_adjacent_expands_on_rebuild() {
 }
 
 #[test]
+fn fillet_edge_chain_rule_face_edges_expands_box_top_loop_on_rebuild() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10}));
+    run(
+        &mut s,
+        "solid.fillet",
+        json!({
+            "edges": [[10.0, 0.0, 10.0]],
+            "edge_chain_rule": "face_edges",
+            "radius": 1,
+            "tangent_chain": false
+        }),
+    );
+    let f = s.doc.features.last().unwrap();
+    let id = f.id;
+    assert!(s.model.result(id).unwrap().error.is_none());
+    let solidcraft_doc::FeatureKind::Fillet { edge_chain_rule, .. } = &f.kind else {
+        panic!("{:?}", f.kind);
+    };
+    assert_eq!(*edge_chain_rule, Some(solidcraft_doc::EdgeChainRule::FaceEdges));
+}
+
+#[test]
 fn fillet_edge_chain_rule_connected_expands_on_rebuild() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10}));

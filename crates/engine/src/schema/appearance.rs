@@ -36,6 +36,18 @@ pub struct AppearanceAssignParams {
     /// Components, by name or id, or a placement's name (`K:2`).
     #[serde(default)]
     pub components: Option<StringList>,
+    /// Origin or construction planes, by name (for example `XY` or `Plane1`).
+    #[serde(default)]
+    pub planes: Option<StringList>,
+    /// Origin or construction axes, by name (for example `X` or `Axis1`).
+    #[serde(default)]
+    pub axes: Option<StringList>,
+    /// Construction or origin points, by name.
+    #[serde(default)]
+    pub points: Option<StringList>,
+    /// Optional plane edge colour when `planes` is set: `"#rrggbb"` or `[r, g, b]`.
+    #[serde(default)]
+    pub edge_color: Option<ColorParam>,
     /// A library appearance's name or a starter recipe's name or stable `starter.*` id (see
     /// `appearance.library`). In the app, also a look's name or entry ID in the local library
     /// the Appearance panel keeps; a name several of its looks share is refused. With `color`
@@ -249,6 +261,13 @@ pub struct AppearanceAssignResult {
     pub faces: Vec<FaceSpot>,
     /// The components, by id.
     pub components: Vec<u64>,
+    /// Construction or origin planes recoloured.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<String>,
     pub appearance: Option<LookReply>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -473,6 +492,7 @@ pub enum ChainTarget {
     Body(String),
     Face { body: String, face: Value },
     Component(String),
+    Construction(String),
 }
 
 /// The chain's name check: text of 1..4096 bytes, as `cmd::appearance_chain::name` reads it.
@@ -492,16 +512,16 @@ impl<'de> Deserialize<'de> for ChainTarget {
         // The handler reads the name first, so a name it can't use is what it says, whatever
         // else the object holds.
         let bad_name = || D::Error::custom(whole("target name must have 1..4096 bytes"));
-        match (object.get("body"), object.get("face"), object.get("component")) {
-            (Some(body), None, None) if object.len() == 1 => Ok(ChainTarget::Body(chain_name(body).ok_or_else(bad_name)?.to_string())),
-            (Some(body), Some(face), None) if object.len() == 2 => {
+        match (object.get("body"), object.get("face"), object.get("component"), object.get("construction")) {
+            (Some(body), None, None, None) if object.len() == 1 => Ok(ChainTarget::Body(chain_name(body).ok_or_else(bad_name)?.to_string())),
+            (Some(body), Some(face), None, None) if object.len() == 2 => {
                 let body = chain_name(body).ok_or_else(bad_name)?.to_string();
                 if !(face.is_u64() || face.is_string()) {
                     return Err(D::Error::custom(whole("face must be a zero-based unsigned index or a face name")));
                 }
                 Ok(ChainTarget::Face { body, face: face.clone() })
             }
-            (None, None, Some(component)) if object.len() == 1 => match component {
+            (None, None, Some(component), None) if object.len() == 1 => match component {
                 Value::String(_) => Ok(ChainTarget::Component(chain_name(component).ok_or_else(bad_name)?.to_string())),
                 Value::Number(_) => component
                     .as_u64()
@@ -509,7 +529,10 @@ impl<'de> Deserialize<'de> for ChainTarget {
                     .ok_or_else(|| D::Error::custom(whole("component must be a name or unsigned id"))),
                 _ => Err(D::Error::custom(whole("component must be a name or unsigned id"))),
             },
-            _ => Err(D::Error::custom(whole("target must be {body}, {body, face}, or {component}"))),
+            (None, None, None, Some(construction)) if object.len() == 1 => {
+                Ok(ChainTarget::Construction(chain_name(construction).ok_or_else(bad_name)?.to_string()))
+            }
+            _ => Err(D::Error::custom(whole("target must be {body}, {body, face}, {component}, or {construction}"))),
         }
     }
 }
@@ -522,13 +545,15 @@ impl JsonSchema for ChainTarget {
         let name = json!({"type": "string", "minLength": 1, "maxLength": 4096});
         let face = json!({"anyOf": [{"type": "integer", "minimum": 0}, {"type": "string", "minLength": 1, "maxLength": 512}]});
         json_schema!({
-            "description": "A body, one of its faces, or a component: {body}, {body, face} or {component}.",
+            "description": "A body, one of its faces, a component, or reference geometry: {body}, {body, face}, {component} or {construction}.",
             "anyOf": [
                 {"type": "object", "properties": {"body": name}, "required": ["body"], "additionalProperties": false},
                 {"type": "object", "properties": {"body": name, "face": face},
                  "required": ["body", "face"], "additionalProperties": false},
                 {"type": "object", "properties": {"component": {"anyOf": [name, {"type": "integer", "minimum": 0}]}},
-                 "required": ["component"], "additionalProperties": false}
+                 "required": ["component"], "additionalProperties": false},
+                {"type": "object", "properties": {"construction": name},
+                 "required": ["construction"], "additionalProperties": false}
             ]
         })
     }

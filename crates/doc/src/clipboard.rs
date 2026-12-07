@@ -507,6 +507,11 @@ impl crate::Feature {
                     checked_geo(r, 0)?;
                 }
             }
+            K::CoordinateSystem { method, .. } => {
+                for r in method.refs() {
+                    checked_geo(r, 0)?;
+                }
+            }
             K::Revolve { axis: crate::AxisRef::Model { geo }, .. }
             | K::Coil { axis_ref: Some(crate::AxisRef::Model { geo }), .. }
             | K::SurfaceRevolve { axis: crate::AxisRef::Model { geo }, .. }
@@ -632,6 +637,11 @@ impl crate::Feature {
             }
             K::ConstructionPoint { def } => {
                 for r in def.refs_mut() {
+                    remap_geo(r, ids, bodies, 0, placements)?;
+                }
+            }
+            K::CoordinateSystem { method, .. } => {
+                for r in method.refs_mut() {
                     remap_geo(r, ids, bodies, 0, placements)?;
                 }
             }
@@ -765,7 +775,7 @@ mod clone_tests {
     #[test]
     fn remapping_in_place_keeps_mirror_datum_and_distinguishes_body_and_feature_sources() {
         use crate::construct::{DatumItem, DatumRef};
-        let datum = DatumRef { path: vec![4, 9], item: DatumItem::XY };
+        let datum = DatumRef::origin(vec![4, 9], DatumItem::XY);
         let mut doc = crate::Document::new("Mirror");
         let id = doc
             .add_feature(

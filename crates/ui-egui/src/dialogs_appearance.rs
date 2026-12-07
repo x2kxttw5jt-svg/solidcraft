@@ -219,7 +219,11 @@ pub struct Ap {
 /// The dialog for the Appearance command.
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     (id == "appearance.assign").then(|| {
-        let faces = app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. }))
+        let reference = app.session.selection.iter().all(|s| {
+            matches!(s, Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. })
+        }) && !app.session.selection.is_empty();
+        let faces = !reference
+            && app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. }))
             && !app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
         let state = crate::open_meshing::session_world(&app.session);
         let body_look = |body: &solidcraft_engine::doc::ModelBody| {
@@ -236,6 +240,13 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             Sel::Face { body, index, .. } => state
                 .body(body)
                 .and_then(|b| app.session.doc.face_colors(b).into_iter().find(|(i, _)| i == index).map(|(_, look)| look).or_else(|| body_look(b))),
+            Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => app
+                .session
+                .doc
+                .appearances
+                .construction
+                .get(name)
+                .map(solidcraft_engine::doc::appearance::construction_primary_look),
             _ => None,
         });
         (
@@ -258,7 +269,23 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 live: false,
                 note: None,
             }),
-            vec![SelInput::new(if faces { "Faces" } else { "Bodies" }, if faces { FACES } else { BODIES }, true)],
+            vec![SelInput::new(
+                if reference {
+                    "Reference geometry"
+                } else if faces {
+                    "Faces"
+                } else {
+                    "Bodies"
+                },
+                if reference {
+                    crate::selection::PLANES | crate::selection::AXES | crate::selection::CONSTRUCTION_POINTS
+                } else if faces {
+                    FACES
+                } else {
+                    BODIES
+                },
+                true,
+            )],
         )
     })
 }
@@ -270,7 +297,13 @@ pub(crate) fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: 
         .iter()
         .filter_map(|x| if let Sel::Face { body, point, .. } = x { Some(json!({"body": body, "point": [point.x, point.y, point.z]})) } else { None })
         .collect();
-    if bodies.is_empty() && faces.is_empty() {
+    let planes: Vec<String> = targets.iter().filter_map(|x| if let Sel::Plane { name } = x { Some(name.clone()) } else { None }).collect();
+    let axes: Vec<String> = targets.iter().filter_map(|x| if let Sel::Axis { name } = x { Some(name.clone()) } else { None }).collect();
+    let points: Vec<String> = targets
+        .iter()
+        .filter_map(|x| if let Sel::ConstructionPoint { name } = x { Some(name.clone()) } else { None })
+        .collect();
+    if bodies.is_empty() && faces.is_empty() && planes.is_empty() && axes.is_empty() && points.is_empty() {
         return None;
     }
     let mut p = json!({"color": hex(color), "pbr": pbr});
@@ -285,6 +318,20 @@ pub(crate) fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: 
                 targets.iter().filter_map(|x| if let Sel::Face { body, .. } = x { Some(body.clone()) } else { None }).collect();
             owners.dedup();
             p["bodies"] = json!(owners);
+        }
+    }
+    if !planes.is_empty() {
+        p["planes"] = json!(planes);
+    }
+    if !axes.is_empty() {
+        p["axes"] = json!(axes);
+    }
+    if !points.is_empty() {
+        p["points"] = json!(points);
+    }
+    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() {
+        if let Some(obj) = p.as_object_mut() {
+            obj.remove("pbr");
         }
     }
     p["opacity"] = json!(opacity);

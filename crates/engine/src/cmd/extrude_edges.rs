@@ -4,7 +4,6 @@
 use serde_json::{Value, json};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
 use solidcraft_geom::PlaneGeom;
-use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
@@ -50,7 +49,9 @@ pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, V
     let mb = st.body(body_name)?;
     let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
     let chain = solidcraft_kernel::chain(&mb.body, &points).ok()?;
-    let plane = planar_chain(&mb.body, &chain, cmd).ok()?;
+    let plane = support_plane(&mb.body, &chain, cmd)
+        .or_else(|_| approximate_plane(&points, cmd))
+        .ok()?;
     let mut n = plane.normal();
     let count = points.len() as f64;
     let base = points.iter().fold(Vec3::ZERO, |a, p| a + *p) / count;
@@ -58,8 +59,10 @@ pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, V
     if matches!(mb.body.classify_point(outward), Ok(solidcraft_kernel::PointClass::Inside)) {
         n = -n;
     }
-    Some((base, n))
+    let axis = super::features::extrude_probe_normal(s, p, n).unwrap_or(n);
+    Some((base, axis))
 }
+
 /// Refuse mixed profile inputs.
 pub(super) fn refuse_mixed_profile_inputs(p: &Value, cmd: &str) -> Result<()> {
     if !has_profile_edges(p) {
@@ -90,7 +93,7 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
     let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
     let chain = solidcraft_kernel::chain(&mb.body, &points).map_err(|e| bad(cmd, e.to_string()))?;
     let closed = solidcraft_kernel::chain_closes(&mb.body, &chain);
-    let planar = planar_chain(&mb.body, &chain, cmd).is_ok();
+    let planar = support_plane(&mb.body, &chain, cmd).is_ok();
     let want_thin = p.get("thin").and_then(Value::as_bool) == Some(true);
     let want_surface = p.get("surface").and_then(Value::as_bool) == Some(true);
     let open = !closed;
@@ -101,7 +104,7 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
         ));
     }
     let plane = if planar {
-        planar_chain(&mb.body, &chain, cmd)?
+        support_plane(&mb.body, &chain, cmd)?
     } else {
         approximate_plane(&points, cmd)?
     };
@@ -136,7 +139,7 @@ fn edges_lie_on_plane(body: &solidcraft_kernel::Body, plane: &Plane, chain: &[(u
     body.planar_edges(plane, &edge_indices(chain)).into_iter().all(|pieces| pieces.is_some())
 }
 
-fn planar_chain(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], cmd: &str) -> Result<Plane> {
+fn support_plane(body: &solidcraft_kernel::Body, chain: &[(usize, bool)], cmd: &str) -> Result<Plane> {
     let mut face_votes: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
     for (e, _) in chain {
         for f in edge_faces(body, *e) {
