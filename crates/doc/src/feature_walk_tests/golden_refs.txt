@@ -118,6 +118,7 @@ construction_point_planes
 construction_point_along
 coordinate_system_refs
 coordinate_system_typed
+model_curve
 split_face
   sketches: [6]
   remap_refs: plane.base.base.feature, sketch

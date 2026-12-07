@@ -1406,7 +1406,8 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat) -> Option<(K
             ..
         } => {
             let (opts, direction) = crate::dialogs_sweep::SweepOpts::of(orientation, twist, scale, *rail_fit, frame);
-            let mut sweep_rails = crate::dialogs_sweep::rail_sels(rails, s.active_sketch).into_iter();
+            let mut sweep_rails =
+                crate::dialogs_sweep::rail_sels(rails, s.active_sketch, |id| crate::dialogs_sweep::curve_name(&s.doc, id)).into_iter();
             (
                 Surf::Sweep(opts),
                 vec![
@@ -1515,7 +1516,9 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat) -> Option<(K
                     }
                 })
                 .collect();
-            let fill = std::iter::once(picked).chain(crate::dialogs_sweep::rail_sels(rails, s.active_sketch)).collect();
+            let fill = std::iter::once(picked)
+                .chain(crate::dialogs_sweep::rail_sels(rails, s.active_sketch, |id| crate::dialogs_sweep::curve_name(&s.doc, id)))
+                .collect();
             (Surf::Loft { rail_fit: crate::dialogs_sweep::rail_fit_index(*rail_fit) }, fill)
         }
         FeatureKind::SurfaceExtrude { sketch, profiles, curves, extent, to_next } => {

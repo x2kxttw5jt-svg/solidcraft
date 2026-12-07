@@ -352,6 +352,7 @@ coordinate_system_refs
     Offset = cs_z.offset (Length)
   expressions: cs_z.angle, cs_z.offset, 0, 0, 0
 coordinate_system_typed
+model_curve
 split_face
   inputs:
     Angle = split_face.angle (Angle)

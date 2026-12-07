@@ -858,7 +858,7 @@ fn add_read_step(
     path: &str,
     name: Option<&str>,
     options: &StepOptions,
-    sf: solidcraft_io::StepFeature,
+    mut sf: solidcraft_io::StepFeature,
     bytes: &[u8],
     profiled: Option<solidcraft_profile::Mark>,
 ) -> Result<Value> {
@@ -876,6 +876,23 @@ fn add_read_step(
     let layers: Vec<Option<String>> = sf.import.bodies.iter().map(|b| b.layer.clone()).collect();
     let surface_bodies = surfaced_bodies(&sf.import, &body_names);
     let (id, placed) = import::add_in_component(s, sf.kind, &fname, body_names, &sf.invisible, &layers, &cname, tree, options.seed_metadata)?;
+    let active_before = s.doc.active_component();
+    if placed.component != active_before {
+        s.execute("component.activate", &json!({"component": placed.component}))?;
+    }
+    for curve in &sf.import.wire_curves {
+        match solidcraft_io::step_wire::wire_curve_command(curve) {
+            Some((cmd, params)) => {
+                if let Err(e) = s.execute(cmd, &params) {
+                    sf.warnings.push(format!("{}: {e}", curve.name));
+                }
+            }
+            None => sf.warnings.push(format!("{}: unsupported wire geometry", curve.name)),
+        }
+    }
+    if placed.component != active_before {
+        s.execute("component.activate", &json!({"component": active_before}))?;
+    }
     let content_sha256 = unchanged
         .then(|| {
             s.model.state().bodies.iter().filter(|b| b.feature == id).find_map(|b| {

@@ -178,6 +178,64 @@ pub fn dash_phase(segment: &Seg2, plane: &Plane, piece: &[Vec3]) -> f64 {
     (*second - *first).normalized().map_or(0.0, |dir| (*first - plane.to_world(*a)).dot(dir))
 }
 
+/// On/off dash lengths in world units for sketch and model curve modes ([`stroke_segments`]).
+pub fn dash_pattern(mode: u8, unit: f64) -> Vec<f64> {
+    match mode {
+        1 | 3 => vec![0.3 * unit, 0.2 * unit],
+        2 => vec![0.6 * unit, 0.15 * unit, 0.05 * unit, 0.15 * unit],
+        4 => vec![0.08 * unit, 0.12 * unit],
+        5 => vec![0.5 * unit, 0.1 * unit, 0.05 * unit, 0.1 * unit, 0.05 * unit, 0.1 * unit],
+        6 => vec![0.8 * unit, 0.25 * unit],
+        _ => Vec::new(),
+    }
+}
+
+/// The drawn pieces of a polyline in a dash pattern (on, off, on, off… lengths).
+pub fn stroke_segments(pts: &[Vec3], mode: u8, unit: f64, phase: f64) -> Vec<(Vec3, Vec3)> {
+    let pattern = dash_pattern(mode, unit);
+    if pattern.is_empty() {
+        return pts.windows(2).map(|w| (w[0], w[1])).collect();
+    }
+    stroke_dashes(pts, &pattern, phase)
+}
+
+fn stroke_dashes(pts: &[Vec3], pattern: &[f64], phase: f64) -> Vec<(Vec3, Vec3)> {
+    let mut out = Vec::new();
+    if pattern.is_empty() || pattern.iter().any(|l| !(l.is_finite() && *l > 0.0)) {
+        return pts.windows(2).map(|w| (w[0], w[1])).collect();
+    }
+    let (mut k, mut left) = (0usize, pattern[0]);
+    let period: f64 = pattern.iter().sum();
+    let mut into = if phase.is_finite() { phase.rem_euclid(period) } else { 0.0 };
+    while into >= left {
+        into -= left;
+        k = (k + 1) % pattern.len();
+        left = pattern[k];
+    }
+    left -= into;
+    for w in pts.windows(2) {
+        let (mut a, b) = (w[0], w[1]);
+        let mut len = (b - a).len();
+        let mut guard = 0;
+        while len > 1e-12 && guard < 10_000 {
+            guard += 1;
+            let step = left.min(len);
+            let q = a + (b - a) * (step / len);
+            if k % 2 == 0 {
+                out.push((a, q));
+            }
+            left -= step;
+            len -= step;
+            a = q;
+            if left <= 1e-12 {
+                k = (k + 1) % pattern.len();
+                left = pattern.get(k).copied().unwrap_or(1.0);
+            }
+        }
+    }
+    out
+}
+
 /// Samples one exact segment to a conservative 0.5 physical-pixel control-hull
 /// bound. Clipped gaps remain separate parts. Budget-limited paths may omit unresolved
 /// portions; callers must not treat their quality as an accuracy certificate.

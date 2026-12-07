@@ -365,6 +365,9 @@ fn split_at(sk: &mut Sketch, ci: usize, ts: &[f64], cmd: &str) -> Result<(Vec<us
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
+            line_style: None,
         });
         pieces.push(sk.curves.len() - 1);
         Ok(())
@@ -5097,6 +5100,9 @@ fn copy_through(
             infinite,
             spline_handle_of: cu.spline_handle_of,
             spline_control_polygon_of: cu.spline_control_polygon_of,
+            color: cu.color,
+            weight: cu.weight,
+            line_style: cu.line_style,
         };
         curve_map.insert(cu.id, clone.id.clone());
         clones.push(clone);

@@ -202,6 +202,10 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             "coordinate_system_typed",
             json!({"type": "coordinate_system", "origin": {"type": "point", "p": [1, 2, 3]}, "z_dir": [0, 0, 1], "x_dir": [1, 0, 0]}),
         ),
+        (
+            "model_curve",
+            json!({"type": "model_curve", "curve": "line", "start": {"type": "vertex", "at": [0, 0, 0]}, "end": {"type": "vertex", "at": [10, 0, 0]}}),
+        ),
         ("split_face", json!({"type": "split_face", "faces": [o], "plane": plane("split_face")})),
         ("scale", json!({"type": "scale", "bodies": ["B"], "factor": "scale.factor", "factors": ["scale.x", "scale.y", "scale.z"]})),
         ("offset_face", json!({"type": "offset_face", "faces": [o], "distance": "offset_face.distance"})),

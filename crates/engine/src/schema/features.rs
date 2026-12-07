@@ -667,6 +667,11 @@ pub struct SweepParams {
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "PathEdgePoints")]
     pub path_edges: Option<PathEdgePoints>,
+    /// Model curves joined as the path, by feature name or id, instead of a sketch's curves or
+    /// a body's edges. Each is a line, spline or arc that belongs to no sketch.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "StringList")]
+    pub path_curves: Option<StringList>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub shape: SweepShape,
     /// How the sweep combines with existing bodies. Default: new.

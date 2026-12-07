@@ -286,6 +286,15 @@ pub struct Curve {
     /// The control spline owning this polygon side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spline_control_polygon_of: Option<String>,
+    /// Appearance override while the sketch uses custom curve colours (sRGB 0–255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Line width as a multiple of the default sketch stroke (0.25…4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f32>,
+    /// User line type (construction / centreline defaults apply when `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<crate::line_style::CurveLineStyle>,
 }
 
 impl Curve {
@@ -869,6 +878,10 @@ pub struct SketchView {
     /// 3D sketch: drawing may leave the sketch plane.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub three_d: bool,
+    /// Curves are drawn in their own colours while this sketch is being edited, instead of
+    /// constraint-status colours. Finished sketches always use their own colours.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom_curve_colours: bool,
     /// The sketch's own colour, as red, green and blue (#18115). While the sketch is not being
     /// edited, its finished curves take it in the view and its icon is drawn in it; projected,
     /// lost, construction, centreline and locked curves keep their theme colours. None: the
@@ -1216,6 +1229,9 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1256,6 +1272,9 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1293,6 +1312,9 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -2464,6 +2486,9 @@ impl Sketch {
             infinite: false,
             spline_handle_of: None,
             spline_control_polygon_of: None,
+            color: None,
+            weight: None,
+            line_style: None,
         });
         Ok(self.curves.len() - 1)
     }

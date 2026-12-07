@@ -122,6 +122,8 @@ pub const SKETCH_LINES: Accept = 8192;
 pub const EXTERNAL_POINTS: Accept = 16384;
 /// Named construction points.
 pub const CONSTRUCTION_POINTS: Accept = 32768;
+/// Model curves (lines, splines and arcs that belong to no sketch).
+pub const MODEL_CURVES: Accept = 524288;
 /// Snap points: an edge or face hovered wakes its centre, middle and ends (`snap_wake`).
 pub const SNAP_POINTS: Accept = 65536;
 /// Placements of components (a pattern of components): a pick in the view or the Browser takes
@@ -313,6 +315,7 @@ impl SelInput {
             Hit::Plane { name, .. } if a & PLANES != 0 => Some(Sel::Plane { name: name.clone() }),
             Hit::Axis { name } if a & AXES != 0 => Some(Sel::Axis { name: name.clone() }),
             Hit::ConstructionPoint { name } if a & CONSTRUCTION_POINTS != 0 => Some(Sel::ConstructionPoint { name: name.clone() }),
+            Hit::ModelCurve { name } if a & MODEL_CURVES != 0 => Some(Sel::ModelCurve { name: name.clone() }),
             Hit::ConstructionPoint { name }
                 if solidcraft_engine::origins::item(name).is_some_and(|(_, item)| item == "O") && a & (ORIGIN | SNAP_POINTS) != 0 =>
             {
@@ -716,6 +719,7 @@ mod shared_geometry_baseline_tests {
             EXTERNAL_POINTS,
             CONSTRUCTION_POINTS,
             SNAP_POINTS,
+            MODEL_CURVES,
         ];
         assert!(bits.iter().all(|b| b.count_ones() == 1));
         assert_eq!(bits.iter().fold(0, |all, b| all | b).count_ones() as usize, bits.len());

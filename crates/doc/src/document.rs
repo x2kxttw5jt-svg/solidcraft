@@ -842,16 +842,34 @@ pub enum PathEntry {
     OfPathSketch(String),
     /// A curve of the sketch saved with it.
     OfSketch { sketch: SketchId, curve: String },
+    /// A model curve (a line, spline or arc that belongs to no sketch), by its feature id.
+    OfModelCurve { model_curve: u64 },
 }
 
 impl PathEntry {
-    /// The curve's id and the sketch it is in, the feature's `path_sketch` where the entry
-    /// names none.
-    pub fn split(&self, path_sketch: SketchId) -> (SketchId, &str) {
+    /// The model curve's feature id, when this entry is one.
+    pub fn model_id(&self) -> Option<u64> {
         match self {
-            PathEntry::OfPathSketch(id) => (path_sketch, id),
-            PathEntry::OfSketch { sketch, curve } => (*sketch, curve),
+            PathEntry::OfModelCurve { model_curve } => Some(*model_curve),
+            _ => None,
         }
+    }
+
+    /// The curve's id and the sketch it is in, when this entry is a sketch curve. A model
+    /// curve has none.
+    pub fn sketch_curve(&self, path_sketch: SketchId) -> Option<(SketchId, &str)> {
+        match self {
+            PathEntry::OfPathSketch(id) => Some((path_sketch, id)),
+            PathEntry::OfSketch { sketch, curve } => Some((*sketch, curve)),
+            PathEntry::OfModelCurve { .. } => None,
+        }
+    }
+
+    /// The curve's id and the sketch it is in, the feature's `path_sketch` where the entry
+    /// names none. A model curve is not a sketch curve: callers that may see one use
+    /// [`Self::model_id`] or [`Self::sketch_curve`] first.
+    pub fn split(&self, path_sketch: SketchId) -> (SketchId, &str) {
+        self.sketch_curve(path_sketch).unwrap_or((path_sketch, ""))
     }
 }
 
@@ -893,13 +911,21 @@ pub struct SweepRail {
 }
 
 impl SweepRail {
-    /// The sketches the rail's curves are in, each once, the rail's own first.
+    /// The sketches the rail's curves are in, each once, the rail's own first. A rail of model
+    /// curves names no sketch.
     pub fn sketches(&self) -> Vec<SketchId> {
-        let mut sketches = vec![self.sketch];
-        for entry in &self.curves {
-            let sketch = entry.split(self.sketch).0;
-            if !sketches.contains(&sketch) {
+        let mut sketches = Vec::new();
+        let mut push = |sketch: SketchId| {
+            if sketch.0 != 0 && !sketches.contains(&sketch) {
                 sketches.push(sketch);
+            }
+        };
+        if self.curves.iter().any(|entry| entry.sketch_curve(self.sketch).is_some()) {
+            push(self.sketch);
+        }
+        for entry in &self.curves {
+            if let Some((sketch, _)) = entry.sketch_curve(self.sketch) {
+                push(sketch);
             }
         }
         sketches
@@ -2104,6 +2130,28 @@ pub enum FeatureKind {
         /// The construction-appearance PR will set this through the shared construction hook.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<[u8; 3]>,
+    },
+    /// A line, fit spline or circular arc in the model, not inside a sketch. A sweep or loft
+    /// can follow it as a path, a guide rail or a centerline.
+    ModelCurve {
+        #[serde(flatten)]
+        def: crate::curve::ModelCurveDef,
+        /// The colour this curve draws in, or `None` for the default model-curve colour (the theme's
+        /// construction geometry, or the preference override when set).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<[u8; 3]>,
+        /// Line type override; `None` draws solid.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_style: Option<solidcraft_sketch::CurveLineStyle>,
+        /// Stroke weight preset or pixel width.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
+        /// Optional G0/G1/G2 constraint at the start (see [`crate::curve_end`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<crate::curve_end::ModelCurveEndCondition>,
+        /// Optional G0/G1/G2 constraint at the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<crate::curve_end::ModelCurveEndCondition>,
     },
     /// Split faces (at the given points) where a tool meets them, the solid unchanged: a plane,
     /// a face of a body (`tool`, its surface extended), a sketch's curves (`sketch`, swept
@@ -5350,6 +5398,7 @@ impl FeatureKind {
                 | FeatureKind::ConstructionAxis { .. }
                 | FeatureKind::ConstructionPoint { .. }
                 | FeatureKind::CoordinateSystem { .. }
+                | FeatureKind::ModelCurve { .. }
         )
     }
 
@@ -5424,6 +5473,9 @@ impl FeatureKind {
             FeatureKind::ConstructionAxis { .. } => "ConstructionAxis",
             FeatureKind::ConstructionPoint { .. } => "ConstructionPoint",
             FeatureKind::CoordinateSystem { .. } => "CoordinateSystem",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. }, .. } => "ModelLine",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. }, .. } => "ModelSpline",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. }, .. } => "ModelArc",
             FeatureKind::Move { .. } => "MoveFeature",
             FeatureKind::Scale { .. } => "ScaleFeature",
             FeatureKind::OffsetFace { .. } => "OffsetFacesFeature",
@@ -5537,6 +5589,7 @@ impl FeatureKind {
             FeatureKind::ConstructionAxis { .. } => "construction_axis",
             FeatureKind::ConstructionPoint { .. } => "construction_point",
             FeatureKind::CoordinateSystem { .. } => "coordinate_system",
+            FeatureKind::ModelCurve { .. } => "model_curve",
             FeatureKind::SplitFace { .. } => "split_face",
             FeatureKind::Scale { .. } => "scale",
             FeatureKind::OffsetFace { .. } => "offset_face",
@@ -5650,6 +5703,7 @@ impl FeatureKind {
             "ConstructionAxis" => "construction_axis",
             "ConstructionPoint" => "construction_point",
             "CoordinateSystem" => "coordinate_system",
+            "ModelLine" | "ModelSpline" | "ModelArc" => "model_curve",
             "MoveFeature" => "move",
             "ScaleFeature" => "scale",
             "OffsetFacesFeature" => "offset_face",
@@ -5773,6 +5827,9 @@ impl FeatureKind {
             FeatureKind::ConstructionAxis { .. } => DefaultFeatureKind::Axis,
             FeatureKind::ConstructionPoint { .. } => DefaultFeatureKind::Point,
             FeatureKind::CoordinateSystem { .. } => DefaultFeatureKind::CoordinateSystem,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. }, .. } => DefaultFeatureKind::Line,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. }, .. } => DefaultFeatureKind::Spline,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. }, .. } => DefaultFeatureKind::Arc,
             FeatureKind::Move { .. } => DefaultFeatureKind::Move,
             FeatureKind::Scale { .. } => DefaultFeatureKind::Scale,
             FeatureKind::OffsetFace { .. } => DefaultFeatureKind::OffsetFace,
@@ -5928,6 +5985,9 @@ define_default_feature_kinds!(
     Axis => ("Axis", "feature_name.Axis", Some("ui.axis")),
     Point => ("Point", "feature_name.Point", Some("ui.point")),
     CoordinateSystem => ("Coordinate System", "feature_name.CoordinateSystem", Some("cmd.construct.coordinate_system")),
+    Line => ("Line", "feature_name.Line", Some("cmd.curve.line")),
+    Spline => ("Spline", "feature_name.Spline", Some("cmd.curve.spline")),
+    Arc => ("Arc", "feature_name.Arc", Some("cmd.curve.arc")),
     Move => ("Move", "feature_name.Move", Some("ui.move")),
     Scale => ("Scale", "feature_name.Scale", Some("ui.scale")),
     OffsetFace => ("OffsetFace", "feature_name.OffsetFace", Some("cmd.solid_offset_face")),

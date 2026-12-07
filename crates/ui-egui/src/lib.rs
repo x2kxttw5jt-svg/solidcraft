@@ -356,6 +356,9 @@ mod preselect_tests;
 pub mod preview;
 #[cfg(test)]
 mod preview_placement_tests;
+mod model_curve_color;
+mod sketch_curve_appearance;
+mod model_curve_pick;
 mod primitive_placement;
 #[cfg(test)]
 mod primitive_units_tests;
