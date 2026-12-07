@@ -20,6 +20,52 @@ fn measure_feature_distance_drives_extrude() {
 }
 
 #[test]
+fn measure_feature_construct_ref_preview_round_trip() {
+    let mut s = Session::new();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
+    let top = json!({"face": [20.0, 15.0, 20.0]});
+    let bottom = json!({"face": [20.0, 15.0, 0.0]});
+    let added = run(
+        &mut s,
+        "inspect.measure_feature",
+        json!({"items": [top, bottom], "quantity": "distance", "param": "gap"}),
+    )
+    .unwrap();
+    assert_eq!(added["param"], "gap");
+    assert!(added["preview"]["distance_mm"].as_f64().unwrap() > 19.0);
+    let items = added["preview"]["items"].as_array().expect("preview items");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["type"], "face");
+    assert_eq!(items[0]["body"], "Body1");
+}
+
+#[test]
+fn measure_feature_body_in_browser_group() {
+    let mut s = Session::new();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "A"})).unwrap();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "corner": [30, 0, 0], "body_name": "B", "operation": "join"})).unwrap();
+    run(&mut s, "browser.group", json!({"folder": "bodies", "name": "Group1", "items": ["A", "B"]})).unwrap();
+    let face_a = json!({"face": [10.0, 10.0, 10.0]});
+    let face_b = json!({"face": [40.0, 10.0, 10.0]});
+    let added = run(
+        &mut s,
+        "inspect.measure_feature",
+        json!({"items": [face_a, face_b], "quantity": "distance", "param": "span"}),
+    )
+    .unwrap();
+    assert!(added["preview"]["distance_mm"].as_f64().unwrap() > 5.0);
+}
+
+#[test]
+fn measure_feature_vertex_and_face_construct_refs() {
+    let mut s = Session::new();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
+    let vtx = json!({"vertex": [0.0, 0.0, 0.0]});
+    let face = json!({"face": [10.0, 5.0, 5.0]});
+    run(&mut s, "inspect.measure_feature", json!({"items": [vtx, face], "quantity": "distance", "param": "corner_span"})).unwrap();
+}
+
+#[test]
 fn measure_feature_along_direction_projects_distance() {
     let mut s = Session::new();
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
