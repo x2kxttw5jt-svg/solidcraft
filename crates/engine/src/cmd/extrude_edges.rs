@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
-use solidcraft_geom::PlaneGeom;
+use solidcraft_geom::{PlaneGeom, Vec3Geom};
 use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
