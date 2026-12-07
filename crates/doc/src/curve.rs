@@ -8,7 +8,9 @@ use crate::walk::Vec3;
 use solidcraft_kernel::{self as kernel, PathPiece};
 
 use crate::construct::{Ctx, GeoRef};
-use crate::{DocError, Document, Result};
+use crate::curve_helix::HelixGeometry;
+use crate::document::AxisRef;
+use crate::{DocError, Document, Expr, Result};
 
 /// The most fit points a model spline takes, and the most model curves one path or rail joins.
 pub const MAX_CURVE_POINTS: usize = 64;
@@ -16,7 +18,7 @@ pub const MAX_CURVES_IN_PATH: usize = 32;
 
 /// How a model curve is defined. Points are construction references, so a line between two
 /// vertices follows them.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, solidcraft_derive::Walk)]
 #[serde(tag = "curve", rename_all = "snake_case")]
 pub enum ModelCurveDef {
     /// A straight line from `start` to `end`.
@@ -26,6 +28,33 @@ pub enum ModelCurveDef {
     Spline { points: Vec<GeoRef> },
     /// The circular arc from `start` through `through` to `end`.
     Arc { start: GeoRef, through: GeoRef, end: GeoRef },
+    /// A helix about an axis: `radius`, and exactly two of `pitch`, `turns` and `height`.
+    /// `axis_ref` or `axis_point` sets the axis (as for a Coil); `base` is a point on the axis
+    /// where the helix starts axially. `clockwise` is left-handed winding; `start_angle` is
+    /// measured like a Coil's. Future taper / variable pitch ([#4735] upstream) will add fields here.
+    Helix {
+        base: GeoRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        axis_ref: Option<AxisRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        axis_point: Option<GeoRef>,
+        #[walk(length = "Radius")]
+        radius: Expr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Pitch")]
+        pitch: Option<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(unitless = "Turns")]
+        turns: Option<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Height")]
+        height: Option<Expr>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        clockwise: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(angle = "Start angle")]
+        start_angle: Option<Expr>,
+    },
 }
 
 impl ModelCurveDef {
@@ -35,6 +64,13 @@ impl ModelCurveDef {
             ModelCurveDef::Line { start, end } => vec![start, end],
             ModelCurveDef::Spline { points } => points.iter().collect(),
             ModelCurveDef::Arc { start, through, end } => vec![start, through, end],
+            ModelCurveDef::Helix { base, axis_point, .. } => {
+                let mut v = vec![base];
+                if let Some(p) = axis_point {
+                    v.push(p);
+                }
+                v
+            }
         }
     }
 
@@ -43,6 +79,13 @@ impl ModelCurveDef {
             ModelCurveDef::Line { start, end } => vec![start, end],
             ModelCurveDef::Spline { points } => points.iter_mut().collect(),
             ModelCurveDef::Arc { start, through, end } => vec![start, through, end],
+            ModelCurveDef::Helix { base, axis_point, .. } => {
+                let mut v = vec![base];
+                if let Some(p) = axis_point {
+                    v.push(p);
+                }
+                v
+            }
         }
     }
 
@@ -78,6 +121,20 @@ impl ModelCurveDef {
                 }
                 Ok(CurveShape::Arc { a, b, c })
             }
+            ModelCurveDef::Helix {
+                base,
+                axis_ref,
+                axis_point,
+                radius,
+                pitch,
+                turns,
+                height,
+                clockwise,
+                start_angle,
+            } => {
+                let geom = crate::curve_helix::build(ctx, base, axis_ref, axis_point, radius, pitch, turns, height, *clockwise, start_angle)?;
+                Ok(CurveShape::Helix { geom })
+            }
         }
     }
 }
@@ -99,6 +156,10 @@ pub enum CurveShape {
         b: Vec3,
         c: Vec3,
     },
+    /// An analytic helix (exact evaluation; STEP export fits a B-spline separately).
+    Helix {
+        geom: HelixGeometry,
+    },
 }
 
 impl CurveShape {
@@ -109,6 +170,42 @@ impl CurveShape {
             CurveShape::Line { a, b } => CurveShape::Line { a: p(*a)?, b: p(*b)? },
             CurveShape::Spline { fit } => CurveShape::Spline { fit: fit.iter().copied().map(p).collect::<Result<_>>()? },
             CurveShape::Arc { a, b, c } => CurveShape::Arc { a: p(*a)?, b: p(*b)?, c: p(*c)? },
+            CurveShape::Helix { geom } => {
+                let axis_origin = p(geom.axis_origin)?;
+                let axis_tip = p(Vec3::new(
+                    geom.axis_origin.x + geom.axis.x,
+                    geom.axis_origin.y + geom.axis.y,
+                    geom.axis_origin.z + geom.axis.z,
+                ))?;
+                let x_tip = p(Vec3::new(
+                    geom.axis_origin.x + geom.x_ref.x,
+                    geom.axis_origin.y + geom.x_ref.y,
+                    geom.axis_origin.z + geom.x_ref.z,
+                ))?;
+                let sub = |a: Vec3, b: Vec3| Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z);
+                let norm = |v: Vec3| {
+                    let l = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+                    if l > 1e-12 {
+                        Ok(Vec3::new(v.x / l, v.y / l, v.z / l))
+                    } else {
+                        Err(DocError::Invalid("helix axis".into()))
+                    }
+                };
+                let axis = norm(sub(axis_tip, axis_origin))?;
+                let x_ref = norm(sub(x_tip, axis_origin))?;
+                CurveShape::Helix {
+                    geom: HelixGeometry {
+                        axis_origin,
+                        axis,
+                        x_ref,
+                        radius: geom.radius,
+                        pitch: geom.pitch,
+                        turns: geom.turns,
+                        height: geom.height,
+                        clockwise: geom.clockwise,
+                    },
+                }
+            }
         })
     }
 
@@ -128,9 +225,9 @@ impl CurveShape {
                     angle: solidcraft_sketch::arc_sweep(&arc),
                 }]))
             }
-            CurveShape::Spline { .. } => {
-                Err(DocError::Invalid("not supported yet: a spline in a loft's centerline (it takes lines and arcs)".into()))
-            }
+            CurveShape::Spline { .. } | CurveShape::Helix { .. } => Err(DocError::Invalid(
+                "not supported yet: a helix or spline in a loft's centerline (it takes lines and arcs)".into(),
+            )),
         }
     }
 
@@ -146,6 +243,7 @@ impl CurveShape {
                 // The arc is the rational quadratic on [0, 1], from the start at 0 to the end at 1.
                 Ok(PathPiece::Segs(kernel::curve_path(&curve, [0.0, 1.0])?))
             }
+            CurveShape::Helix { geom } => Ok(PathPiece::Polyline(geom.samples())),
         }
     }
 }

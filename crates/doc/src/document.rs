@@ -5495,6 +5495,7 @@ impl FeatureKind {
             FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. }, .. } => "ModelLine",
             FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. }, .. } => "ModelSpline",
             FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. }, .. } => "ModelArc",
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Helix { .. }, .. } => "ModelHelix",
             FeatureKind::Move { .. } => "MoveFeature",
             FeatureKind::Scale { .. } => "ScaleFeature",
             FeatureKind::OffsetFace { .. } => "OffsetFacesFeature",
@@ -5721,8 +5722,12 @@ impl FeatureKind {
             "SplitFaceFeature" => "split_face",
             "ConstructionAxis" => "construction_axis",
             "ConstructionPoint" => "construction_point",
+<<<<<<< HEAD
             "CoordinateSystem" => "coordinate_system",
             "ModelLine" | "ModelSpline" | "ModelArc" => "model_curve",
+=======
+            "ModelLine" | "ModelSpline" | "ModelArc" | "ModelHelix" => "model_curve",
+>>>>>>> 363c3bb854 (Add helix model curve with analytic eval and STEP B-spline export)
             "MoveFeature" => "move",
             "ScaleFeature" => "scale",
             "OffsetFacesFeature" => "offset_face",
@@ -5849,6 +5854,7 @@ impl FeatureKind {
             FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Line { .. }, .. } => DefaultFeatureKind::Line,
             FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Spline { .. }, .. } => DefaultFeatureKind::Spline,
             FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Arc { .. }, .. } => DefaultFeatureKind::Arc,
+            FeatureKind::ModelCurve { def: crate::curve::ModelCurveDef::Helix { .. }, .. } => DefaultFeatureKind::Helix,
             FeatureKind::Move { .. } => DefaultFeatureKind::Move,
             FeatureKind::Scale { .. } => DefaultFeatureKind::Scale,
             FeatureKind::OffsetFace { .. } => DefaultFeatureKind::OffsetFace,
@@ -6007,6 +6013,7 @@ define_default_feature_kinds!(
     Line => ("Line", "feature_name.Line", Some("cmd.curve.line")),
     Spline => ("Spline", "feature_name.Spline", Some("cmd.curve.spline")),
     Arc => ("Arc", "feature_name.Arc", Some("cmd.curve.arc")),
+    Helix => ("Helix", "feature_name.Helix", Some("cmd.curve.helix")),
     Move => ("Move", "feature_name.Move", Some("ui.move")),
     Scale => ("Scale", "feature_name.Scale", Some("ui.scale")),
     OffsetFace => ("OffsetFace", "feature_name.OffsetFace", Some("cmd.solid_offset_face")),
@@ -6687,6 +6694,10 @@ pub struct Document {
     /// (`format/pending/certify-geometry.rs`); written only when on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub certify_geometry: bool,
+    /// Largest allowed deviation when a model helix is written to STEP as a fitted B-spline (mm).
+    /// When absent, [`crate::curve_helix::DEFAULT_HELIX_STEP_FIT_MM`] is used.
+    #[serde(default, skip_serializing_if = "is_default_helix_step_fit")]
+    pub helix_step_fit_tolerance_mm: f64,
     /// Design properties (project, author…) and other tools' data, kept as they are (#1015).
     #[serde(default, skip_serializing_if = "crate::Metadata::is_empty")]
     pub metadata: crate::Metadata,
@@ -7138,6 +7149,10 @@ fn default_units() -> String {
     "mm".into()
 }
 
+fn is_default_helix_step_fit(t: &f64) -> bool {
+    (*t - crate::curve_helix::DEFAULT_HELIX_STEP_FIT_MM).abs() <= 1e-12
+}
+
 impl Default for Document {
     fn default() -> Self {
         Document::new("Untitled")
@@ -7189,6 +7204,7 @@ impl Document {
             name: name.into(),
             units: default_units(),
             certify_geometry: false,
+            helix_step_fit_tolerance_mm: crate::curve_helix::DEFAULT_HELIX_STEP_FIT_MM,
             metadata: Default::default(),
             params: Vec::new(),
             text_params: Vec::new(),

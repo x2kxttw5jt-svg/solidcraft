@@ -24,6 +24,7 @@ solidcraft-feature-weld = { workspace = true }
 solidcraft-color = { workspace = true }
 solidcraft-geom = { workspace = true }
 solidcraft-kernel = { workspace = true }
+solidcore-step = { workspace = true }
 solidcraft-doc = { workspace = true }
 solidcraft-format = { workspace = true }
 # Signed provenance records in a design container (`src/design/provenance.rs`).

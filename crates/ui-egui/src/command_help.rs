@@ -67,6 +67,7 @@ pub const DOCUMENTED: &[&str] = &[
     "contact.enable_sets",
     "contact.list",
     "curve.arc",
+    "curve.helix",
     "curve.line",
     "curve.spline",
     "document.inspect",

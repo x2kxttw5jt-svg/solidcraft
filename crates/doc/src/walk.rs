@@ -866,15 +866,6 @@ impl Walk for crate::frame::MemberPair {
     }
 }
 
-impl Walk for crate::curve::ModelCurveDef {
-    fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
-        plane_exprs(self.refs(), f);
-    }
-    fn walk_exprs_mut<'a>(&'a mut self, f: &mut dyn FnMut(ExprItemMut<'a>)) {
-        plane_exprs_mut(self.refs_mut(), f);
-    }
-    construct_geometry!();
-}
 
 impl Walk for crate::curve_end::ModelCurveEndCondition {
     fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
