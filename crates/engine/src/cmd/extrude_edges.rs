@@ -97,12 +97,6 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
     let want_thin = p.get("thin").and_then(Value::as_bool) == Some(true);
     let want_surface = p.get("surface").and_then(Value::as_bool) == Some(true);
     let open = !closed;
-    if open && planar && !want_thin && !want_surface {
-        return Err(bad(
-            cmd,
-            "an open chain of edges needs a thin extrude (`thin: true`) or a surface extrude (`surface: true`); closed planar loops can make a solid",
-        ));
-    }
     let plane = if planar {
         support_plane(&mb.body, &chain, cmd)?
     } else {

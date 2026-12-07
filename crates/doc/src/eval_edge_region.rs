@@ -4,7 +4,7 @@ use solidcore_record::Vec3;
 use crate::{DocError, Document, Extent, Feature, ModelState, ProfileSel, Position, Result};
 use solidcraft_geom::PlaneGeom;
 
-use crate::eval::{constructor_profile_in_frame, extent_sides, require_sketch, val};
+use crate::eval::{constructor_profile_in_frame, extent_sides, require_sketch, resolve_extrude_along, val};
 use crate::expr::Kind;
 use crate::lineage::Traced;
 use crate::kernel;
@@ -26,8 +26,8 @@ fn planar_chain(body: &solidcraft_kernel::Body, chain: &[(usize, bool)]) -> bool
     body.planar_edges(&plane, &edges).into_iter().all(|pieces| pieces.is_some())
 }
 
-/// When the profile is a non-planar chain of model edges, build the tool with a region sweep or a
-/// ruled sheet. Planar chains return `None` so the sketch extrude runs unchanged.
+/// When the profile is a chain of model edges, build the tool with a region sweep or a ruled sheet.
+/// Planar closed loops with an enclosed region return `None` so the sketch extrude runs unchanged.
 pub(super) fn try_nonplanar_edge_extrude(
     doc: &Document,
     vals: &std::collections::BTreeMap<String, crate::expr::Value>,
@@ -48,8 +48,18 @@ pub(super) fn try_nonplanar_edge_extrude(
     let mb = st.body(profile_body).ok_or_else(|| DocError::Invalid(format!("no body `{profile_body}`")))?;
     let points: Vec<Vec3> = profile_edges.iter().map(|p| p.0).collect();
     let chain = kernel::chain(&mb.body, &points).map_err(|e| DocError::Invalid(e.to_string()))?;
-    if planar_chain(&mb.body, &chain) {
-        return Ok(None);
+    let closed = kernel::chain_closes(&mb.body, &chain);
+    let planar = planar_chain(&mb.body, &chain);
+    let region = if closed {
+        Some(kernel::region_faces(mb.body.record(), &chain, profile_region_flip).map_err(|e| DocError::Invalid(e.to_string()))?)
+    } else {
+        None
+    };
+    if planar {
+        let region_fills = region.as_ref().is_some_and(|r| !r.is_empty());
+        if !closed || region_fills {
+            return Ok(None);
+        }
     }
     let ss = constructor_profile_in_frame(doc, require_sketch(doc, st, sketch, "sketch")?, f)?;
     let d = val(vals, &extent.distance, Kind::Length)?;
@@ -59,10 +69,13 @@ pub(super) fn try_nonplanar_edge_extrude(
     if b < a {
         n = -n;
     }
+    if let Some(along) = &extent.along {
+        let run = resolve_extrude_along(doc, vals, st, f.component, along, n)?;
+        n = run.u;
+    }
     let distance = (b - a).abs() + off;
-    let closed = kernel::chain_closes(&mb.body, &chain);
-    let region = kernel::region_faces(mb.body.record(), &chain, profile_region_flip).map_err(|e| DocError::Invalid(e.to_string()))?;
-  if surface || !closed || region.is_empty() {
+    let region_empty = region.as_ref().is_none_or(|r| r.is_empty());
+    if surface || !closed || region_empty {
         let sheet = kernel::extrude_edge_chain_sheet(&points, &mb.body, n, distance).map_err(|e| DocError::Invalid(e.to_string()))?;
         return Ok(Some(vec![Traced::unnamed(sheet)]));
     }

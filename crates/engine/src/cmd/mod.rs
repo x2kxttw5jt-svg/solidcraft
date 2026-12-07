@@ -139,6 +139,7 @@ pub(crate) use features::copy_pairs_for;
 pub(crate) use features::copy_sources_of;
 pub(crate) use features::edge_ref_form;
 pub(crate) use features::explicit_plane;
+pub use features::extrude_axis;
 pub use features::extrude_reach;
 pub use features::feature_to_object_target;
 pub use features::head_counterbore;
