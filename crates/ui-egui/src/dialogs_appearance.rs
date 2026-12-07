@@ -386,7 +386,7 @@ fn stroke_weight_param(k: &Ap) -> Option<Value> {
 fn run_assign(app: &mut SolveApp, k: &Ap, p: Value) -> Result<(), String> {
     if k.curves {
         if k.sketch_curves {
-            if p.get("color").is_some() && !p.get("color").unwrap().is_null() {
+            if p.get("color").is_some_and(|c| !c.is_null()) {
                 let sketch = p.get("sketch").cloned();
                 let _ = app.run("sketch.options", json!({"custom_curve_colours": true, "sketch": sketch}));
             }

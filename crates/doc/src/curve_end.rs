@@ -1,4 +1,4 @@
-//! Model-curve end conditions (G0, G1, G2) and corner reference picking (NX-style).
+//! Model-curve end conditions (G0, G1, G2) and corner reference picking.
 //!
 //! A vertex snap alone is G0 only. G1 and G2 require an explicit reference (edge, curve, or face
 //! at the corner). The UI pre-fills the reference whose tangent at the vertex best matches the
@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 
 use crate::construct::GeoRef;
 
@@ -126,7 +126,7 @@ fn unit_tangent(v: Vec3) -> Option<Vec3> {
 }
 
 /// Index of the candidate whose tangent at the vertex best aligns with `curve_leave_tangent`
-/// (NX-style default when turning on G1/G2 at a corner).
+/// (the default when turning on G1/G2 at a corner).
 pub fn best_aligned_reference_index(curve_leave_tangent: Vec3, candidates: &[EndReferenceCandidate]) -> Option<usize> {
     let leave = unit_tangent(curve_leave_tangent)?;
     let mut best = None;

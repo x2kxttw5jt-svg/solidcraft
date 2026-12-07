@@ -4,11 +4,11 @@
 
 use egui::Pos2;
 use serde_json::{Map, Value, json};
-use solidcore_record::{Plane, Vec3};
 use solidcraft_engine::Sel;
 use solidcraft_engine::Session;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_kernel::api::record::{Plane, Vec3};
 
 use crate::SolveApp;
 use crate::dialogs::tool_body::{ToolBody, render};
@@ -47,9 +47,9 @@ pub(crate) fn work_plane(app: &SolveApp) -> Plane {
     }
     let back = app.cam.back();
     if back.z.abs() > 1.0 - 1e-6 {
-        return plane_by_name(&app.session, "XY").unwrap_or_else(|| Plane::named("XY").expect("XY plane"));
+        return plane_by_name(&app.session, "XY").unwrap_or(Plane::XY);
     }
-    Plane::from_normal(app.cam.target, back).unwrap_or_else(|| Plane::named("XY").expect("XY plane"))
+    Plane::from_normal(app.cam.target, back).unwrap_or(Plane::XY)
 }
 
 fn sketch_no_snap(app: &SolveApp) -> bool {

@@ -1,4 +1,4 @@
-//! NX-style chain-between: shortest paths between two seed picks on a body.
+//! Chain between: shortest paths between two seed picks on a body.
 
 use serde::{Deserialize, Serialize};
 use solidcraft_kernel::api::record::Vec3;

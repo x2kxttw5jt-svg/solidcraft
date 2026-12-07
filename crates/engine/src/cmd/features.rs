@@ -313,7 +313,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         )),
     CommandSpec::new("solid.pattern.point_csys", "Pattern by Point / CSYS", crate::checked!("solid.pattern.point_csys", pattern_point_csys)).begins_edit()
         .at("SOLID", "CREATE")
-        .icon("pattern_rectangular")
+        .icon("pattern_rect")
         .output(output_schema_for::<PatternResult>)
         .params(concat!(
             "features: [names] | bodies: [names]; ",

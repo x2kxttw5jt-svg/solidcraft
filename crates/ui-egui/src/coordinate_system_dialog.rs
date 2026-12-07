@@ -1,4 +1,4 @@
-//! Coordinate System dialog: NX-style Type row and per-method picks (#14644).
+//! Coordinate System dialog: a Type row and per-method picks (#14644).
 
 use crate::SolveApp;
 use crate::dialogs::tool_body::{PickLayout, ToolBody, picks_range, render};
@@ -8,7 +8,7 @@ use crate::tool_form::Field;
 use serde_json::{Value, json};
 
 /// Types in PR A (core). Dynamic and Offset CSYS come in a stacked follow-up.
-pub const TYPES: [&str; 11] = [
+pub const TYPES: &[&str] = &[
     "Inferred",
     "Dynamic",
     "Offset CSYS",
@@ -125,7 +125,7 @@ pub fn type_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
     }
     let current = method_id(d);
     let mut ty = current.min(TYPES.len() - 1);
-    render(host, [Field::choice("csys_type", "Type", &mut ty, &TYPES)]);
+    render(host, [Field::choice("csys_type", "Type", &mut ty, TYPES)]);
     if ty != current {
         d.extra.insert("csys_type".into(), json!(ty));
         rebuild(d, ty);

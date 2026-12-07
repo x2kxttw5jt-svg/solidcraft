@@ -1,4 +1,4 @@
-//! Coordinate system definitions (#14644): NX-style methods, resolved to a right-handed frame.
+//! Coordinate system definitions (#14644): by method, resolved to a right-handed frame.
 
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
@@ -35,7 +35,7 @@ fn zero_point_expr() -> PointExpr {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, solidcraft_derive::Walk)]
 #[serde(tag = "method", rename_all = "snake_case")]
 pub enum CsysMethod {
-    /// NX Inferred: derive origin and axes from whatever geometry is selected (default for new CSYS).
+    /// Inferred: derive origin and axes from whatever geometry is selected (default for new CSYS).
     Inferred {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         selection: Vec<GeoRef>,

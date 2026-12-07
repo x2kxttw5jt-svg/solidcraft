@@ -1,4 +1,4 @@
-//! Associative face selection rules (NX-style face rule): seed face picks re-expand on rebuild.
+//! Associative face selection rules (face rule): seed face picks re-expand on rebuild.
 
 use serde::{Deserialize, Serialize};
 use solidcraft_kernel::api::record::Vec3;

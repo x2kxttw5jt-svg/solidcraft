@@ -1,4 +1,4 @@
-//! Associative edge and curve chain rules (NX-style selection intent): a rule plus seed picks,
+//! Associative edge and curve chain rules (selection intent): a rule plus seed picks,
 //! re-expanded on each feature evaluation instead of freezing every edge of the chain.
 
 use serde::{Deserialize, Serialize};

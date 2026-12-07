@@ -51,7 +51,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("curve.helix", "3D Helix", crate::checked!("curve.helix", helix))
         .begins_edit()
         .at("SOLID", "CONSTRUCT")
-        .icon("helix")
+        .icon("coil")
         .contract(&HELIX_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params(

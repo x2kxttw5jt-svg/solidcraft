@@ -137,7 +137,7 @@ pub const CLOUD_POINTS: Accept = 262144;
 /// only those, `Dialog::candidate_on`).
 pub const AXIS_PICKS: Accept = AXES | EDGES | FACES;
 
-/// Which NX-style chain rule bars an input's selection step shows (`edge_chain_bar`).
+/// Which chain rule bars an input's selection step shows (`edge_chain_bar`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChainRuleCaps {
     pub curve: bool,

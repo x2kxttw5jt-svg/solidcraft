@@ -17,7 +17,7 @@ pub(crate) struct State {
     pub top_bar_overlays: [Option<Rect>; 3],
     /// Actual workspace overlays above the panel host.
     pub workspace_panels: std::collections::BTreeMap<&'static str, Rect>,
-    /// Last frame's NX curve/face rule bar card (viewport runs before the bar is laid out).
+    /// Last frame's curve/face rule bar card (viewport runs before the bar is laid out).
     pub chain_rule_bar_rect: Option<Rect>,
     pub browser: Option<Rect>,
     pub history: Option<Rect>,

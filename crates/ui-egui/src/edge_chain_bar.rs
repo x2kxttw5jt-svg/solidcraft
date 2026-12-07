@@ -1,4 +1,4 @@
-//! NX-style curve rule and face rule pickers over the viewport while a chaining command is active.
+//! Curve rule and face rule pickers over the viewport while a chaining command is active.
 use crate::{SolveApp, dialogs::Kind, selection::ChainRuleCaps, ui_kit};
 use egui::{Align2, Pos2, Rect};
 use serde_json::{Map, Value, json};
@@ -151,7 +151,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let free = content;
     let ctx = ui.ctx().clone();
     let (input, mut curve_segment, mut face_segment, mut chain_between_on, mut chain_between_alt, status_hint, dual) = {
-        let d = app.dialog.as_ref().expect("bar implies dialog");
+        let Some(d) = app.dialog.as_ref() else { return };
         let input = d.active;
         let dual = caps.curve && caps.face;
         (
@@ -166,7 +166,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     };
     let scenario_curve = "chain:curve-intent";
     let scenario_face = "chain:face-intent";
-    let d = app.dialog.as_ref().expect("bar implies dialog");
+    let Some(d) = app.dialog.as_ref() else { return };
     let curve_segments: Vec<ui_kit::IconSegment> =
         CURVE_SEGMENTS.iter().map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
     let curve_states: Vec<bool> = CURVE_SEGMENTS.iter().map(|(_, _, _, on)| !on).collect();

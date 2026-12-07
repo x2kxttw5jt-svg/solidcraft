@@ -2121,7 +2121,7 @@ pub enum FeatureKind {
     ConstructionPoint {
         def: PointDef,
     },
-    /// A coordinate system (#14644): NX-style definition in `method`, evaluated each rebuild.
+    /// A coordinate system (#14644): its definition in `method`, evaluated each rebuild.
     /// Its origin, axes and planes are datums (`DatumRef` with `DatumSource::Frame`).
     CoordinateSystem {
         #[serde(flatten)]

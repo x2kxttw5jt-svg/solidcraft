@@ -1,7 +1,7 @@
 //! Non-planar model-edge extrudes: region sweep solids and ruled sheet bodies.
 
 use crate::{DocError, Document, Extent, Feature, ModelState, Position, ProfileSel, Result};
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 use solidcraft_geom::PlaneGeom;
 
 use crate::eval::{constructor_profile_in_frame, extent_sides, require_sketch, resolve_extrude_along, val};

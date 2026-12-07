@@ -4,6 +4,7 @@
 //! the Curves folder; a double-click opens it again to edit its curves.
 
 use crate::SolveApp;
+use crate::i18n::LocaleNames as _;
 use serde_json::json;
 
 /// The 3D sketch tool a Curves tab button runs.
