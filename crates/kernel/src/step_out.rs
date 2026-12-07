@@ -308,7 +308,12 @@ mod tests {
                 wire_curves: Vec::new(),
                 children: vec![(1, shift, "Pin:1".into()), (1, rot90, "Pin:2".into())],
             },
-            ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }], wire_curves: Vec::new(), children: vec![] },
+            ExportProduct {
+                name: "Pin".into(),
+                bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }],
+                wire_curves: Vec::new(),
+                children: vec![],
+            },
         ];
         let text = step_export_products(&products, 0, &StepHeader { file_name: "a.step".into(), ..Default::default() }).unwrap();
         step_validate(&text).unwrap();
@@ -339,7 +344,12 @@ mod tests {
         let scaled = [[2.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4]];
         let bad = vec![
             ExportProduct { name: "A".into(), bodies: vec![], wire_curves: Vec::new(), children: vec![(1, scaled, String::new())] },
-            ExportProduct { name: "B".into(), bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }], wire_curves: Vec::new(), children: vec![] },
+            ExportProduct {
+                name: "B".into(),
+                bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }],
+                wire_curves: Vec::new(),
+                children: vec![],
+            },
         ];
         assert!(step_export_products(&bad, 0, &StepHeader::default()).is_err());
     }

@@ -7,11 +7,11 @@ use std::f64::consts::TAU;
 
 use crate::walk::Vec3;
 
+use crate::Expr;
 use crate::construct::{self, Ctx, GeoRef};
 use crate::document::AxisRef;
-use crate::expr::Kind;
-use crate::Expr;
 use crate::eval::{construction_axis_in, point, val};
+use crate::expr::Kind;
 use crate::{DocError, Result};
 
 /// Default STEP B-spline fit tolerance for helix export (mm).
@@ -76,18 +76,9 @@ impl HelixGeometry {
         let cross = |a: Vec3, b: Vec3| Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
         let y_ref = cross(self.axis, self.x_ref);
         Vec3::new(
-            self.axis_origin.x
-                + self.x_ref.x * (self.radius * theta.cos())
-                + y_ref.x * (self.radius * theta.sin())
-                + self.axis.x * h,
-            self.axis_origin.y
-                + self.x_ref.y * (self.radius * theta.cos())
-                + y_ref.y * (self.radius * theta.sin())
-                + self.axis.y * h,
-            self.axis_origin.z
-                + self.x_ref.z * (self.radius * theta.cos())
-                + y_ref.z * (self.radius * theta.sin())
-                + self.axis.z * h,
+            self.axis_origin.x + self.x_ref.x * (self.radius * theta.cos()) + y_ref.x * (self.radius * theta.sin()) + self.axis.x * h,
+            self.axis_origin.y + self.x_ref.y * (self.radius * theta.cos()) + y_ref.y * (self.radius * theta.sin()) + self.axis.y * h,
+            self.axis_origin.z + self.x_ref.z * (self.radius * theta.cos()) + y_ref.z * (self.radius * theta.sin()) + self.axis.z * h,
         )
     }
 
@@ -190,10 +181,7 @@ pub fn build(
     }
     let (pitch, turns, height) = read_size(ctx.vals, pitch, turns, height)?;
     if turns > solidcraft_kernel::MAX_HELIX_TURNS {
-        return Err(DocError::Invalid(format!(
-            "turns must be at most {} (the kernel limit for a helix)",
-            solidcraft_kernel::MAX_HELIX_TURNS
-        )));
+        return Err(DocError::Invalid(format!("turns must be at most {} (the kernel limit for a helix)", solidcraft_kernel::MAX_HELIX_TURNS)));
     }
     let a0 = match start_angle {
         Some(e) => val(ctx.vals, e.as_str(), Kind::Angle)?,
@@ -208,11 +196,7 @@ pub fn build(
     let sub = |a: Vec3, b: Vec3| Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z);
     let normalized = |v: Vec3| {
         let l = len(v);
-        if l <= 1e-12 {
-            None
-        } else {
-            Some(scale(v, 1.0 / l))
-        }
+        if l <= 1e-12 { None } else { Some(scale(v, 1.0 / l)) }
     };
     let x0 = if len(cross(axis, x_axis)) > 1e-6 {
         normalized(sub(x_axis, scale(axis, dot(axis, x_axis) / dot(axis, axis))))

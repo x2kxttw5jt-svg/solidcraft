@@ -866,7 +866,6 @@ impl Walk for crate::frame::MemberPair {
     }
 }
 
-
 impl Walk for crate::curve_end::ModelCurveEndCondition {
     fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
         plane_exprs(vec![&self.anchor], f);

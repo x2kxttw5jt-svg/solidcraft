@@ -7,7 +7,7 @@ mod tests {
     use solidcore_step::wireframe::WireShape;
     use solidcore_step::wireframe_helix::helix_wire_shape;
 
-    use crate::{step_import, step_out::step_export_products_with_curves, ExportWireCurve, StepHeader};
+    use crate::{ExportWireCurve, StepHeader, step_import, step_out::step_export_products_with_curves};
 
     fn helix_point(radius: f64, height: f64, turns: f64, t: f64, right_handed: bool) -> [f64; 3] {
         let wind = if right_handed { 1.0 } else { -1.0 };

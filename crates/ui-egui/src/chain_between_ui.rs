@@ -2,10 +2,10 @@
 
 use crate::dialogs::{self, Dialog, Kind};
 use crate::selection::ChainRuleCaps;
-use solidcraft_kernel::api::record::Vec3;
-use solidcraft_engine::Sel;
 use serde_json::{Map, Value, json};
+use solidcraft_engine::Sel;
 use solidcraft_engine::Session;
+use solidcraft_kernel::api::record::Vec3;
 
 pub(crate) fn is_on(d: &Dialog) -> bool {
     d.extra.get("chain_between_on").and_then(Value::as_bool).unwrap_or(false)
@@ -15,11 +15,7 @@ pub(crate) fn status_hint(d: &Dialog) -> &'static str {
     if !is_on(d) {
         return "ui.chain_between_off_tip";
     }
-    if d.extra.contains_key("chain_between_start") {
-        "ui.chain_between_pick_end"
-    } else {
-        "ui.chain_between_pick_start"
-    }
+    if d.extra.contains_key("chain_between_start") { "ui.chain_between_pick_end" } else { "ui.chain_between_pick_start" }
 }
 
 pub(crate) fn alt_path(d: &Dialog) -> bool {
@@ -123,23 +119,14 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
         let b = world.body(body.as_str())?;
         let rule = curve_rule(d);
         let (a, bpt) = endpoints(start, end)?;
-        let indices = solidcraft_engine::doc::edge_chain_between(
-            &b.body,
-            a,
-            bpt,
-            rule,
-            solidcraft_engine::doc::EdgeChainOptions::default(),
-            alt_path(d),
-        )
-        .ok()?;
+        let indices =
+            solidcraft_engine::doc::edge_chain_between(&b.body, a, bpt, rule, solidcraft_engine::doc::EdgeChainOptions::default(), alt_path(d))
+                .ok()?;
         return Some(
             indices
                 .into_iter()
                 .filter_map(|i| {
-                    solidcraft_kernel::edge_middle(&b.body, i)
-                        .ok()
-                        .flatten()
-                        .map(|point| Sel::Edge { body: body.clone(), index: i, point })
+                    solidcraft_kernel::edge_middle(&b.body, i).ok().flatten().map(|point| Sel::Edge { body: body.clone(), index: i, point })
                 })
                 .collect(),
         );
@@ -154,12 +141,7 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
         let rule = face_rule(d);
         let (a, bpt) = endpoints(start, end)?;
         let faces = solidcraft_engine::doc::face_chain_between(b, a, bpt, rule, alt_path(d)).ok()?;
-        return Some(
-            faces
-                .into_iter()
-                .map(|(index, point)| Sel::Face { body: body.clone(), index, point })
-                .collect(),
-        );
+        return Some(faces.into_iter().map(|(index, point)| Sel::Face { body: body.clone(), index, point }).collect());
     }
     None
 }

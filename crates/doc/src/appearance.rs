@@ -238,12 +238,7 @@ impl Appearances {
 
     /// Bound bulk appearance operations, including designs read from untrusted files.
     pub fn check_budget(&self) -> crate::Result<()> {
-        let count = self
-            .bodies
-            .len()
-            .saturating_add(self.faces.len())
-            .saturating_add(self.components.len())
-            .saturating_add(self.construction.len());
+        let count = self.bodies.len().saturating_add(self.faces.len()).saturating_add(self.components.len()).saturating_add(self.construction.len());
         if count > 100_000 {
             return Err(crate::DocError::Invalid("at most 100000 appearance overrides can be processed".into()));
         }

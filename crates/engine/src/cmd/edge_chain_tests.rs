@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 //! Associative edge chain rules on commands and evaluation.
 
-use serde_json::json;
 use crate::Session;
+use serde_json::json;
 
 fn run(s: &mut Session, command: &str, params: serde_json::Value) -> serde_json::Value {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"))
@@ -19,16 +19,10 @@ fn associative_sweep_path_matches_explicit_edge_list() {
     }
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Prof"}));
     run(&mut s, "sketch.circle", json!({"center": [0, 0], "radius": 2, "id": "c"}));
-    let explicit: Vec<[f64; 3]> = [
-        [20.0, 0.0, 10.0],
-        [40.0, 10.0, 10.0],
-        [20.0, 20.0, 10.0],
-        [0.0, 10.0, 10.0],
-        [20.0, 0.0, 10.0],
-    ]
-    .into_iter()
-    .chain([[20.0, -4.0, 10.0], [20.0, 0.0, 10.0]])
-    .collect();
+    let explicit: Vec<[f64; 3]> = [[20.0, 0.0, 10.0], [40.0, 10.0, 10.0], [20.0, 20.0, 10.0], [0.0, 10.0, 10.0], [20.0, 0.0, 10.0]]
+        .into_iter()
+        .chain([[20.0, -4.0, 10.0], [20.0, 0.0, 10.0]])
+        .collect();
     run(
         &mut s,
         "solid.sweep",

@@ -84,12 +84,8 @@ pub fn face_chain_between(mb: &ModelBody, start: Vec3, end: Vec3, rule: FaceChai
     Ok(path
         .into_iter()
         .map(|f| {
-            let point = [start, end]
-                .iter()
-                .chain(samples.iter())
-                .find(|p| crate::appearance::face_index_at(mb, **p) == Some(f))
-                .copied()
-                .unwrap_or(start);
+            let point =
+                [start, end].iter().chain(samples.iter()).find(|p| crate::appearance::face_index_at(mb, **p) == Some(f)).copied().unwrap_or(start);
             (f, point)
         })
         .collect())
@@ -98,7 +94,7 @@ pub fn face_chain_between(mb: &ModelBody, start: Vec3, end: Vec3, rule: FaceChai
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_kernel::{box_solid, edge_at_pick, Body};
+    use solidcraft_kernel::{Body, box_solid, edge_at_pick};
 
     fn top_rim_pick(body: &Body) -> Vec3 {
         let z = Vec3::new(5.0, 5.0, 10.0);
@@ -131,14 +127,7 @@ mod tests {
     fn face_chain_between_opposite_sides_of_a_box() {
         let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
         let mb = ModelBody::new("B".into(), body, 0);
-        let path = face_chain_between(
-            &mb,
-            Vec3::new(10.0, 5.0, 5.0),
-            Vec3::new(5.0, 10.0, 5.0),
-            FaceChainRule::Adjacent,
-            false,
-        )
-        .unwrap();
+        let path = face_chain_between(&mb, Vec3::new(10.0, 5.0, 5.0), Vec3::new(5.0, 10.0, 5.0), FaceChainRule::Adjacent, false).unwrap();
         assert!(path.len() >= 2, "expected at least start and end faces, got {path:?}");
     }
 }

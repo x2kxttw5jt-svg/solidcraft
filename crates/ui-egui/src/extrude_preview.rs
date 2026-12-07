@@ -244,9 +244,7 @@ fn prepare(app: &SolveApp, inputs: &[Sel], params: &Value) -> Option<Cached> {
             let sides = walls(&edges, sketch.plane.normal(), &|_| true)?;
             surfaces.push(Surface { normal: sketch.plane.normal(), triangles, edges, sides });
         }
-    } else if inputs.iter().all(|input| matches!(input, Sel::Edge { .. }))
-        && solidcraft_engine::extrude_axis(&app.session, params).is_some()
-    {
+    } else if inputs.iter().all(|input| matches!(input, Sel::Edge { .. })) && solidcraft_engine::extrude_axis(&app.session, params).is_some() {
         let (_, axis) = solidcraft_engine::extrude_axis(&app.session, params)?;
         let mut edges = Vec::new();
         for input in inputs {

@@ -620,12 +620,8 @@ pub fn groups(tab: &str, panel: &str) -> &'static [CommandGroup] {
             },
             CommandGroup { label: "ui.construct_frames", ids: &["construct.coordinate_system"] },
         ],
-        ("CURVES", "CREATE") => &[
-            CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline"] },
-        ],
-        ("CURVES", "EDIT") => &[
-            CommandGroup { label: "ui.curves_edit_appearance", ids: &["curve.set_color"] },
-        ],
+        ("CURVES", "CREATE") => &[CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline"] }],
+        ("CURVES", "EDIT") => &[CommandGroup { label: "ui.curves_edit_appearance", ids: &["curve.set_color"] }],
         ("MODEL", "MODIFY") => &[
             CommandGroup { label: "Edges", ids: &["solid.fillet", "solid.chamfer", "solid.vertex_chamfer"] },
             CommandGroup {
@@ -817,18 +813,8 @@ pub const SECTIONS: &[Section] = &[
             // Helix: insert CURVES_HELIX_COMMAND here when curve.helix lands.
         ],
     },
-    Section {
-        tab: "CURVES",
-        panel: "EDIT",
-        promoted: 1,
-        ids: &["curve.set_color"],
-    },
-    Section {
-        tab: "CURVES",
-        panel: "ANALYZE",
-        promoted: 2,
-        ids: &["inspect.measure", "inspect.measure_feature"],
-    },
+    Section { tab: "CURVES", panel: "EDIT", promoted: 1, ids: &["curve.set_color"] },
+    Section { tab: "CURVES", panel: "ANALYZE", promoted: 2, ids: &["inspect.measure", "inspect.measure_feature"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
     // the right as FINISH SKETCH is. The next group comes after it when both show.
     Section { tab: "MODEL", panel: "ACTIVE COMPONENT", promoted: 1, ids: &["component.activate.parent"] },
@@ -2551,10 +2537,7 @@ mod tests {
             assert_eq!(cmds.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), expected);
         }
         let (arrange, _) = layout("MODEL", "ARRANGE", &specs).unwrap();
-        assert!(
-            arrange.iter().any(|c| c.id == "solid.pattern.point_csys"),
-            "ARRANGE must list solid.pattern.point_csys"
-        );
+        assert!(arrange.iter().any(|c| c.id == "solid.pattern.point_csys"), "ARRANGE must list solid.pattern.point_csys");
         for (tab, panel, id) in [
             ("MODEL", "CREATE", "plastic.boss"),
             ("INSERT", "FILES", "component.insert_design"),

@@ -28,8 +28,6 @@ pub use solidcraft_ui_kit::app_bar;
 pub use solidcraft_ui_kit::blur;
 pub mod bom_panel;
 mod boundary_curves;
-mod coordinate_system_color;
-mod coordinate_system_dialog;
 pub mod broken_view_preview;
 pub mod browser;
 pub mod browser_canvas;
@@ -42,6 +40,7 @@ mod browser_search_tests;
 mod brush_3d;
 pub mod canvas;
 mod card_resize;
+mod chain_between_ui;
 pub mod cli_link;
 #[cfg(test)]
 mod colour_tokens_tests;
@@ -60,6 +59,8 @@ mod control_joint_drive;
 mod control_joint_pose;
 mod control_params;
 pub mod control_switch;
+mod coordinate_system_color;
+mod coordinate_system_dialog;
 pub mod crash_ui;
 mod curve_sketch;
 pub mod deferred;
@@ -70,8 +71,6 @@ pub mod design_tab_prefs;
 pub mod design_view_ui;
 mod dialog_descriptor;
 mod dialog_drag_undo;
-mod chain_between_ui;
-mod edge_chain_bar;
 pub mod dialogs;
 pub mod dialogs_appearance;
 pub mod dialogs_assembly;
@@ -122,6 +121,7 @@ pub mod documents;
 pub mod drag_extrude;
 pub mod drag_snap;
 pub mod easyprint_ui;
+mod edge_chain_bar;
 pub mod edit_clipboard;
 pub mod edit_in_place;
 pub mod end_plate_canvas;
@@ -352,14 +352,13 @@ pub mod prefs_notice;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ui_surfaces;
 pub use solidcraft_ui_kit::prefs_window;
+mod model_curve_color;
+mod model_curve_pick;
 #[cfg(test)]
 mod preselect_tests;
 pub mod preview;
 #[cfg(test)]
 mod preview_placement_tests;
-mod model_curve_color;
-mod sketch_curve_appearance;
-mod model_curve_pick;
 mod primitive_placement;
 #[cfg(test)]
 mod primitive_units_tests;
@@ -378,6 +377,7 @@ pub mod resume_ui;
 mod revolve_edit_tests;
 #[cfg(test)]
 mod revolve_manipulator_tests;
+mod sketch_curve_appearance;
 pub use solidcraft_ui_kit::ribbon;
 #[cfg(test)]
 mod round_pick_tests;

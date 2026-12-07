@@ -515,24 +515,12 @@ fn point_expr_triple(p: &Value, cmd: &str, key: &str, unit: &str) -> Result<soli
             _ => Err(bad(cmd, format!("`{key}[{i}]` must be a number or expression"))),
         }
     };
-    Ok([
-        solidcraft_doc::Expr::new(item(&arr[0], 0)?),
-        solidcraft_doc::Expr::new(item(&arr[1], 1)?),
-        solidcraft_doc::Expr::new(item(&arr[2], 2)?),
-    ])
+    Ok([solidcraft_doc::Expr::new(item(&arr[0], 0)?), solidcraft_doc::Expr::new(item(&arr[1], 1)?), solidcraft_doc::Expr::new(item(&arr[2], 2)?)])
 }
 
 fn csys_offset_values(p: &Value, cmd: &str) -> Result<solidcraft_doc::csys::CsysOffsetValues> {
-    let translate = if p.get("translate").is_some() {
-        point_expr_triple(p, cmd, "translate", "mm")?
-    } else {
-        solidcraft_doc::point_expr(Vec3::ZERO)
-    };
-    let rotate = if p.get("rotate").is_some() {
-        point_expr_triple(p, cmd, "rotate", "deg")?
-    } else {
-        solidcraft_doc::point_expr(Vec3::ZERO)
-    };
+    let translate = if p.get("translate").is_some() { point_expr_triple(p, cmd, "translate", "mm")? } else { solidcraft_doc::point_expr(Vec3::ZERO) };
+    let rotate = if p.get("rotate").is_some() { point_expr_triple(p, cmd, "rotate", "deg")? } else { solidcraft_doc::point_expr(Vec3::ZERO) };
     Ok(solidcraft_doc::csys::CsysOffsetValues { translate, rotate })
 }
 
@@ -546,7 +534,7 @@ fn geo_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<GeoRef>>
 fn csys_method(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc::csys::CsysMethod> {
     use solidcraft_doc::csys::CsysMethod;
     let name = p.get("method").and_then(Value::as_str);
-  let legacy = name.is_none() && p.get("origin").is_some();
+    let legacy = name.is_none() && p.get("origin").is_some();
     match name {
         None if !legacy => Ok(CsysMethod::Inferred { selection: geo_list(s, p, cmd, "selection").unwrap_or_default() }),
         None | Some("z_axis_x_axis_origin") => {
@@ -601,14 +589,8 @@ fn csys_method(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc::csys
             z_plane: geo(s, p.get("z_plane"), cmd, "z_plane")?,
         }),
         Some("object_csys") => Ok(CsysMethod::ObjectCsys { object: geo(s, p.get("object"), cmd, "object")? }),
-        Some("dynamic") => Ok(CsysMethod::Dynamic {
-            reference: csys_reference(p, cmd)?.map(Into::into),
-            offset: csys_offset_values(p, cmd)?,
-        }),
-        Some("offset_csys") => Ok(CsysMethod::OffsetCsys {
-            reference: csys_reference(p, cmd)?.map(Into::into),
-            offset: csys_offset_values(p, cmd)?,
-        }),
+        Some("dynamic") => Ok(CsysMethod::Dynamic { reference: csys_reference(p, cmd)?.map(Into::into), offset: csys_offset_values(p, cmd)? }),
+        Some("offset_csys") => Ok(CsysMethod::OffsetCsys { reference: csys_reference(p, cmd)?.map(Into::into), offset: csys_offset_values(p, cmd)? }),
         Some("absolute") => Ok(CsysMethod::Absolute),
         Some(other) => Err(bad(cmd, format!("unknown `method` `{other}`"))),
     }

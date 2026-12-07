@@ -5,16 +5,14 @@ use serde_json::json;
 use crate::Session;
 use solidcraft_viewport::Rgb;
 
-use crate::view::{colors, sketch_lines, Palette};
+use crate::view::{Palette, colors, sketch_lines};
 
 fn run(s: &mut Session, id: &str, p: serde_json::Value) -> serde_json::Value {
     s.execute(id, &p).unwrap()
 }
 
 fn custom_flag(s: &mut Session, sketch: u64) -> bool {
-    run(s, "sketch.options", json!({"sketch": sketch}))["options"]["custom_curve_colours"]
-        .as_bool()
-        .unwrap()
+    run(s, "sketch.options", json!({"sketch": sketch}))["options"]["custom_curve_colours"].as_bool().unwrap()
 }
 
 #[test]

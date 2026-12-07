@@ -4,20 +4,14 @@
 mod tests {
     use solidcore_step::wireframe::{StepCurveFont, WireShape};
 
-    use crate::{step_import, step_out::step_export_products_with_curves, ExportBody, ExportWireCurve as KernelWire, StepHeader};
+    use crate::{ExportBody, ExportWireCurve as KernelWire, StepHeader, step_import, step_out::step_export_products_with_curves};
 
     fn header() -> StepHeader {
         StepHeader { file_name: "wire.step".into(), ..StepHeader::default() }
     }
 
     fn line_wire(font: StepCurveFont, width_mm: f64, color: Option<[f32; 3]>) -> KernelWire {
-        KernelWire {
-            name: "L".into(),
-            shape: WireShape::Line { start: [0.0, 0.0, 0.0], end: [40.0, 0.0, 0.0] },
-            color,
-            font,
-            width_mm,
-        }
+        KernelWire { name: "L".into(), shape: WireShape::Line { start: [0.0, 0.0, 0.0], end: [40.0, 0.0, 0.0] }, color, font, width_mm }
     }
 
     #[test]

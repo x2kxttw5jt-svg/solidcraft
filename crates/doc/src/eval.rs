@@ -13557,15 +13557,12 @@ fn expand_blend_edge_picks(body: &Body, seeds: &[Vec3], kind: &FeatureKind) -> R
         _ => crate::expand_edge_positions(body, seeds, rule, options, false).map_err(DocError::Invalid)?,
     };
     let between: &[crate::CurveChainBetween] = match kind {
-        FeatureKind::Fillet { edge_chain_between, .. } | FeatureKind::Chamfer { edge_chain_between, .. } => {
-            edge_chain_between.as_slice()
-        }
+        FeatureKind::Fillet { edge_chain_between, .. } | FeatureKind::Chamfer { edge_chain_between, .. } => edge_chain_between.as_slice(),
         _ => &[],
     };
     let reach = (body.size() * 1e-3).max(1e-3);
     for seg in between {
-        let indices = crate::edge_chain_between(body, *seg.start, *seg.end, seg.rule, seg.options, seg.side.alt_path)
-            .map_err(DocError::Invalid)?;
+        let indices = crate::edge_chain_between(body, *seg.start, *seg.end, seg.rule, seg.options, seg.side.alt_path).map_err(DocError::Invalid)?;
         for mid in solidcraft_kernel::edge_middles(body, &indices).map_err(DocError::from)? {
             if !pts.iter().any(|p| p.dist(mid) < reach) {
                 pts.push(mid);
@@ -17412,18 +17409,7 @@ fn feature_tools_with_constructor(
     let unnamed = |bodies: Vec<Body>| -> Vec<Traced> { bodies.into_iter().map(Traced::unnamed).collect() };
     match &f.kind {
         FeatureKind::Form { .. } => Ok(vec![form_tool(doc, vals, f, st)?.tool]),
-        FeatureKind::Extrude {
-            sketch,
-            profiles,
-            extent,
-            operation,
-            targets,
-            thin,
-            profile_body,
-            profile_edges,
-            surface,
-            profile_region_flip,
-        } => {
+        FeatureKind::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body, profile_edges, surface, profile_region_flip } => {
             if let (Some(body), true) = (profile_body.as_deref(), !profile_edges.is_empty()) {
                 if let Some(tools) = crate::eval_edge_region::try_nonplanar_edge_extrude(
                     doc,
@@ -19009,7 +18995,9 @@ fn feature_tools_with_constructor(
             // The path is a chain of a body's edges (#16084), in the chain's own order, or the
             // curves of a sketch.
             let segs = match path_body {
-                Some(body) => edge_path_segments(st, body, path_edges, Vec3::new(f64::NAN, f64::NAN, f64::NAN), None, *path_chain_rule, *path_chain_options)?,
+                Some(body) => {
+                    edge_path_segments(st, body, path_edges, Vec3::new(f64::NAN, f64::NAN, f64::NAN), None, *path_chain_rule, *path_chain_options)?
+                }
                 None => {
                     let ps = require_sketch(doc, st, path_sketch.0, "sketch")?;
                     let mapped = path_in_frame(doc, ps, f.component)?;
@@ -21148,19 +21136,13 @@ impl PatternKind {
 
     pub fn skips(&self) -> &[PatternAddress] {
         match self {
-            Self::Rectangular { skip, .. }
-            | Self::Circular { skip, .. }
-            | Self::Path { skip, .. }
-            | Self::PointCsys { skip, .. } => skip,
+            Self::Rectangular { skip, .. } | Self::Circular { skip, .. } | Self::Path { skip, .. } | Self::PointCsys { skip, .. } => skip,
         }
     }
 
     pub fn skips_mut(&mut self) -> &mut Vec<PatternAddress> {
         match self {
-            Self::Rectangular { skip, .. }
-            | Self::Circular { skip, .. }
-            | Self::Path { skip, .. }
-            | Self::PointCsys { skip, .. } => skip,
+            Self::Rectangular { skip, .. } | Self::Circular { skip, .. } | Self::Path { skip, .. } | Self::PointCsys { skip, .. } => skip,
         }
     }
 }
@@ -21991,7 +21973,8 @@ fn source_pattern_transforms(
             let (mut segs, normal) = match path_body {
                 Some(body) => {
                     let start = path_edges.first().map(|p| p.0).unwrap_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN));
-                    let segs = kernel::PathSeg::flattened(&edge_path_segments(st, body, path_edges, start, None, *path_chain_rule, *path_chain_options)?);
+                    let segs =
+                        kernel::PathSeg::flattened(&edge_path_segments(st, body, path_edges, start, None, *path_chain_rule, *path_chain_options)?);
                     let normal = kernel::PathSeg::plane_normal(&segs, 1e-6);
                     if *orient && normal.is_none() {
                         return Err(DocError::Invalid("copies turn with the path only along a path in one plane".into()));
@@ -22131,9 +22114,7 @@ fn source_pattern_transforms(
                     return Ok((p, crate::IDENTITY));
                 }
                 if let crate::construct::GeoRef::Datum { datum } = g {
-                    if let crate::construct::ConstructGeom::Frame { origin, x, y } =
-                        crate::construct::resolve_datum(doc, Some(&cst), datum)?
-                    {
+                    if let crate::construct::ConstructGeom::Frame { origin, x, y } = crate::construct::resolve_datum(doc, Some(&cst), datum)? {
                         return Ok((origin, crate::construct::frame_matrix(origin, x, y)));
                     }
                 }
@@ -22905,9 +22886,7 @@ fn skipped_members(pattern: &crate::PatternKind) -> &[crate::PatternMember] {
         PatternKind::Rectangular { skip_members, .. }
         | PatternKind::Circular { skip_members, .. }
         | PatternKind::Path { skip_members, .. }
-        | PatternKind::PointCsys { skip_members, .. } => {
-            skip_members
-        }
+        | PatternKind::PointCsys { skip_members, .. } => skip_members,
     }
 }
 
@@ -27498,23 +27477,20 @@ fn eval_feature_kind(
                 let chain = crate::expand_face_chain(&mb, &picks, rule).map_err(DocError::Invalid)?;
                 if !chain.is_empty() && chain.len() == mb.body.face_count() {
                     return Err(DocError::Invalid(
-                        "this face rule opens every face of this body, leaving no walls; use a narrower rule or select fewer faces"
-                            .into(),
+                        "this face rule opens every face of this body, leaving no walls; use a narrower rule or select fewer faces".into(),
                     ));
                 }
                 let mut open = picks;
                 open.extend(chain.into_iter().map(|(_, point)| point));
                 for seg in face_chain_between {
-                    let chain =
-                        crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+                    let chain = crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
                     open.extend(chain.into_iter().map(|(_, point)| point));
                 }
                 open
             } else {
                 let mut open = picks;
                 for seg in face_chain_between {
-                    let chain =
-                        crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+                    let chain = crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
                     open.extend(chain.into_iter().map(|(_, point)| point));
                 }
                 open
@@ -27678,8 +27654,7 @@ fn eval_feature_kind(
             let spline = matches!(def, crate::curve::ModelCurveDef::Spline { .. });
             let _helix = matches!(def, crate::curve::ModelCurveDef::Helix { .. });
             for cond in [start.as_ref(), end.as_ref()].into_iter().flatten() {
-                crate::curve_end::validate_end(cond, line, arc, spline)
-                    .map_err(|m| DocError::Invalid(m.into()))?;
+                crate::curve_end::validate_end(cond, line, arc, spline).map_err(|m| DocError::Invalid(m.into()))?;
                 if crate::curve_end::reference_required(cond.continuity) {
                     return Err(DocError::Invalid(
                         "model curve G1/G2 end conditions are stored but not solved yet; the reference must stay valid for a later release".into(),
@@ -31171,9 +31146,9 @@ mod chain_tests {
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: true,
-            edge_chain_rule: None,
-            edge_chain_options: Default::default(),
-            edge_chain_between: Vec::new(),
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             None,

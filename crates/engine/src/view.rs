@@ -1555,11 +1555,8 @@ fn build_scene(
             None => continue,
         };
         let m = s.shown_component_transform(f.component);
-        let points: Vec<Vec3> = if solidcraft_doc::is_identity(&m) {
-            c.samples.clone()
-        } else {
-            c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
-        };
+        let points: Vec<Vec3> =
+            if solidcraft_doc::is_identity(&m) { c.samples.clone() } else { c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect() };
         let color = model_curve_rgb(c.color, construction_default);
         let mode = c.line_style.map(|s| s.segment_mode()).unwrap_or(0);
         let width = f64::from(c.stroke_weight.unwrap_or_default().model_pixels(false));
@@ -2085,14 +2082,7 @@ pub fn construction_axes(s: &Session) -> Vec<(u64, String, Vec3, Vec3)> {
 /// Model curves, as evaluated and placed with their component.
 pub fn model_curves(
     s: &Session,
-) -> Vec<(
-    u64,
-    String,
-    Vec<Vec3>,
-    Option<[u8; 3]>,
-    Option<solidcraft_sketch::CurveLineStyle>,
-    Option<solidcraft_sketch::CurveStrokeWeight>,
-)> {
+) -> Vec<(u64, String, Vec<Vec3>, Option<[u8; 3]>, Option<solidcraft_sketch::CurveLineStyle>, Option<solidcraft_sketch::CurveStrokeWeight>)> {
     let st = s.model.state();
     st.model_curves
         .iter()

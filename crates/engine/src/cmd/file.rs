@@ -4256,11 +4256,7 @@ fn export_to_stamped(
         }
         solidcraft_io::write_design(&s.design()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?
     } else if format == Format::Step && bodies.is_empty() && !s.doc.occurrences.is_empty() {
-        let (doc, st) = if let Some(m) = frame {
-            assembly_in_frame(s, &m)?
-        } else {
-            (s.doc.as_ref().clone(), s.doc.painted(&s.model.state()))
-        };
+        let (doc, st) = if let Some(m) = frame { assembly_in_frame(s, &m)? } else { (s.doc.as_ref().clone(), s.doc.painted(&s.model.state())) };
         let bytes;
         (bytes, warnings) = solidcraft_io::step_assembly(&doc, &st, &name)?;
         bytes

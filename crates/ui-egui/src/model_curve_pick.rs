@@ -5,10 +5,10 @@
 use egui::Pos2;
 use serde_json::{Map, Value, json};
 use solidcore_record::{Plane, Vec3};
-use solidcraft_engine::geom::prelude::*;
-use solidcraft_engine::Session;
 use solidcraft_engine::Sel;
+use solidcraft_engine::Session;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
+use solidcraft_engine::geom::prelude::*;
 
 use crate::SolveApp;
 use crate::dialogs::tool_body::{ToolBody, render};
@@ -165,7 +165,9 @@ pub(crate) fn rows(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -> 
             values.get(2).and_then(|v| eval_coord(doc, v)),
         ) {
             let point = Vec3::new(x, y, z);
-            if point.is_finite() && let Some(inp) = d.inputs.get_mut(d.active) {
+            if point.is_finite()
+                && let Some(inp) = d.inputs.get_mut(d.active)
+            {
                 inp.items = vec![Sel::Vertex { body: String::new(), point }];
                 d.awaiting_pick = false;
                 d.pick_refused = None;

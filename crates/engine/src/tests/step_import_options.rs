@@ -19,13 +19,15 @@ fn frame_file(tag: &str) -> String {
     let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 4.0, 20.0)).unwrap();
     let post = box_solid(Vec3::ZERO, Vec3::new(4.0, 30.0, 4.0)).unwrap();
     let at = |x: f64, y: f64, z: f64| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, z, 1.0]];
-    let part = |name: &str, label: &str, body| ExportProduct { wire_curves: Vec::new(),
+    let part = |name: &str, label: &str, body| ExportProduct {
+        wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: label.into(), body, color: None }],
         children: Vec::new(),
     };
     let products = vec![
-        ExportProduct { wire_curves: Vec::new(),
+        ExportProduct {
+            wire_curves: Vec::new(),
             name: "Frame".into(),
             bodies: Vec::new(),
             children: vec![
@@ -72,7 +74,8 @@ fn a_step_body_the_file_marks_invisible_comes_in_hidden() {
     let dir = std::env::temp_dir().join(format!("solidcraft-step-hidden-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
-    let products = vec![ExportProduct { wire_curves: Vec::new(),
+    let products = vec![ExportProduct {
+        wire_curves: Vec::new(),
         name: "Part".into(),
         bodies: vec![ExportBody { name: "Hidden".into(), body: &body, color: Some([0.9, 0.3, 0.3]) }],
         children: Vec::new(),
@@ -521,13 +524,15 @@ fn an_indexed_step_body_keeps_its_named_root_component() {
     let path = dir.join("independent.step");
     let left = box_solid(Vec3::ZERO, Vec3::new(2.0, 3.0, 4.0)).unwrap();
     let right = box_solid(Vec3::new(12.0, 7.0, 5.0), Vec3::new(17.0, 13.0, 12.0)).unwrap();
-    let product = |name: &str, label: &str, body| ExportProduct { wire_curves: Vec::new(),
+    let product = |name: &str, label: &str, body| ExportProduct {
+        wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: label.into(), body, color: None }],
         children: Vec::new(),
     };
     let products = [
-        ExportProduct { wire_curves: Vec::new(),
+        ExportProduct {
+            wire_curves: Vec::new(),
             name: "Container".into(),
             bodies: Vec::new(),
             children: vec![(1, solidcraft_doc::IDENTITY, "Left occurrence".into()), (2, solidcraft_doc::IDENTITY, "Right occurrence".into())],

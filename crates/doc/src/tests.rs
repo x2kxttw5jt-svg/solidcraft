@@ -3755,7 +3755,7 @@ fn fillet_setbacks_default_to_none_and_round_trip() {
         edge_radii: Vec::new(),
         edge_chain_rule: None,
         edge_chain_options: Default::default(),
-            edge_chain_between: Vec::new(),
+        edge_chain_between: Vec::new(),
     };
     let back: FeatureKind = serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
     assert_eq!(back, set);
@@ -3855,7 +3855,7 @@ fn fillet_edge_radii_default_to_none_round_trip_and_are_checked() {
         edge_radii: radii.iter().map(|r| (*r).into()).collect(),
         edge_chain_rule: None,
         edge_chain_options: Default::default(),
-            edge_chain_between: Vec::new(),
+        edge_chain_between: Vec::new(),
     };
     let each = fillet(&["1", "2 mm"], false, Default::default());
     let mut doc = Document::new("edge radii");

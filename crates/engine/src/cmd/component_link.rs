@@ -9818,8 +9818,14 @@ mod tests {
         let box_body = solidcraft_kernel::box_solid([0.0; 3].into(), [10.0, 10.0, 10.0].into()).unwrap();
         let at = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
         let products = vec![
-            solidcraft_kernel::ExportProduct { wire_curves: Vec::new(), name: "Asm".into(), bodies: Vec::new(), children: vec![(1, at, "Inst".into())] },
-            solidcraft_kernel::ExportProduct { wire_curves: Vec::new(),
+            solidcraft_kernel::ExportProduct {
+                wire_curves: Vec::new(),
+                name: "Asm".into(),
+                bodies: Vec::new(),
+                children: vec![(1, at, "Inst".into())],
+            },
+            solidcraft_kernel::ExportProduct {
+                wire_curves: Vec::new(),
                 name: "Bracket".into(),
                 bodies: vec![solidcraft_kernel::ExportBody { name: "SolidName".into(), body: &box_body, color: None }],
                 children: Vec::new(),
@@ -9948,13 +9954,20 @@ mod tests {
         let pin = solidcraft_kernel::box_solid([0.0; 3].into(), [2.0, 2.0, 10.0].into()).unwrap();
         let at = |x: f64| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, 0.0, 0.0, 1.0]];
         let products = vec![
-            solidcraft_kernel::ExportProduct { wire_curves: Vec::new(),
+            solidcraft_kernel::ExportProduct {
+                wire_curves: Vec::new(),
                 name: "Board".into(),
                 bodies: Vec::new(),
                 children: vec![(1, at(0.0), "U1".into()), (1, at(5.0), "U2".into())],
             },
-            solidcraft_kernel::ExportProduct { wire_curves: Vec::new(), name: "U1".into(), bodies: Vec::new(), children: vec![(2, at(0.0), "Shape".into())] },
-            solidcraft_kernel::ExportProduct { wire_curves: Vec::new(),
+            solidcraft_kernel::ExportProduct {
+                wire_curves: Vec::new(),
+                name: "U1".into(),
+                bodies: Vec::new(),
+                children: vec![(2, at(0.0), "Shape".into())],
+            },
+            solidcraft_kernel::ExportProduct {
+                wire_curves: Vec::new(),
                 name: "Open CASCADE STEP translator 7.5 1.1".into(),
                 bodies: vec![solidcraft_kernel::ExportBody { name: String::new(), body: &pin, color: None }],
                 children: Vec::new(),

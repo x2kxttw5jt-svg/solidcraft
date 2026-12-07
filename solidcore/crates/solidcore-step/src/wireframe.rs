@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::geom::{BSplineCurve, Curve, CurveForm, KnotSpec, Logical, P3, Placement, Trim, TrimPreference};
 use crate::p21::{Entity, Exchange, Param};
-use crate::read::{R, Reader};
 use crate::read::Units;
+use crate::read::{R, Reader};
 use crate::write::{GeomWriter, Writer};
 
 const MAX_SET_CURVES: usize = 10_000;
@@ -15,9 +15,18 @@ const MAX_POLYLINE_POINTS: usize = 65_536;
 /// Geometry of one standalone curve.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WireShape {
-    Line { start: P3, end: P3 },
-    Arc { start: P3, through: P3, end: P3 },
-    Spline { fit: Vec<P3> },
+    Line {
+        start: P3,
+        end: P3,
+    },
+    Arc {
+        start: P3,
+        through: P3,
+        end: P3,
+    },
+    Spline {
+        fit: Vec<P3>,
+    },
     /// A B-spline curve with explicit knots (for example a fitted helix).
     Bspline(BSplineCurve),
     Polyline(Vec<P3>),
@@ -179,10 +188,7 @@ pub fn read_curve_presentation(ex: &Exchange, styles: Option<&Param>, length_to_
                 .unwrap_or((StepCurveFont::Continuous, false));
             let width_mm = positive_length_measure(p.get(2), length_to_mm).unwrap_or(0.25);
             let color = p.get(3).and_then(Param::as_ref_id).and_then(|cid| colour_rgb(ex, cid));
-            return Ok(Some((
-                WireCurvePresentation { color, font, width_mm },
-                unknown_font,
-            )));
+            return Ok(Some((WireCurvePresentation { color, font, width_mm }, unknown_font)));
         }
         for r in &e.records {
             for p in &r.params {
@@ -243,26 +249,12 @@ pub fn write_curve_styled_item(w: &mut Writer, item: u64, presentation: &WireCur
     let r = |id: u64| Param::Ref(id);
     let WireCurvePresentation { color, font, width_mm } = presentation;
     let rgb = color.unwrap_or([0.25, 0.35, 0.85]);
-    let rgb = [
-        rgb[0].clamp(0.0, 1.0) as f64,
-        rgb[1].clamp(0.0, 1.0) as f64,
-        rgb[2].clamp(0.0, 1.0) as f64,
-    ];
+    let rgb = [rgb[0].clamp(0.0, 1.0) as f64, rgb[1].clamp(0.0, 1.0) as f64, rgb[2].clamp(0.0, 1.0) as f64];
     let width_mm = if width_mm.is_finite() && *width_mm > 0.0 { *width_mm } else { 0.25 };
-    let colour = w.add_distinct(
-        "COLOUR_RGB",
-        &[s(colour_name), Param::Real(rgb[0]), Param::Real(rgb[1]), Param::Real(rgb[2])],
-    );
+    let colour = w.add_distinct("COLOUR_RGB", &[s(colour_name), Param::Real(rgb[0]), Param::Real(rgb[1]), Param::Real(rgb[2])]);
     let font_ent = w.add_distinct("DRAUGHTING_PRE_DEFINED_CURVE_FONT", &[s(font.step_name())]);
-    let curve_style = w.add_distinct(
-        "CURVE_STYLE",
-        &[
-            s(""),
-            r(font_ent),
-            Param::Typed("POSITIVE_LENGTH_MEASURE".into(), vec![Param::Real(width_mm)]),
-            r(colour),
-        ],
-    );
+    let curve_style =
+        w.add_distinct("CURVE_STYLE", &[s(""), r(font_ent), Param::Typed("POSITIVE_LENGTH_MEASURE".into(), vec![Param::Real(width_mm)]), r(colour)]);
     let psa = w.add_distinct("PRESENTATION_STYLE_ASSIGNMENT", &[Param::List(vec![Param::Ref(curve_style)])]);
     w.add_distinct("STYLED_ITEM", &[s("curve"), Param::List(vec![Param::Ref(psa)]), r(item)])
 }
@@ -394,10 +386,7 @@ pub fn write_wireframe(w: &mut Writer, ctx: u64, parent_srep: u64, product_name:
         "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION",
         &[s(product_name), Param::List(vec![Param::Ref(set)]), Param::Ref(ctx)],
     );
-    w.add_distinct(
-        "SHAPE_REPRESENTATION_RELATIONSHIP",
-        &[s(""), s(""), Param::Ref(parent_srep), Param::Ref(rep)],
-    );
+    w.add_distinct("SHAPE_REPRESENTATION_RELATIONSHIP", &[s(""), s(""), Param::Ref(parent_srep), Param::Ref(rep)]);
     for (id, presentation, name) in paint {
         let label = if name.trim().is_empty() { "curve".to_string() } else { name };
         styled.push(write_curve_styled_item(w, id, &presentation, &label));
@@ -469,11 +458,7 @@ fn circle_through_three(a: P3, b: P3, c: P3) -> R<(Placement, f64, f64, f64)> {
 }
 
 fn ordered_arc_params(a: f64, mid: f64, b: f64) -> (f64, f64) {
-    if (mid - a).rem_euclid(std::f64::consts::TAU) <= (b - a).rem_euclid(std::f64::consts::TAU) {
-        (a, b)
-    } else {
-        (b, a)
-    }
+    if (mid - a).rem_euclid(std::f64::consts::TAU) <= (b - a).rem_euclid(std::f64::consts::TAU) { (a, b) } else { (b, a) }
 }
 
 fn circumcenter(a: P3, b: P3, c: P3) -> Option<P3> {

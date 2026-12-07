@@ -121,17 +121,7 @@ impl ModelCurveDef {
                 }
                 Ok(CurveShape::Arc { a, b, c })
             }
-            ModelCurveDef::Helix {
-                base,
-                axis_ref,
-                axis_point,
-                radius,
-                pitch,
-                turns,
-                height,
-                clockwise,
-                start_angle,
-            } => {
+            ModelCurveDef::Helix { base, axis_ref, axis_point, radius, pitch, turns, height, clockwise, start_angle } => {
                 let geom = crate::curve_helix::build(ctx, base, axis_ref, axis_point, radius, pitch, turns, height, *clockwise, start_angle)?;
                 Ok(CurveShape::Helix { geom })
             }
@@ -172,24 +162,12 @@ impl CurveShape {
             CurveShape::Arc { a, b, c } => CurveShape::Arc { a: p(*a)?, b: p(*b)?, c: p(*c)? },
             CurveShape::Helix { geom } => {
                 let axis_origin = p(geom.axis_origin)?;
-                let axis_tip = p(Vec3::new(
-                    geom.axis_origin.x + geom.axis.x,
-                    geom.axis_origin.y + geom.axis.y,
-                    geom.axis_origin.z + geom.axis.z,
-                ))?;
-                let x_tip = p(Vec3::new(
-                    geom.axis_origin.x + geom.x_ref.x,
-                    geom.axis_origin.y + geom.x_ref.y,
-                    geom.axis_origin.z + geom.x_ref.z,
-                ))?;
+                let axis_tip = p(Vec3::new(geom.axis_origin.x + geom.axis.x, geom.axis_origin.y + geom.axis.y, geom.axis_origin.z + geom.axis.z))?;
+                let x_tip = p(Vec3::new(geom.axis_origin.x + geom.x_ref.x, geom.axis_origin.y + geom.x_ref.y, geom.axis_origin.z + geom.x_ref.z))?;
                 let sub = |a: Vec3, b: Vec3| Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z);
                 let norm = |v: Vec3| {
                     let l = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-                    if l > 1e-12 {
-                        Ok(Vec3::new(v.x / l, v.y / l, v.z / l))
-                    } else {
-                        Err(DocError::Invalid("helix axis".into()))
-                    }
+                    if l > 1e-12 { Ok(Vec3::new(v.x / l, v.y / l, v.z / l)) } else { Err(DocError::Invalid("helix axis".into())) }
                 };
                 let axis = norm(sub(axis_tip, axis_origin))?;
                 let x_ref = norm(sub(x_tip, axis_origin))?;
@@ -225,9 +203,9 @@ impl CurveShape {
                     angle: solidcraft_sketch::arc_sweep(&arc),
                 }]))
             }
-            CurveShape::Spline { .. } | CurveShape::Helix { .. } => Err(DocError::Invalid(
-                "not supported yet: a helix or spline in a loft's centerline (it takes lines and arcs)".into(),
-            )),
+            CurveShape::Spline { .. } | CurveShape::Helix { .. } => {
+                Err(DocError::Invalid("not supported yet: a helix or spline in a loft's centerline (it takes lines and arcs)".into()))
+            }
         }
     }
 

@@ -1563,9 +1563,7 @@ impl Dialog {
                 Kind::ReplaceFace,
                 vec![SelInput::new("Faces", PLANAR_FACES, true), SelInput::new("Target", PLANES | PLANAR_FACES, false)],
             ),
-            "face.delete" => {
-                Dialog::new(Kind::DeleteFaces { heal: true }, vec![SelInput::new("Faces", FACES, true).face_chain_rules()])
-            }
+            "face.delete" => Dialog::new(Kind::DeleteFaces { heal: true }, vec![SelInput::new("Faces", FACES, true).face_chain_rules()]),
             "solid.boundary_fill" => {
                 Dialog::new(Kind::BoundaryFill { operation: 0, cells: Vec::new(), of: Vec::new() }, vec![SelInput::new("Tools", FILL_TOOLS, true)])
             }
@@ -2386,10 +2384,11 @@ impl Dialog {
 
     fn pattern_skip_command(&self) -> Option<&'static str> {
         match self.kind {
-            Kind::PatternRect { .. }
-            | Kind::PatternCirc { .. }
-            | Kind::PathPattern { .. }
-            | Kind::PointPattern { .. } if !self.pattern_uses_components() => dense::command(&self.kind),
+            Kind::PatternRect { .. } | Kind::PatternCirc { .. } | Kind::PathPattern { .. } | Kind::PointPattern { .. }
+                if !self.pattern_uses_components() =>
+            {
+                dense::command(&self.kind)
+            }
             _ => None,
         }
     }
@@ -3476,11 +3475,7 @@ pub(crate) fn face_chain_rule_key(extra: &serde_json::Map<String, serde_json::Va
             _ => "single",
         };
     }
-    if extra.get("tangent_chain").and_then(serde_json::Value::as_bool) == Some(true) {
-        "tangent"
-    } else {
-        "single"
-    }
+    if extra.get("tangent_chain").and_then(serde_json::Value::as_bool) == Some(true) { "tangent" } else { "single" }
 }
 
 fn attach_face_chain_rule(p: &mut serde_json::Value, d: &Dialog) {
@@ -3581,11 +3576,7 @@ fn expand_chain_highlight(
                 }
             }
             Sel::Edge { .. } | Sel::SketchCurve { .. } if caps.curve => {
-                let expanded = if curve_on {
-                    expand_rule_edges(s, pick, curve_rule, true)
-                } else {
-                    vec![pick.clone()]
-                };
+                let expanded = if curve_on { expand_rule_edges(s, pick, curve_rule, true) } else { vec![pick.clone()] };
                 for x in expanded {
                     push_unique_sel(&mut out, x);
                 }
@@ -3667,30 +3658,15 @@ fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Ve
     };
     let seeds = [*point];
     let indices = if matches!(rule, solidcraft_engine::doc::EdgeChainRule::FeatureCurves) {
-        solidcraft_engine::doc::expand_edge_chain_on_model(
-            b,
-            &seeds,
-            rule,
-            solidcraft_engine::doc::EdgeChainOptions::default(),
-            path_style,
-        )
+        solidcraft_engine::doc::expand_edge_chain_on_model(b, &seeds, rule, solidcraft_engine::doc::EdgeChainOptions::default(), path_style)
     } else {
-        solidcraft_engine::doc::expand_edge_indices(
-            &b.body,
-            &seeds,
-            rule,
-            solidcraft_engine::doc::EdgeChainOptions::default(),
-            path_style,
-        )
+        solidcraft_engine::doc::expand_edge_indices(&b.body, &seeds, rule, solidcraft_engine::doc::EdgeChainOptions::default(), path_style)
     };
     let Ok(indices) = indices else {
         return curve_edges_legacy(s, sel);
     };
     let mesh = b.mesh();
-    indices
-        .into_iter()
-        .filter_map(|i| mesh.edges.get(i).map(|e| Sel::Edge { body: body.clone(), index: i, point: polyline_mid(e) }))
-        .collect()
+    indices.into_iter().filter_map(|i| mesh.edges.get(i).map(|e| Sel::Edge { body: body.clone(), index: i, point: polyline_mid(e) })).collect()
 }
 
 fn curve_edges_legacy(s: &Session, sel: &Sel) -> Vec<Sel> {
@@ -4922,12 +4898,7 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
     };
     if let Some(cur) = current {
         let mut ty = cur;
-        tool_body::render(host, [crate::tool_form::Field::choice(
-            "pat_type",
-            "Type",
-            &mut ty,
-            &["Rectangular", "Circular", "Path", "Point / CSYS"],
-        )]);
+        tool_body::render(host, [crate::tool_form::Field::choice("pat_type", "Type", &mut ty, &["Rectangular", "Circular", "Path", "Point / CSYS"])]);
         if ty != cur {
             switch_pattern_type(d, session, cur, ty);
         }
@@ -5628,11 +5599,7 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
             available: enabled,
             clearable: text.clearable,
             expanded,
-            chain: if crate::edge_chain_bar::hides_geometry_pick_chain(d, i) {
-                None
-            } else {
-                inp.chain
-            },
+            chain: if crate::edge_chain_bar::hides_geometry_pick_chain(d, i) { None } else { inp.chain },
             listed: (count != 0).then_some(solidcraft_panel_layout::form::PickList { count, label: &label_at, missing: gone }),
         };
         let id = format!("pick_{i}");
@@ -9758,8 +9725,7 @@ fn put_path(app: &SolveApp, input: &crate::selection::SelInput, p: &mut Value) -
         input.items.clone()
     };
     let path_rule = app.dialog.as_ref().map(|d| crate::dialogs_sweep::path_chain_rule_key(&d.extra));
-    if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)?
-    {
+    if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)? {
         p["path_body"] = json!(body);
         p["path_edges"] = json!(edges);
         if let Some(rule) = rule.filter(|r| *r != "single") {
@@ -10057,13 +10023,10 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     .iter()
                     .filter_map(|x| match x {
                         Sel::Edge { point, .. } => Some(pt(*point)),
-                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule)
-                            .into_iter()
-                            .next()
-                            .and_then(|e| match e {
-                                Sel::Edge { point, .. } => Some(pt(point)),
-                                _ => None,
-                            }),
+                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule).into_iter().next().and_then(|e| match e {
+                            Sel::Edge { point, .. } => Some(pt(point)),
+                            _ => None,
+                        }),
                         _ => None,
                     })
                     .collect()
@@ -10387,8 +10350,10 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                             resolved.push((id.clone(), sk));
                         }
                         let Some(&(_, path_sketch)) = resolved.first() else { return Err("the path curves must be in one sketch".into()) };
-                        let path: Vec<Value> =
-                            resolved.into_iter().map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) }).collect();
+                        let path: Vec<Value> = resolved
+                            .into_iter()
+                            .map(|(id, sk)| if sk == path_sketch { json!(id) } else { json!({"sketch": sk, "curve": id}) })
+                            .collect();
                         p["path_sketch"] = json!(path_sketch);
                         p["path"] = json!(path);
                     }
@@ -10480,9 +10445,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let b = plane_arg(app, sels(d, 1).first())?;
             ("construct.plane.midplane", json!({"a": a, "b": b}))
         }
-        Kind::Construct { command, .. } if *command == "construct.coordinate_system" => {
-            (*command, crate::coordinate_system_dialog::params(app, d)?)
-        }
+        Kind::Construct { command, .. } if *command == "construct.coordinate_system" => (*command, crate::coordinate_system_dialog::params(app, d)?),
         Kind::Construct { command, keys, t, chain, .. } => {
             let mut p = serde_json::Map::new();
             for (i, key) in keys.iter().enumerate() {
@@ -10505,8 +10468,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     (*key).to_string(),
                     match d.extra.get(*key) {
                         Some(saved) if crate::model_curve_pick::is_curve_command(command) => {
-                            crate::model_curve_pick::typed_point(&app.session, &d.extra, key)
-                                .unwrap_or_else(|| saved.clone())
+                            crate::model_curve_pick::typed_point(&app.session, &d.extra, key).unwrap_or_else(|| saved.clone())
                         }
                         Some(saved) => saved.clone(),
                         None => construct_ref(app, sel)?,
@@ -11541,11 +11503,7 @@ fn chain_rules_for_command(id: &str, inputs: Vec<SelInput>) -> Vec<SelInput> {
             if inp.accept & FACES == 0 {
                 return inp;
             }
-            if matches!(id, "solid.draft" | "solid.offset_face") && i == 0 {
-                inp.face_chain_rules()
-            } else {
-                inp
-            }
+            if matches!(id, "solid.draft" | "solid.offset_face") && i == 0 { inp.face_chain_rules() } else { inp }
         })
         .collect()
 }
@@ -12292,11 +12250,7 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         "curve.arc" => {
             ("curve.arc", "3D ARC", &[("Start", POINT, "start", false), ("Through", POINT, "through", false), ("End", POINT, "end", false)])
         }
-        "curve.helix" => (
-            "curve.helix",
-            "3D HELIX",
-            &[("Base on axis", POINT, "base", false), ("Axis direction", POINT, "axis_point", false)],
-        ),
+        "curve.helix" => ("curve.helix", "3D HELIX", &[("Base on axis", POINT, "base", false), ("Axis direction", POINT, "axis_point", false)]),
         "construct.point.two_edges" => {
             ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }
@@ -12909,8 +12863,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d.kind = fillet_kind(&shown_expr(radius, ValueKind::Length), chamfer);
             // The saved edges are the picks alone; whether their chains were rounded with them is
             // kept as saved (#15939).
-            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, .. } | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, .. } =
-                &f.kind
+            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, .. } | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, .. } = &f.kind
             {
                 d.extra.insert("tangent_chain".into(), json!(tangent_chain));
                 let rule = edge_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::EdgeChainRule::from_tangent_chain(*tangent_chain));
@@ -14060,17 +14013,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     }
                     d
                 }
-                ModelCurveDef::Helix {
-                    base,
-                    axis_point,
-                    radius,
-                    pitch,
-                    turns,
-                    height,
-                    clockwise,
-                    start_angle,
-                    ..
-                } => {
+                ModelCurveDef::Helix { base, axis_point, radius, pitch, turns, height, clockwise, start_angle, .. } => {
                     let mut d = start("curve.helix")?;
                     if let Some(inp) = d.inputs.get_mut(0)
                         && let Some(pick) = saved_pick(s, base)

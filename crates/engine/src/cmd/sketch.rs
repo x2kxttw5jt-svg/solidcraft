@@ -20,11 +20,11 @@ use crate::schema::sketch::{
 use crate::schema::sketch_dimension::{DimensionResult, SketchDimensionParams};
 use crate::schema::sketch_dimensioned::{DrawDimensionedParams, DrawDimensionedResult};
 use crate::schema::sketch_session::{
-    Activated, Attachment, BrokenLink, ChainParams, ChainResult, ConstructionParams, ConstructionResult, CreateParams, CreateResult, CurveColourParams,
-    CurveColourResult, CurveGroupKind,
-    DeleteParams, DeleteResult, DetachPointParams, DetachPointResult, DimensionTextParams, DimensionTextResult, DragEndParams, DragEndResult,
-    DragParams, DragResult, Frame, MovePointParams, MovePointResult, MovePointsParams, MovePointsResult, MovedPoint, OptionsParams, OptionsReply,
-    OptionsResult, SetColorParams, SetColorResult, SketchOptions, SolveParams, SolveResult, UnlinkCurveGroupParams, UnlinkCurveGroupResult,
+    Activated, Attachment, BrokenLink, ChainParams, ChainResult, ConstructionParams, ConstructionResult, CreateParams, CreateResult,
+    CurveColourParams, CurveColourResult, CurveGroupKind, DeleteParams, DeleteResult, DetachPointParams, DetachPointResult, DimensionTextParams,
+    DimensionTextResult, DragEndParams, DragEndResult, DragParams, DragResult, Frame, MovePointParams, MovePointResult, MovePointsParams,
+    MovePointsResult, MovedPoint, OptionsParams, OptionsReply, OptionsResult, SetColorParams, SetColorResult, SketchOptions, SolveParams,
+    SolveResult, UnlinkCurveGroupParams, UnlinkCurveGroupResult,
 };
 use crate::schema::sketch_shapes::{
     ArcCenterPointParams, ArcThreePointParams, CircleCenterParams, CircleThreePointParams, CircleTwoPointParams, Created, DrawResult,
@@ -5857,9 +5857,7 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
     let color = match p.get("color") {
         None => None,
         Some(v) if v.is_null() => Some(None),
-        Some(v) => Some(
-            Some(crate::cmd::inspect::color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\", [r, g, b] or null"))?),
-        ),
+        Some(v) => Some(Some(crate::cmd::inspect::color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\", [r, g, b] or null"))?)),
     };
     let weight = match p.get("weight") {
         None => None,
@@ -5877,10 +5875,7 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) if v.is_null() => Some(None),
         Some(v) => {
             let s = v.as_str().ok_or_else(|| bad(cmd, "`line_style` must be a name or null"))?;
-            Some(Some(
-                serde_json::from_value(serde_json::Value::String(s.into()))
-                    .map_err(|_| bad(cmd, "`line_style` is not recognised"))?,
-            ))
+            Some(Some(serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| bad(cmd, "`line_style` is not recognised"))?))
         }
     };
     let stroke_weight = match p.get("stroke_weight") {
@@ -5888,8 +5883,7 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) if v.is_null() => Some(None),
         Some(v) => {
             let w: solidcraft_sketch::CurveStrokeWeight = if let Some(s) = v.as_str() {
-                serde_json::from_value(serde_json::Value::String(s.into()))
-                    .map_err(|_| bad(cmd, "`stroke_weight` is not recognised"))?
+                serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| bad(cmd, "`stroke_weight` is not recognised"))?
             } else if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
                 solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32)
             } else {
@@ -5925,18 +5919,7 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(n)
     })?;
-    reply(
-        cmd,
-        CurveColourResult {
-            curves: ids,
-            color,
-            weight,
-            line_style,
-            changed,
-            sketch: info,
-            param_warnings: Vec::new(),
-        },
-    )
+    reply(cmd, CurveColourResult { curves: ids, color, weight, line_style, changed, sketch: info, param_warnings: Vec::new() })
 }
 
 fn construction(s: &mut Session, p: &Value) -> Result<Value> {

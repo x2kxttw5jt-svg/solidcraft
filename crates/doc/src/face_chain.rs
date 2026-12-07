@@ -90,10 +90,7 @@ fn adjacent_faces(mb: &ModelBody, seeds: &[Vec3]) -> Result<Vec<(usize, Vec3)>, 
 fn feature_faces(mb: &ModelBody, seeds: &[Vec3]) -> Result<Vec<(usize, Vec3)>, String> {
     let names = crate::naming::face_names(mb);
     let seed_faces = single_faces(mb, seeds)?;
-    let feature = seed_faces
-        .first()
-        .and_then(|(i, _)| names.get(*i))
-        .and_then(|n| crate::persistent_name::made_by(n));
+    let feature = seed_faces.first().and_then(|(i, _)| names.get(*i)).and_then(|n| crate::persistent_name::made_by(n));
     let Some(feature) = feature else {
         return Ok(seed_faces);
     };
@@ -133,7 +130,7 @@ fn order_faces(mb: &ModelBody, seeds: &[Vec3], faces: &std::collections::BTreeSe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_kernel::{box_solid, Body};
+    use solidcraft_kernel::{Body, box_solid};
 
     #[test]
     fn adjacent_face_ring_on_a_box_corner() {

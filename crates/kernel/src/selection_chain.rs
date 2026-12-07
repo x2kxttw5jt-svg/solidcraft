@@ -15,9 +15,7 @@ pub fn edge_at_pick(body: &Body, pick: Vec3) -> Result<usize> {
         return Err(KernelError::Invalid("a chain seed is not a finite point".into()));
     }
     let tol = (body.size() * 1e-3).max(1e-3);
-    let (edge, _) = body
-        .nearest_edge(pick, tol)?
-        .ok_or_else(|| KernelError::Invalid("no edge near a chain seed".into()))?;
+    let (edge, _) = body.nearest_edge(pick, tol)?.ok_or_else(|| KernelError::Invalid("no edge near a chain seed".into()))?;
     if edge >= body.record().edges.len() {
         return Err(KernelError::Invalid("a chain seed edge no longer exists".into()));
     }
@@ -26,10 +24,7 @@ pub fn edge_at_pick(body: &Body, pick: Vec3) -> Result<usize> {
 
 /// Middle point on each edge index, on the edge's own curve.
 pub fn edge_middles(body: &Body, edges: &[usize]) -> Result<Vec<Vec3>> {
-    edges
-        .iter()
-        .map(|&e| edge_middle(body, e)?.ok_or_else(|| KernelError::Invalid("a seed edge no longer exists".into())))
-        .collect()
+    edges.iter().map(|&e| edge_middle(body, e)?.ok_or_else(|| KernelError::Invalid("a seed edge no longer exists".into()))).collect()
 }
 
 /// Every seed edge plus each edge that shares a vertex with any seed (one ring).
@@ -64,9 +59,7 @@ pub fn face_loop_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
             Some(u.face as usize)
         })
         .ok_or_else(|| KernelError::Invalid("the seed edge has no face".into()))?;
-    let loops = topo
-        .face_edge_loops(face)
-        .ok_or_else(|| KernelError::Invalid("the face has no edge loops".into()))?;
+    let loops = topo.face_edge_loops(face).ok_or_else(|| KernelError::Invalid("the face has no edge loops".into()))?;
     let seed = seeds
         .iter()
         .copied()
@@ -144,9 +137,7 @@ pub fn face_loop_chain_between(body: &Body, start_e: usize, end_e: usize, alt_lo
         .edge_uses(start_e)
         .and_then(|mut u| u.next().map(|x| x.face as usize))
         .ok_or_else(|| KernelError::Invalid("the start edge has no face".into()))?;
-    let loops = topo
-        .face_edge_loops(face)
-        .ok_or_else(|| KernelError::Invalid("the start edge has no face loop".into()))?;
+    let loops = topo.face_edge_loops(face).ok_or_else(|| KernelError::Invalid("the start edge has no face loop".into()))?;
     let loop_edges: Vec<usize> = loops
         .into_iter()
         .find(|lp| lp.iter().any(|(e, _)| *e as usize == start_e) && lp.iter().any(|(e, _)| *e as usize == end_e))
@@ -208,14 +199,8 @@ fn order_with_seeds_first(seeds: &[usize], set: BTreeSet<usize>) -> Vec<usize> {
 
 fn pick_loop_path(loop_edges: &[usize], start_e: usize, end_e: usize, alt_path: bool) -> Result<Vec<usize>> {
     let n = loop_edges.len();
-    let i0 = loop_edges
-        .iter()
-        .position(|&e| e == start_e)
-        .ok_or_else(|| KernelError::Invalid("the start edge is not on this face loop".into()))?;
-    let i1 = loop_edges
-        .iter()
-        .position(|&e| e == end_e)
-        .ok_or_else(|| KernelError::Invalid("the end edge is not on this face loop".into()))?;
+    let i0 = loop_edges.iter().position(|&e| e == start_e).ok_or_else(|| KernelError::Invalid("the start edge is not on this face loop".into()))?;
+    let i1 = loop_edges.iter().position(|&e| e == end_e).ok_or_else(|| KernelError::Invalid("the end edge is not on this face loop".into()))?;
     let mut forward = Vec::new();
     let mut i = i0;
     loop {
@@ -307,7 +292,7 @@ fn reconstruct_path(prev: &[Option<usize>], end: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{box_solid, Body};
+    use crate::{Body, box_solid};
 
     #[test]
     fn face_loop_chain_between_can_flip_on_a_box() {

@@ -4,15 +4,15 @@
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 
-use solidcore_record::brep::{Brep, Loop};
 use solidcore_record::Vec3;
+use solidcore_record::brep::{Brep, Loop};
 use solidcraft_geom::prelude::*;
 
 use crate::body::Body;
 use crate::bridge::chain_closes;
-use crate::surfaces::Chain;
-use crate::surface_ruled::{ruled_surface, Ruled, RuledMode};
 use crate::history::EdgeOrigin;
+use crate::surface_ruled::{Ruled, RuledMode, ruled_surface};
+use crate::surfaces::Chain;
 use crate::surfaces::taken;
 use crate::{KernelError, Result, guard};
 
@@ -105,11 +105,7 @@ fn cap_boundary_edges(cap: &Body, chain_edges: &BTreeSet<usize>) -> Result<Vec<u
         .edges
         .iter()
         .enumerate()
-        .filter(|(_, ep)| {
-            ep.origins
-                .iter()
-                .any(|o| matches!(o, EdgeOrigin::Edge { operand: 0, edge } if chain_edges.contains(edge)))
-        })
+        .filter(|(_, ep)| ep.origins.iter().any(|o| matches!(o, EdgeOrigin::Edge { operand: 0, edge } if chain_edges.contains(edge))))
         .map(|(i, _)| i)
         .collect())
 }
@@ -153,13 +149,7 @@ fn direction_tangent_to_region(body: &Body, region: &[usize], direction: Vec3) -
 
 /// Extrudes a closed non-planar chain as a solid tool body: the region faces and chain edges are
 /// swept along `direction` over `distance`.
-pub fn extrude_edge_region_solid(
-    source: &Body,
-    chain: &Chain,
-    direction: Vec3,
-    distance: f64,
-    region_flip: bool,
-) -> Result<Body> {
+pub fn extrude_edge_region_solid(source: &Body, chain: &Chain, direction: Vec3, distance: f64, region_flip: bool) -> Result<Body> {
     source.require_brep("edge region extrude")?;
     if !chain_closes(source, chain) {
         return Err(invalid("a solid edge-region extrude needs a closed chain"));
@@ -183,20 +173,11 @@ pub fn extrude_edge_region_solid(
     let form = cap.ops_body_result("edge region extrude", || invalid("edge region extrude needs an exact body"))?;
     let (operand, order) = &*form;
     guard("edge region extrude", || {
-        solidcore_ops::edge_region_extrude::sweep_region(
-            operand,
-            order,
-            &faces,
-            &edges,
-            [direction.x, direction.y, direction.z],
-            distance,
-        )
-        .map_err(|e| KernelError::Failed(format!("edge region extrude: {e}")))
+        solidcore_ops::edge_region_extrude::sweep_region(operand, order, &faces, &edges, [direction.x, direction.y, direction.z], distance)
+            .map_err(|e| KernelError::Failed(format!("edge region extrude: {e}")))
     })?;
     let (record, _order) = operand.to_record().map_err(|e| KernelError::Failed(format!("edge region extrude: {e}")))?;
-    let face_prov: Vec<_> = (0..record.faces.len())
-        .map(|_| crate::record::generated(vec![crate::history::FaceOrigin::Cap { end: true }]))
-        .collect();
+    let face_prov: Vec<_> = (0..record.faces.len()).map(|_| crate::record::generated(vec![crate::history::FaceOrigin::Cap { end: true }])).collect();
     let history = crate::record::of_faces(&record, 2, face_prov, &[]);
     Body::from_record(record)?
         .with_history_counts(history, &crate::record::counts(&[&cap, source]))
@@ -210,11 +191,7 @@ pub fn extrude_edge_chain_sheet(at: &[Vec3], source: &Body, direction: Vec3, dis
         return Err(invalid("the extrude distance must be positive and finite"));
     }
     let dir = direction.normalized().ok_or_else(|| invalid("the extrude direction has no length"))?;
-    ruled_surface(
-        source,
-        at,
-        &Ruled { distance, mode: RuledMode::Direction(dir), flip: false, corners: Default::default(), face: None },
-    )
+    ruled_surface(source, at, &Ruled { distance, mode: RuledMode::Direction(dir), flip: false, corners: Default::default(), face: None })
 }
 
 #[cfg(test)]
@@ -226,12 +203,7 @@ mod tests {
     fn a_closed_loop_on_a_box_top_extrudes_a_solid_tool() {
         let record = make_box([0.0; 3], [10.0, 10.0, 10.0]).unwrap().to_record().unwrap().0;
         let body = Body::from_record(record).unwrap();
-        let points = [
-            Vec3::new(5.0, 0.0, 10.0),
-            Vec3::new(10.0, 5.0, 10.0),
-            Vec3::new(5.0, 10.0, 10.0),
-            Vec3::new(0.0, 5.0, 10.0),
-        ];
+        let points = [Vec3::new(5.0, 0.0, 10.0), Vec3::new(10.0, 5.0, 10.0), Vec3::new(5.0, 10.0, 10.0), Vec3::new(0.0, 5.0, 10.0)];
         let chain = crate::chain(&body, &points).unwrap();
         let solid = extrude_edge_region_solid(&body, &chain, Vec3::Z, 5.0, false).unwrap();
         let vol = crate::measure(&solid).unwrap().volume;

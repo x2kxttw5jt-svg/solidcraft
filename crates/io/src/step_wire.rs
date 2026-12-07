@@ -1,7 +1,7 @@
 //! Model curves in STEP wireframe export and import as timeline model-curve features.
 
 use serde_json::json;
-use solidcraft_doc::{curve::CurveShape, DocError, Document, ModelState};
+use solidcraft_doc::{DocError, Document, ModelState, curve::CurveShape};
 use solidcraft_kernel::{ExportWireCurve, ImportedWireCurve, StepCurveFont, WireShape};
 use solidcraft_sketch::{CurveLineStyle, CurveStrokeWeight};
 
@@ -59,11 +59,7 @@ pub fn from_step_width_mm(mm: f64) -> CurveStrokeWeight {
             best = w;
         }
     }
-    if dist <= 0.05 {
-        best
-    } else {
-        CurveStrokeWeight::Pixels((mm / STEP_WIDTH_NORMAL_MM * 1.8) as f32)
-    }
+    if dist <= 0.05 { best } else { CurveStrokeWeight::Pixels((mm / STEP_WIDTH_NORMAL_MM * 1.8) as f32) }
 }
 
 /// Maps an evaluated model curve to STEP wire geometry.
@@ -97,11 +93,7 @@ pub fn export_wire_curves(state: &ModelState, doc: &Document, include: bool, com
     }
     let mut out = Vec::new();
     for c in state.model_curves.iter().filter(|c| c.component == component) {
-        let shape = if c.component == component {
-            c.shape.clone()
-        } else {
-            c.shape.in_frame(doc, c.component, component)?
-        };
+        let shape = if c.component == component { c.shape.clone() } else { c.shape.in_frame(doc, c.component, component)? };
         let shape = wire_shape(&shape, doc)?;
         let color = c.color.map(|rgb| [rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0]);
         let font = c.line_style.map(step_font).unwrap_or_default();
@@ -120,7 +112,7 @@ fn style_json(c: &ImportedWireCurve) -> (Option<serde_json::Value>, Option<serde
 /// Command and JSON params to add one imported wire curve as a model curve.
 pub fn wire_curve_command(c: &ImportedWireCurve) -> Option<(&'static str, serde_json::Value)> {
     let name = if c.name.trim().is_empty() { "Imported curve".to_string() } else { c.name.clone() };
-    let color = c.color.map(|rgb| json!([ (rgb[0] * 255.0) as u8, (rgb[1] * 255.0) as u8, (rgb[2] * 255.0) as u8 ]));
+    let color = c.color.map(|rgb| json!([(rgb[0] * 255.0) as u8, (rgb[1] * 255.0) as u8, (rgb[2] * 255.0) as u8]));
     let (line_style, stroke_weight) = style_json(c);
     match &c.shape {
         WireShape::Line { start, end } => Some((

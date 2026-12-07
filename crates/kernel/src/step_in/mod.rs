@@ -417,16 +417,13 @@ fn transform_wire_shape(shape: &solidcore_step::wireframe::WireShape, m: &M4) ->
     use solidcore_step::wireframe::WireShape;
     match shape {
         WireShape::Line { start, end } => WireShape::Line { start: transform_point(m, *start), end: transform_point(m, *end) },
-        WireShape::Arc { start, through, end } => WireShape::Arc {
-            start: transform_point(m, *start),
-            through: transform_point(m, *through),
-            end: transform_point(m, *end),
-        },
+        WireShape::Arc { start, through, end } => {
+            WireShape::Arc { start: transform_point(m, *start), through: transform_point(m, *through), end: transform_point(m, *end) }
+        }
         WireShape::Spline { fit } => WireShape::Spline { fit: fit.iter().map(|p| transform_point(m, *p)).collect() },
-        WireShape::Bspline(b) => WireShape::Bspline(solidcore_step::geom::BSplineCurve {
-            points: b.points.iter().map(|p| transform_point(m, *p)).collect(),
-            ..b.clone()
-        }),
+        WireShape::Bspline(b) => {
+            WireShape::Bspline(solidcore_step::geom::BSplineCurve { points: b.points.iter().map(|p| transform_point(m, *p)).collect(), ..b.clone() })
+        }
         WireShape::Polyline(pts) => WireShape::Polyline(pts.iter().map(|p| transform_point(m, *p)).collect()),
     }
 }
@@ -830,9 +827,7 @@ impl Reader {
                                 self.opacity.entry(item).or_insert((1.0 - t).clamp(0.0, 1.0));
                             }
                         }
-                        if let Ok(Some((pres, unknown_font))) =
-                            solidcore_step::wireframe::read_curve_presentation(&self.ex, p.get(1), 1.0)
-                        {
+                        if let Ok(Some((pres, unknown_font))) = solidcore_step::wireframe::read_curve_presentation(&self.ex, p.get(1), 1.0) {
                             if unknown_font {
                                 self.warn(format!("#{item}: unknown STEP curve font; using continuous"));
                             }
@@ -1374,10 +1369,7 @@ impl Reader {
                     let c = entry.curve;
                     let mut presentation =
                         self.wire_presentation.get(&entry.entity_id).or_else(|| self.wire_presentation.get(&item)).cloned().unwrap_or_default();
-                    let color = presentation
-                        .color
-                        .or_else(|| self.colors.get(&entry.entity_id).copied())
-                        .or_else(|| self.colors.get(&item).copied());
+                    let color = presentation.color.or_else(|| self.colors.get(&entry.entity_id).copied()).or_else(|| self.colors.get(&item).copied());
                     presentation.color = color;
                     self.wire_curves.push(ImportedWireCurve {
                         name: if c.name.is_empty() { format!("{product} curve") } else { c.name },

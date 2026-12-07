@@ -2509,11 +2509,7 @@ fn coordinate_system_origin_and_two_points_method() {
 #[test]
 fn coordinate_system_dynamic_absolute_translate() {
     let mut s = part();
-    run(
-        &mut s,
-        "construct.coordinate_system",
-        json!({"method": "dynamic", "translate": ["10 mm", "0", "0"], "name": "Shifted"}),
-    );
+    run(&mut s, "construct.coordinate_system", json!({"method": "dynamic", "translate": ["10 mm", "0", "0"], "name": "Shifted"}));
     let (o, x, _, z) = frame(&s, "Shifted");
     assert!(near(o, Vec3::new(10.0, 0.0, 0.0)) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?}");
 }
@@ -2569,12 +2565,13 @@ fn coordinate_system_three_planes_method_refuses_parallel_planes() {
     run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "B"}));
     run(&mut s, "construct.plane.offset", json!({"offset": "10 mm", "name": "C"}));
     let doc = s.doc.clone();
-    assert!(s
-        .execute(
+    assert!(
+        s.execute(
             "construct.coordinate_system",
             &json!({"method": "three_planes", "x_plane": {"plane": "XY"}, "y_plane": {"plane": "XY"}, "z_plane": {"plane": "XY"}, "name": "Bad"})
         )
-        .is_err());
+        .is_err()
+    );
     assert_eq!(s.doc, doc);
 }
 
@@ -2817,21 +2814,9 @@ fn the_centre_of_a_spline_edge_is_refused_not_fitted() {
 #[test]
 fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
     let mut s = part();
-    run(
-        &mut s,
-        "construct.plane.offset",
-        json!({"base": "XY", "offset": 5, "name": "TintPlane"}),
-    );
-    run(
-        &mut s,
-        "construct.axis.two_points",
-        json!({"a": {"point": [0, 0, 0]}, "b": {"point": [0, 0, 30]}, "name": "TintAxis"}),
-    );
-    run(
-        &mut s,
-        "construct.point.vertex",
-        json!({"point": {"point": [10, 10, 10]}, "name": "TintPoint"}),
-    );
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "TintPlane"}));
+    run(&mut s, "construct.axis.two_points", json!({"a": {"point": [0, 0, 0]}, "b": {"point": [0, 0, 30]}, "name": "TintAxis"}));
+    run(&mut s, "construct.point.vertex", json!({"point": {"point": [10, 10, 10]}, "name": "TintPoint"}));
     run(
         &mut s,
         "appearance.assign",
@@ -2852,11 +2837,7 @@ fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
     assert_eq!(plane.fill.opacity, 0.4);
     assert_eq!(plane.edge.as_ref().unwrap().color, [0, 17, 51]);
     assert!(s.doc.appearances.construction.contains_key("XY"));
-    run(
-        &mut s,
-        "appearance.assign",
-        json!({"planes": ["TintPlane"], "color": null}),
-    );
+    run(&mut s, "appearance.assign", json!({"planes": ["TintPlane"], "color": null}));
     assert!(!s.doc.appearances.construction.contains_key("TintPlane"));
     assert!(s.doc.appearances.construction.contains_key("XY"));
     let saved = s.doc.to_json();
@@ -2871,11 +2852,7 @@ fn coordinate_system_appearance_assign_sets_triad_tint_colour() {
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10}));
     run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 0], "name": "TintedCsys"}));
     let id = s.doc.find_feature("TintedCsys").unwrap().id;
-    run(
-        &mut s,
-        "appearance.assign",
-        json!({"coordinate_systems": ["TintedCsys"], "color": "#c42824", "opacity": 1.0}),
-    );
+    run(&mut s, "appearance.assign", json!({"coordinate_systems": ["TintedCsys"], "color": "#c42824", "opacity": 1.0}));
     assert_eq!(
         s.doc.feature(id).and_then(|f| match &f.kind {
             solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
@@ -2884,8 +2861,5 @@ fn coordinate_system_appearance_assign_sets_triad_tint_colour() {
         Some([196, 40, 36])
     );
     run(&mut s, "appearance.assign", json!({"coordinate_systems": ["TintedCsys"], "color": null}));
-    assert!(matches!(
-        s.doc.feature(id).unwrap().kind,
-        solidcraft_doc::FeatureKind::CoordinateSystem { color: None, .. }
-    ));
+    assert!(matches!(s.doc.feature(id).unwrap().kind, solidcraft_doc::FeatureKind::CoordinateSystem { color: None, .. }));
 }

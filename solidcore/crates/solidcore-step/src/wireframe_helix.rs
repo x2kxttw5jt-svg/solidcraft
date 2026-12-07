@@ -10,16 +10,7 @@ use crate::read::R;
 use crate::wireframe::WireShape;
 
 /// Fits a constant-radius helix and returns a [`WireShape::Bspline`] for STEP export.
-pub fn helix_wire_shape(
-    origin: P3,
-    axis: P3,
-    x_ref: P3,
-    radius: f64,
-    height: f64,
-    turns: f64,
-    right_handed: bool,
-    tolerance: f64,
-) -> R<WireShape> {
+pub fn helix_wire_shape(origin: P3, axis: P3, x_ref: P3, radius: f64, height: f64, turns: f64, right_handed: bool, tolerance: f64) -> R<WireShape> {
     let frame = axis2_from(origin, axis, x_ref)?;
     let curve = KernelBspline::create_helix_segment(&HelixSpec {
         frame,

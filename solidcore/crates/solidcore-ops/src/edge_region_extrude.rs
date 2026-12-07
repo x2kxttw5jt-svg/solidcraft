@@ -34,11 +34,20 @@ pub fn sweep_region(
         return Err(Error::Argument);
     }
     let dir = Vec3::new(direction[0], direction[1], direction[2]);
-    let face_sel: Vec<Option<FaceId>> = faces.iter().map(|&i| order::face(order, i).map(Some)).collect::<Result<_>>()?;
-    let edge_sel: Vec<Option<solidcore::topology::EdgeId>> =
-        edges.iter().map(|&i| order::edge(order, i).map(Some)).collect::<Result<_>>()?;
+    let face_sel: Vec<Option<FaceId>> = faces
+        .iter()
+        .map(|&i| order::face(order, i).map(Some))
+        .collect::<Result<_>>()?;
+    let edge_sel: Vec<Option<solidcore::topology::EdgeId>> = edges
+        .iter()
+        .map(|&i| order::edge(order, i).map(Some))
+        .collect::<Result<_>>()?;
     with_body(OP, body, |k, brep| {
-        let selection = SweepSelection { faces: Some(&face_sel), edges: Some(&edge_sel), vertices: None };
+        let selection = SweepSelection {
+            faces: Some(&face_sel),
+            edges: Some(&edge_sel),
+            vertices: None,
+        };
         non_manifold_sweep(k, brep, None, dir, distance, true, false, selection)
     })
 }

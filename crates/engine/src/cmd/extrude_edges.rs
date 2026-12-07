@@ -49,9 +49,7 @@ pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, V
     let mb = st.body(body_name)?;
     let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
     let chain = solidcraft_kernel::chain(&mb.body, &points).ok()?;
-    let plane = support_plane(&mb.body, &chain, cmd)
-        .or_else(|_| approximate_plane(&points, cmd))
-        .ok()?;
+    let plane = support_plane(&mb.body, &chain, cmd).or_else(|_| approximate_plane(&points, cmd)).ok()?;
     let mut n = plane.normal();
     let count = points.len() as f64;
     let base = points.iter().fold(Vec3::ZERO, |a, p| a + *p) / count;
@@ -97,11 +95,7 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
     let want_thin = p.get("thin").and_then(Value::as_bool) == Some(true);
     let want_surface = p.get("surface").and_then(Value::as_bool) == Some(true);
     let open = !closed;
-    let plane = if planar {
-        support_plane(&mb.body, &chain, cmd)?
-    } else {
-        approximate_plane(&points, cmd)?
-    };
+    let plane = if planar { support_plane(&mb.body, &chain, cmd)? } else { approximate_plane(&points, cmd)? };
     let (sketch, curve_ids) = sketch_with_projected_edges(s, body, &plane, &points, cmd)?;
     let surface = want_surface || (open && !want_thin);
     let thin = if want_thin || (open && !surface) {

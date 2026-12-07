@@ -5399,7 +5399,18 @@ impl FeatureKind {
         targets: Vec<BodyName>,
         thin: Option<ThinWall>,
     ) -> Self {
-        Self::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body: None, profile_edges: Vec::new(), surface: false, profile_region_flip: false }
+        Self::Extrude {
+            sketch,
+            profiles,
+            extent,
+            operation,
+            targets,
+            thin,
+            profile_body: None,
+            profile_edges: Vec::new(),
+            surface: false,
+            profile_region_flip: false,
+        }
     }
 
     /// A plastic part feature: a boss, lip, snap fit or rest (its result depends on the plastic

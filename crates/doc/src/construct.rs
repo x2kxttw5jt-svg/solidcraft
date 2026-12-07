@@ -2269,12 +2269,9 @@ pub fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Valu
 fn measure_plane_name(st: &ModelState, plane: &PlaneRef) -> Result<String> {
     Ok(match plane {
         PlaneRef::Origin { name } => name.clone(),
-        PlaneRef::Construction { feature, .. } => st
-            .construct
-            .iter()
-            .find(|c| c.feature == feature.0)
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "XY".into()),
+        PlaneRef::Construction { feature, .. } => {
+            st.construct.iter().find(|c| c.feature == feature.0).map(|c| c.name.clone()).unwrap_or_else(|| "XY".into())
+        }
         _ => return Err(DocError::Invalid("only origin or construction planes are supported as measure picks".into())),
     })
 }

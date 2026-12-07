@@ -1218,7 +1218,7 @@ fn appearance_reply(cmd: &str, r: impl serde::Serialize) -> Result<Value> {
 }
 
 pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
-    use solidcraft_doc::appearance::{ConstructionItemAppearance, FaceLook, Look, CUSTOM};
+    use solidcraft_doc::appearance::{CUSTOM, ConstructionItemAppearance, FaceLook, Look};
     let cmd = "appearance.assign";
     let look = appearance_look_kept(cmd, p, s.appearance_library.as_deref())?;
     let bodies = string_list(cmd, p, "bodies")?;
@@ -1300,10 +1300,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
         && points.is_empty()
         && coordinate_systems.is_empty()
     {
-        return Err(bad(
-            cmd,
-            "give `bodies`, `faces`, `components`, `planes`, `axes`, `points` or `coordinate_systems`",
-        ));
+        return Err(bad(cmd, "give `bodies`, `faces`, `components`, `planes`, `axes`, `points` or `coordinate_systems`"));
     }
     // Persistent names of the picked faces.
     let st_names: Vec<(String, solidcore_record::Vec3, Option<String>)> = faces
@@ -1352,9 +1349,11 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             }
             (Some(fill), edge) => {
                 let edge = edge.cloned().or_else(|| {
-                    a.construction.get(name).and_then(|item| {
-                        if let ConstructionItemAppearance::Plane(plane) = item { plane.edge.clone() } else { None }
-                    })
+                    a.construction.get(name).and_then(
+                        |item| {
+                            if let ConstructionItemAppearance::Plane(plane) = item { plane.edge.clone() } else { None }
+                        },
+                    )
                 });
                 let item = construction_appearance::plane_override(fill.clone(), edge).map_err(|e| bad(cmd, e.to_string()))?;
                 a.construction.insert(name.clone(), item);
@@ -1432,19 +1431,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let faces = faces.iter().map(|(body, p)| FaceSpot { body: body.clone(), point: [p.x, p.y, p.z] }).collect();
     let appearance = look.as_ref().map(LookReply::from);
-    appearance_reply(
-        cmd,
-        AppearanceAssignResult {
-            bodies,
-            faces,
-            components: comps,
-            planes,
-            axes,
-            points,
-            appearance,
-            param_warnings: Vec::new(),
-        },
-    )
+    appearance_reply(cmd, AppearanceAssignResult { bodies, faces, components: comps, planes, axes, points, appearance, param_warnings: Vec::new() })
 }
 
 /// Shared look parser for assignment and atomic replacement.

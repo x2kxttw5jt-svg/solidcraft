@@ -868,9 +868,9 @@ mod tests {
                         flip: false,
                         body: Some(BodyName(body_name)),
                         tangent_chain: false,
-            edge_chain_rule: None,
-            edge_chain_options: Default::default(),
-            edge_chain_between: Vec::new(),
+                        edge_chain_rule: None,
+                        edge_chain_options: Default::default(),
+                        edge_chain_between: Vec::new(),
                     },
                     Some(&format!("Chamfer{k}")),
                 )

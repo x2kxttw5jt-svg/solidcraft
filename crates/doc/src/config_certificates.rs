@@ -1290,7 +1290,13 @@ mod tests {
         // Offset the -Y face by 5mm
         let _offset_id = doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None, face_chain_rule: None, face_chain_between: Vec::new() },
+                FeatureKind::OffsetFace {
+                    faces: vec![FacePick(Vec3::new(25., 0., 15.))],
+                    distance: "5".into(),
+                    body: None,
+                    face_chain_rule: None,
+                    face_chain_between: Vec::new(),
+                },
                 Some("OffsetFace1"),
             )
             .unwrap();
@@ -1360,7 +1366,13 @@ mod tests {
         // Offset the -Y face by 5mm
         let _offset_id = doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None, face_chain_rule: None, face_chain_between: Vec::new() },
+                FeatureKind::OffsetFace {
+                    faces: vec![FacePick(Vec3::new(25., 0., 15.))],
+                    distance: "5".into(),
+                    body: None,
+                    face_chain_rule: None,
+                    face_chain_between: Vec::new(),
+                },
                 Some("OffsetFace1"),
             )
             .unwrap();
@@ -1448,7 +1460,13 @@ mod tests {
         // Offset the -Y face (y=0) by 5mm
         let _offset_id = doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(25., 0., 15.))], distance: "5".into(), body: None, face_chain_rule: None, face_chain_between: Vec::new() },
+                FeatureKind::OffsetFace {
+                    faces: vec![FacePick(Vec3::new(25., 0., 15.))],
+                    distance: "5".into(),
+                    body: None,
+                    face_chain_rule: None,
+                    face_chain_between: Vec::new(),
+                },
                 Some("OffsetFace1"),
             )
             .unwrap();

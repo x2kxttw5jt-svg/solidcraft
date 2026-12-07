@@ -1092,7 +1092,11 @@ fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
     }
     if is_model_curve {
         let curves: Vec<u64> = if rule.many {
-            targets.iter().filter(|id| app.session.doc.feature(**id).is_some_and(|f| matches!(f.kind, FeatureKind::ModelCurve { .. }))).copied().collect()
+            targets
+                .iter()
+                .filter(|id| app.session.doc.feature(**id).is_some_and(|f| matches!(f.kind, FeatureKind::ModelCurve { .. })))
+                .copied()
+                .collect()
         } else {
             vec![id]
         };
@@ -3276,10 +3280,7 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
         }
         "ui.appearance" => {
             if let Some(features) = p.get("features").and_then(Value::as_array) {
-                let items: Vec<Value> = features
-                    .iter()
-                    .filter_map(|id| id.as_u64().map(|id| json!({"type": "feature", "id": id})))
-                    .collect();
+                let items: Vec<Value> = features.iter().filter_map(|id| id.as_u64().map(|id| json!({"type": "feature", "id": id}))).collect();
                 if !items.is_empty() {
                     let _ = app.run("select.set", json!({ "items": items }));
                 }
@@ -4062,7 +4063,9 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         // The scope is the row it is under: the component's own, or one of its placements.
         Target::Group { id, scope } => doc.browser_groups.iter().any(|g| g.id == *id && crate::browser::scope_shows(app, scope, g.component)),
         Target::Folder { component: id, folder, scope } => {
-            component(*id) && ["bodies", "sketches", "curves", "construction"].contains(&folder.as_str()) && crate::browser::scope_shows(app, scope, *id)
+            component(*id)
+                && ["bodies", "sketches", "curves", "construction"].contains(&folder.as_str())
+                && crate::browser::scope_shows(app, scope, *id)
         }
         Target::Joint { id } => doc.assembly.joints.iter().any(|j| j.id == *id),
         Target::Link { index } => *index < doc.assembly.links.len(),

@@ -126,9 +126,7 @@ fn expand_edge_indices_from_seeds(
             }
         }
         EdgeChainRule::FaceEdges => solidcraft_kernel::face_loop_edges(body, seed_edges).map_err(|e| e.to_string()),
-        EdgeChainRule::FeatureCurves => model
-            .map(|mb| feature_curve_indices(mb, seed_edges))
-            .unwrap_or_else(|| Ok(seed_edges.to_vec())),
+        EdgeChainRule::FeatureCurves => model.map(|mb| feature_curve_indices(mb, seed_edges)).unwrap_or_else(|| Ok(seed_edges.to_vec())),
         EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => Ok(seed_edges.to_vec()),
     }
 }
@@ -146,10 +144,7 @@ fn resolve_seed_edges(body: &solidcraft_kernel::Body, seeds: &[Vec3]) -> Result<
 
 fn feature_curve_indices(mb: &ModelBody, seeds: &[usize]) -> Result<Vec<usize>, String> {
     let names = crate::naming::edge_names(mb);
-    let feature = seeds
-        .first()
-        .and_then(|&i| names.get(i))
-        .and_then(|n| crate::persistent_name::made_by(n));
+    let feature = seeds.first().and_then(|&i| names.get(i)).and_then(|n| crate::persistent_name::made_by(n));
     let Some(feature) = feature else {
         return Ok(seeds.to_vec());
     };
@@ -165,7 +160,7 @@ fn feature_curve_indices(mb: &ModelBody, seeds: &[usize]) -> Result<Vec<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_kernel::{box_solid, edge_at_pick, edge_middle, Body};
+    use solidcraft_kernel::{Body, box_solid, edge_at_pick, edge_middle};
 
     #[test]
     fn connected_chain_runs_along_a_box_rim() {

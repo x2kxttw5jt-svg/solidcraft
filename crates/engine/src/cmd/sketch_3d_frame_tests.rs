@@ -2887,7 +2887,10 @@ fn arc3d_with_a_radius_or_diameter_keeps_its_ends_and_holds_its_size() {
         assert_eq!(mid.y.signum(), through[1].signum(), "{p}: on the through point's side");
         let sweep = solidcraft_sketch::arc_sweep(&arc);
         assert_eq!(sweep > std::f64::consts::PI, long, "{p}: sweep {sweep}");
-        let held = sk.wire_constraints.iter().any(|c| matches!(&c.kind, solidcraft_sketch::WireConstraintKind::Radius { arc: a, value } if *a == id && (*value - 8.0).abs() < 1e-9));
+        let held = sk
+            .wire_constraints
+            .iter()
+            .any(|c| matches!(&c.kind, solidcraft_sketch::WireConstraintKind::Radius { arc: a, value } if *a == id && (*value - 8.0).abs() < 1e-9));
         assert!(held, "{p}: a radius dimension holds the size");
     }
 }

@@ -4,8 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::construct::GeoRef;
 use crate::Dir;
+use crate::construct::GeoRef;
 
 /// How curves are swept or dropped onto targets before trimming to face boundaries.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -15,13 +15,9 @@ pub enum CurveProjectionDirection {
     #[default]
     AlongFaceNormal,
     /// Along a fixed direction: edge tangent, axis, plane normal, world axis, or explicit vector.
-    AlongVector {
-        direction: Dir,
-    },
+    AlongVector { direction: Dir },
     /// From each curve sample toward one construction point.
-    TowardPoint {
-        point: GeoRef,
-    },
+    TowardPoint { point: GeoRef },
     /// Shortest path from each sample to the target surface (not a fixed sweep direction).
     ClosestPoint,
 }

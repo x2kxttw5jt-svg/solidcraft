@@ -550,9 +550,7 @@ pub static COMMANDS: &[CommandSpec] = &[
 fn extrude_along_unit(s: &Session, along: &ExtrudeAlong, cmd: &str) -> Option<Vec3> {
     let u = match along {
         ExtrudeAlong::Vector { dir } => dir_expr_now(s, dir.clone(), "along", cmd).ok()?.1,
-        ExtrudeAlong::Model { geo } => {
-            solidcraft_doc::construct::model_axis_in(Some(&s.doc), &s.model.state(), geo, s.active_component).ok()?.1
-        }
+        ExtrudeAlong::Model { geo } => solidcraft_doc::construct::model_axis_in(Some(&s.doc), &s.model.state(), geo, s.active_component).ok()?.1,
     };
     u.normalized().filter(|d| d.is_finite())
 }
@@ -565,9 +563,7 @@ pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> O
     if p.get("along").is_none() {
         return None;
     }
-  let sketch = feature_sketch(s, p, "Extrude")
-        .ok()
-        .or_else(|| super::extrude_edges::has_profile_edges(p).then_some(0))?;
+    let sketch = feature_sketch(s, p, "Extrude").ok().or_else(|| super::extrude_edges::has_profile_edges(p).then_some(0))?;
     if let Ok(Some(along)) = along_param(s, sketch, p, CMD) {
         return extrude_along_unit(s, &along, CMD);
     }
@@ -3540,9 +3536,8 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let edge_chain_rule = edge_chain_rule_param(p, cmd)?;
     let edge_chain_options = edge_chain_options_param(p);
-    let tangent_chain = edge_chain_rule
-        .map(solidcraft_doc::EdgeChainRule::to_tangent_chain)
-        .unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
+    let tangent_chain =
+        edge_chain_rule.map(solidcraft_doc::EdgeChainRule::to_tangent_chain).unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
     if !edge_radii.is_empty()
         && (!style.is_constant() || !fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() || !turn.takes_edge_radii() || tangent_chain)
     {
@@ -3599,9 +3594,8 @@ fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
     let flip = bool_(p, "flip").unwrap_or(false);
     let edge_chain_rule = edge_chain_rule_param(p, cmd)?;
     let edge_chain_options = edge_chain_options_param(p);
-    let tangent_chain = edge_chain_rule
-        .map(solidcraft_doc::EdgeChainRule::to_tangent_chain)
-        .unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
+    let tangent_chain =
+        edge_chain_rule.map(solidcraft_doc::EdgeChainRule::to_tangent_chain).unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
     add_feature(
         s,
         p,
@@ -7309,9 +7303,8 @@ fn shell(s: &mut Session, p: &Value) -> Result<Value> {
             body: picked.body.clone().map(BodyName),
             direction: if direction == "inside" { String::new() } else { direction },
             tangent_chain: bool_(p, "tangent_chain").unwrap_or(false),
-            face_chain_rule: face_chain_rule_param(p, cmd)?.or_else(|| {
-                bool_(p, "tangent_chain").filter(|&on| on).map(|_| solidcraft_doc::FaceChainRule::Tangent)
-            }),
+            face_chain_rule: face_chain_rule_param(p, cmd)?
+                .or_else(|| bool_(p, "tangent_chain").filter(|&on| on).map(|_| solidcraft_doc::FaceChainRule::Tangent)),
             face_chain_between: face_chain_between_param(p, cmd)?,
         },
     )
@@ -7529,8 +7522,7 @@ fn curve_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc:
     arr.iter()
         .enumerate()
         .map(|(i, v)| {
-            serde_json::from_value::<solidcraft_doc::CurveChainBetween>(v.clone())
-                .map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))
+            serde_json::from_value::<solidcraft_doc::CurveChainBetween>(v.clone()).map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))
         })
         .collect()
 }
@@ -7542,8 +7534,7 @@ fn face_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::
     arr.iter()
         .enumerate()
         .map(|(i, v)| {
-            serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone())
-                .map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))
+            serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone()).map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))
         })
         .collect()
 }

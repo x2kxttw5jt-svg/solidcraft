@@ -1,13 +1,13 @@
 //! Non-planar model-edge extrudes: region sweep solids and ruled sheet bodies.
 
+use crate::{DocError, Document, Extent, Feature, ModelState, Position, ProfileSel, Result};
 use solidcore_record::Vec3;
-use crate::{DocError, Document, Extent, Feature, ModelState, ProfileSel, Position, Result};
 use solidcraft_geom::PlaneGeom;
 
 use crate::eval::{constructor_profile_in_frame, extent_sides, require_sketch, resolve_extrude_along, val};
 use crate::expr::Kind;
-use crate::lineage::Traced;
 use crate::kernel;
+use crate::lineage::Traced;
 
 fn planar_chain(body: &solidcraft_kernel::Body, chain: &[(usize, bool)]) -> bool {
     let mut face_votes: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
@@ -79,7 +79,7 @@ pub(super) fn try_nonplanar_edge_extrude(
         let sheet = kernel::extrude_edge_chain_sheet(&points, &mb.body, n, distance).map_err(|e| DocError::Invalid(e.to_string()))?;
         return Ok(Some(vec![Traced::unnamed(sheet)]));
     }
-    let solid = kernel::extrude_edge_region_solid(&mb.body, &chain, n, distance, profile_region_flip)
-        .map_err(|e| DocError::Invalid(e.to_string()))?;
+    let solid =
+        kernel::extrude_edge_region_solid(&mb.body, &chain, n, distance, profile_region_flip).map_err(|e| DocError::Invalid(e.to_string()))?;
     Ok(Some(vec![Traced::unnamed(solid)]))
 }

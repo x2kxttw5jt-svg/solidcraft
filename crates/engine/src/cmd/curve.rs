@@ -5,9 +5,9 @@
 //! `{sketch, point}` or any other construction point reference (`construct::geo`).
 
 use serde_json::Value;
-use solidcraft_doc::{AxisRef, Expr};
 use solidcraft_doc::FeatureKind;
 use solidcraft_doc::curve::{MAX_CURVE_POINTS, ModelCurveDef};
+use solidcraft_doc::{AxisRef, Expr};
 
 use super::CommandSpec;
 use super::construct::geo;
@@ -73,7 +73,7 @@ fn stroke_weight_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch:
     if let Some(s) = v.as_str() {
         return serde_json::from_value(Value::String(s.into())).map_err(|_| bad(cmd, "`stroke_weight` is not recognised"));
     }
-  if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
+    if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
         return Ok(solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32));
     }
     Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"))
@@ -158,10 +158,7 @@ fn helix(s: &mut Session, p: &Value) -> Result<Value> {
     if axis_ref.is_none() && axis_point.is_none() {
         return Err(bad(cmd, "`axis_ref` or `axis_point` is required"));
     }
-    let radius = p
-        .get("radius")
-        .and_then(Value::as_str)
-        .ok_or_else(|| bad(cmd, "`radius` is required (a length expression)"))?;
+    let radius = p.get("radius").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`radius` is required (a length expression)"))?;
     let pitch = optional_expr(p.get("pitch"));
     let turns = optional_expr(p.get("turns"));
     let height = optional_expr(p.get("height"));
@@ -171,17 +168,7 @@ fn helix(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let clockwise = p.get("clockwise").and_then(Value::as_bool).unwrap_or(false);
     let start_angle = optional_expr(p.get("start_angle"));
-    let def = ModelCurveDef::Helix {
-        base,
-        axis_ref,
-        axis_point,
-        radius: Expr::new(radius),
-        pitch,
-        turns,
-        height,
-        clockwise,
-        start_angle,
-    };
+    let def = ModelCurveDef::Helix { base, axis_ref, axis_point, radius: Expr::new(radius), pitch, turns, height, clockwise, start_angle };
     add_feature(s, p, merge_color_on_create(p, cmd, def)?)
 }
 
@@ -219,15 +206,9 @@ fn resolve_model_curve(s: &Session, cmd: &str, v: &Value) -> Result<u64> {
     let f = match v {
         Value::Number(n) => n.as_u64().and_then(|id| s.doc.feature(id)),
         Value::String(name) => s.doc.find_feature(name).or_else(|| s.doc.resolve_feature_name(name).ok()),
-        Value::Object(obj) => obj
-            .get("id")
-            .and_then(Value::as_u64)
-            .and_then(|id| s.doc.feature(id))
-            .or_else(|| {
-                obj.get("name")
-                    .and_then(Value::as_str)
-                    .and_then(|name| s.doc.find_feature(name).or_else(|| s.doc.resolve_feature_name(name).ok()))
-            }),
+        Value::Object(obj) => obj.get("id").and_then(Value::as_u64).and_then(|id| s.doc.feature(id)).or_else(|| {
+            obj.get("name").and_then(Value::as_str).and_then(|name| s.doc.find_feature(name).or_else(|| s.doc.resolve_feature_name(name).ok()))
+        }),
         _ => None,
     };
     match f.filter(|f| matches!(f.kind, FeatureKind::ModelCurve { .. })) {
@@ -241,9 +222,7 @@ fn set_color(s: &mut Session, p: &Value) -> Result<Value> {
     let color = match p.get("color") {
         None => None,
         Some(Value::Null) => Some(None),
-        Some(v) => Some(
-            Some(color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))?),
-        ),
+        Some(v) => Some(Some(color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))?)),
     };
     let line_style = match p.get("line_style") {
         None => None,

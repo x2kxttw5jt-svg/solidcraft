@@ -117,7 +117,7 @@ pub fn validate_end(condition: &ModelCurveEndCondition, line: bool, arc: bool, s
     if condition.tangent_weight.is_some() && !spline {
         return Err("tangent weight applies to splines only".into());
     }
-  Ok(())
+    Ok(())
 }
 
 fn unit_tangent(v: Vec3) -> Option<Vec3> {
@@ -147,11 +147,7 @@ pub fn cycle_candidate_index(current: usize, len: usize, next: bool) -> usize {
     if len == 0 {
         return 0;
     }
-    if next {
-        (current + 1) % len
-    } else {
-        (current + len - 1) % len
-    }
+    if next { (current + 1) % len } else { (current + len - 1) % len }
 }
 
 #[cfg(test)]
@@ -159,20 +155,14 @@ mod tests {
     use super::*;
 
     fn edge(name: &str, tangent: Vec3) -> EndReferenceCandidate {
-        EndReferenceCandidate {
-            reference: ModelCurveEndReference::Edge { at: Vec3::ZERO, name: Some(name.into()) },
-            tangent_at_vertex: tangent,
-        }
+        EndReferenceCandidate { reference: ModelCurveEndReference::Edge { at: Vec3::ZERO, name: Some(name.into()) }, tangent_at_vertex: tangent }
     }
 
     #[test]
     fn default_reference_prefers_tangent_aligned_edge_at_corner() {
         let leave = Vec3::new(0.0, 1.0, 0.0);
-        let candidates = vec![
-            edge("along_x", Vec3::new(1.0, 0.0, 0.0)),
-            edge("along_y", Vec3::new(0.0, 1.0, 0.0)),
-            edge("along_z", Vec3::new(0.0, 0.0, 1.0)),
-        ];
+        let candidates =
+            vec![edge("along_x", Vec3::new(1.0, 0.0, 0.0)), edge("along_y", Vec3::new(0.0, 1.0, 0.0)), edge("along_z", Vec3::new(0.0, 0.0, 1.0))];
         assert_eq!(best_aligned_reference_index(leave, &candidates), Some(1));
     }
 

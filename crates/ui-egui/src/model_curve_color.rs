@@ -2,8 +2,8 @@
 
 use egui::Color32;
 use solidcraft_engine::Sel;
-use solidcraft_engine::doc::{Feature, FeatureKind};
 use solidcraft_engine::Session;
+use solidcraft_engine::doc::{Feature, FeatureKind};
 use solidcraft_theme::Tokens;
 use solidcraft_ui_text::tr;
 
@@ -22,10 +22,7 @@ pub fn model_curve_id(session: &Session, name: &str) -> Option<u64> {
     if let Some(f) = session.doc.find_feature(name).filter(|f| is_model_curve(f)) {
         return Some(f.id);
     }
-    solidcraft_engine::view::model_curves(session)
-        .into_iter()
-        .find(|(_, n, _, _, _, _)| n == name)
-        .map(|(id, _, _, _, _, _)| id)
+    solidcraft_engine::view::model_curves(session).into_iter().find(|(_, n, _, _, _, _)| n == name).map(|(id, _, _, _, _, _)| id)
 }
 
 fn id_from_sel(sel: &Sel, session: &Session) -> Option<u64> {
@@ -155,11 +152,7 @@ mod tests {
     #[test]
     fn feature_ids_from_model_curve_and_feature_selection() {
         let mut s = Session::default();
-        s.execute(
-            "curve.line",
-            &serde_json::json!({"start": point([0.0, 0.0, 0.0]), "end": point([10.0, 0.0, 0.0]), "name": "Rail"}),
-        )
-        .unwrap();
+        s.execute("curve.line", &serde_json::json!({"start": point([0.0, 0.0, 0.0]), "end": point([10.0, 0.0, 0.0]), "name": "Rail"})).unwrap();
         let id = s.doc.find_feature("Rail").unwrap().id;
         assert_eq!(feature_ids_from_items(&[Sel::ModelCurve { name: "Rail".into() }], &s), vec![id]);
         assert_eq!(feature_ids_from_items(&[Sel::Feature { id }], &s), vec![id]);

@@ -268,7 +268,8 @@ fn write_step(dir: &Path, name: &str, products: &[ExportProduct<'_>]) -> String 
 /// A STEP file holding one solid: a box 10 mm on a side.
 fn block_file(dir: &Path) -> String {
     let block = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
-    let part = |name: &str, label: &str, body| ExportProduct { wire_curves: Vec::new(),
+    let part = |name: &str, label: &str, body| ExportProduct {
+        wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: label.into(), body, color: None }],
         children: Vec::new(),
@@ -282,13 +283,15 @@ fn frame_file(dir: &Path) -> String {
     let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 4.0, 20.0)).unwrap();
     let post = box_solid(Vec3::ZERO, Vec3::new(4.0, 30.0, 4.0)).unwrap();
     let at = |x: f64, y: f64, z: f64| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, z, 1.0]];
-    let part = |name: &str, label: &str, body| ExportProduct { wire_curves: Vec::new(),
+    let part = |name: &str, label: &str, body| ExportProduct {
+        wire_curves: Vec::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: label.into(), body, color: None }],
         children: Vec::new(),
     };
     let products = [
-        ExportProduct { wire_curves: Vec::new(),
+        ExportProduct {
+            wire_curves: Vec::new(),
             name: "Frame".into(),
             bodies: Vec::new(),
             children: vec![

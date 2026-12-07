@@ -6,12 +6,12 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2
 use serde_json::json;
 use solidcore_record::{Plane, Vec2, Vec3};
 use solidcraft_engine::doc::Mat;
+use solidcraft_engine::doc::appearance::{ConstructionItemAppearance, Look};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::sketch::CurveKind;
 use solidcraft_engine::view::{
     GridFade, GridPlane, colors, grid_ext, grid_lines, grid_plane, grid_step, sketch_lines_in_own_color, sketch_lines_with_sampler,
 };
-use solidcraft_engine::doc::appearance::{ConstructionItemAppearance, Look};
 use solidcraft_engine::{SectionPlane, Sel};
 use solidcraft_viewport::{Camera, Mat4, Rgb};
 use std::hash::{Hash, Hasher};
@@ -4554,9 +4554,8 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             let colour = if conflicting { c4(tk.sketch_conflict) } else { sketch_color(&tk, col) };
             // Lost projections and constraint conflicts keep their diagnostic colour while another sketch is edited.
             let colour = if faded && !conflicting && col != colors::SKETCH_LOST { faded_colour(colour) } else { colour };
-            let width = owners
-                .get(k)
-                .map_or(if cons { 1.2 } else { 2.0 }, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
+            let width =
+                owners.get(k).map_or(if cons { 1.2 } else { 2.0 }, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
             strokes.push((segs, sc.color(colour), width, haloed));
         }
         // Active sketches retain their existing through-body display. Inactive sketches
@@ -5438,13 +5437,8 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
 /// the same way a construction point's eye hides it.
 fn model_curve_polylines(
     app: &SolveApp,
-) -> Vec<(
-    String,
-    Vec<Vec3>,
-    Option<[u8; 3]>,
-    Option<solidcraft_engine::sketch::CurveLineStyle>,
-    Option<solidcraft_engine::sketch::CurveStrokeWeight>,
-)> {
+) -> Vec<(String, Vec<Vec3>, Option<[u8; 3]>, Option<solidcraft_engine::sketch::CurveLineStyle>, Option<solidcraft_engine::sketch::CurveStrokeWeight>)>
+{
     let scratch = interaction_session(app);
     solidcraft_engine::view::model_curves(scratch.as_ref().unwrap_or(&app.session))
         .into_iter()
@@ -9355,9 +9349,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let on = sel.iter().any(|x| matches!(x, Sel::Axis { name: n } if n == name))
                 || matches!(hover, Some(Hit::Axis { name: n }) if n == name)
                 || browser_lit == Some(name);
-            if !on
-                && let Some(ConstructionItemAppearance::Axis(look)) = app.session.doc.appearances.construction.get(name)
-            {
+            if !on && let Some(ConstructionItemAppearance::Axis(look)) = app.session.doc.appearances.construction.get(name) {
                 col = look_color32(look);
             }
             let w = if on { 4.0 } else { 2.0 };
@@ -9412,16 +9404,10 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 }
                 continue;
             }
-            let base = app
-                .session
-                .doc
-                .appearances
-                .construction
-                .get(&name)
-                .and_then(|item| match item {
-                    ConstructionItemAppearance::Axis(look) => Some(look_color32(look)),
-                    _ => None,
-                });
+            let base = app.session.doc.appearances.construction.get(&name).and_then(|item| match item {
+                ConstructionItemAppearance::Axis(look) => Some(look_color32(look)),
+                _ => None,
+            });
             let col = c4(if on { t.sel_edge } else { base.unwrap_or(t.construction_geom) });
             let w = if on { 3.0 } else { 1.6 };
             let mut s = 0.0;
@@ -9440,16 +9426,10 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let on = sel.iter().any(|x| matches!(x, Sel::ConstructionPoint { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ConstructionPoint { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
-            let base = app
-                .session
-                .doc
-                .appearances
-                .construction
-                .get(&name)
-                .and_then(|item| match item {
-                    ConstructionItemAppearance::Point(look) => Some(look_color32(look)),
-                    _ => None,
-                });
+            let base = app.session.doc.appearances.construction.get(&name).and_then(|item| match item {
+                ConstructionItemAppearance::Point(look) => Some(look_color32(look)),
+                _ => None,
+            });
             let col = sc.color(c4(if on { t.sel_edge } else { base.unwrap_or(t.construction_geom) }));
             let r = view_size * 0.04;
             for d in [Vec3::X, Vec3::Y, Vec3::Z] {
@@ -9491,9 +9471,11 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         for (id, name, o, x, y, z) in solidcraft_engine::view::construction_frames(&app.session) {
             let on = sel.iter().any(|s| matches!(s, Sel::Plane { name: n } if *n == name));
             let (len, w) = (size * 1.2, if on { 3.5 } else { 2.5 });
-            let tint = app.session.doc.feature(id).and_then(|f| {
-                if let solidcraft_engine::doc::FeatureKind::CoordinateSystem { color, .. } = &f.kind { *color } else { None }
-            });
+            let tint = app
+                .session
+                .doc
+                .feature(id)
+                .and_then(|f| if let solidcraft_engine::doc::FeatureKind::CoordinateSystem { color, .. } = &f.kind { *color } else { None });
             for (d, axis) in [(x, t.axis_x), (y, t.axis_y), (z, t.axis_z)] {
                 let theme = c4(axis);
                 let rgb = crate::coordinate_system_color::axis_rgb(tint, [theme[0], theme[1], theme[2]]);

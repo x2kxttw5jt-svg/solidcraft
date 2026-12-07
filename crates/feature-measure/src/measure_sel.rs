@@ -193,10 +193,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let m = b.mesh.as_ref();
             let point = pick.point.ok_or_else(|| bad("edge pick needs `point`"))?;
             let tol = host.edge_pick_tolerance(&pick.body);
-            let index = pick
-                .index
-                .or_else(|| edge_index(m, None, point))
-                .ok_or_else(|| bad("no edge at pick"))?;
+            let index = pick.index.or_else(|| edge_index(m, None, point)).ok_or_else(|| bad("no edge at pick"))?;
             let pts = m
                 .edges
                 .get(index)
@@ -209,7 +206,13 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let shape = if straight.is_some() { Shape::Line { a, b: z } } else { Shape::Other };
             let mut json = json!({"type": "edge", "length_mm": polyline_len(&pts)});
             add_round(&mut json, &shape);
-            Ok(Item { geo: Geo::Points(densify(&pts)), dir: straight, json, shape, exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }) })
+            Ok(Item {
+                geo: Geo::Points(densify(&pts)),
+                dir: straight,
+                json,
+                shape,
+                exact: Some(Exact::Edges { body: pick.body, edges: vec![index] }),
+            })
         }
         "face" => {
             let pick: Pick = serde_json::from_value(value.clone()).map_err(|e| bad(e.to_string()))?;
@@ -223,11 +226,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
                 }
             };
             let patch = if m.triangles.is_empty() { vec![index] } else { m.surface_patch(index) };
-            let tris: Vec<[Vec3; 3]> = if m.triangles.is_empty() {
-                Vec::new()
-            } else {
-                patch.iter().flat_map(|f| face_tris(m, *f)).collect()
-            };
+            let tris: Vec<[Vec3; 3]> = if m.triangles.is_empty() { Vec::new() } else { patch.iter().flat_map(|f| face_tris(m, *f)).collect() };
             let on_mesh: f64 = tris.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).len() * 0.5).sum();
             let area = b.body.face_area(index).ok().flatten().unwrap_or(on_mesh);
             let mut json = json!({"type": "face", "area_mm2": area});

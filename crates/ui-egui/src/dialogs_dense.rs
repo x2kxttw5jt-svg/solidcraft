@@ -1843,15 +1843,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             pattern_skip_group(app, d, host);
         }
         Kind::PointPattern { orientation } => {
-            render(
-                host,
-                [Field::choice(
-                    "point_csys_orientation",
-                    "Orientation",
-                    orientation,
-                    &["Keep original", "Align to target CSYS"],
-                )],
-            );
+            render(host, [Field::choice("point_csys_orientation", "Orientation", orientation, &["Keep original", "Align to target CSYS"])]);
             pattern_skip_group(app, d, host);
         }
         Kind::ScaleInk { factor, .. } => {
@@ -2519,7 +2511,11 @@ mod tests {
                 list: String::new(),
                 list2: String::new(),
             },
-            vec![SelInput::new("Objects", BODIES, true), SelInput::new("Direction", AXES | EDGES, false), SelInput::new("Direction 2", AXES | EDGES, false)],
+            vec![
+                SelInput::new("Objects", BODIES, true),
+                SelInput::new("Direction", AXES | EDGES, false),
+                SelInput::new("Direction 2", AXES | EDGES, false),
+            ],
         );
         switch_pattern_type(&mut d, &session, 0, 3);
         assert!(matches!(&d.kind, Kind::PointPattern { orientation: 0 }));

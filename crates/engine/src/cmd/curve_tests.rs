@@ -172,11 +172,7 @@ fn a_line_of_no_length_and_a_short_spline_are_refused() {
 #[test]
 fn model_curve_colour_round_trips_and_resets() {
     let mut s = Session::default();
-    run(
-        &mut s,
-        "curve.line",
-        json!({"start": point([0.0, 0.0, 0.0]), "end": point([0.0, 0.0, 10.0]), "name": "Line1", "color": [200, 40, 80]}),
-    );
+    run(&mut s, "curve.line", json!({"start": point([0.0, 0.0, 0.0]), "end": point([0.0, 0.0, 10.0]), "name": "Line1", "color": [200, 40, 80]}));
     match &s.doc.find_feature("Line1").unwrap().kind {
         FeatureKind::ModelCurve { color: Some(c), .. } => assert_eq!(*c, [200, 40, 80]),
         other => panic!("{other:?}"),
@@ -187,17 +183,9 @@ fn model_curve_colour_round_trips_and_resets() {
         other => panic!("reopen: {other:?}"),
     }
     run(&mut s, "curve.set_color", json!({"feature": "Line1", "color": null}));
-    assert!(matches!(
-        &s.doc.find_feature("Line1").unwrap().kind,
-        FeatureKind::ModelCurve { color: None, .. }
-    ));
+    assert!(matches!(&s.doc.find_feature("Line1").unwrap().kind, FeatureKind::ModelCurve { color: None, .. }));
     let after: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
-    let row = after["features"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f.get("name") == Some(&json!("Line1")))
-        .unwrap();
+    let row = after["features"].as_array().unwrap().iter().find(|f| f.get("name") == Some(&json!("Line1"))).unwrap();
     assert!(row.get("color").is_none(), "reset colour stays omitted: {row}");
     let id = s.doc.find_feature("Line1").unwrap().id;
     run(&mut s, "curve.set_color", json!({"features": [{"id": id}], "color": [1, 2, 3]}));
@@ -215,16 +203,8 @@ fn model_curve_colour_round_trips_and_resets() {
 #[test]
 fn model_curve_line_style_round_trips() {
     let mut s = Session::default();
-    run(
-        &mut s,
-        "curve.line",
-        json!({"start": point([0.0, 0.0, 0.0]), "end": point([0.0, 0.0, 5.0]), "name": "Styled"}),
-    );
-    run(
-        &mut s,
-        "curve.set_color",
-        json!({"feature": "Styled", "line_style": "dashed", "stroke_weight": "thick"}),
-    );
+    run(&mut s, "curve.line", json!({"start": point([0.0, 0.0, 0.0]), "end": point([0.0, 0.0, 5.0]), "name": "Styled"}));
+    run(&mut s, "curve.set_color", json!({"feature": "Styled", "line_style": "dashed", "stroke_weight": "thick"}));
     match &s.doc.find_feature("Styled").unwrap().kind {
         FeatureKind::ModelCurve { line_style: Some(solidcraft_sketch::CurveLineStyle::Dashed), stroke_weight: Some(w), .. } => {
             assert_eq!(*w, solidcraft_sketch::CurveStrokeWeight::Thick);
@@ -237,8 +217,5 @@ fn model_curve_line_style_round_trips() {
         other => panic!("reopen: {other:?}"),
     }
     run(&mut s, "curve.set_color", json!({"feature": "Styled", "line_style": null, "stroke_weight": null}));
-    assert!(matches!(
-        &s.doc.find_feature("Styled").unwrap().kind,
-        FeatureKind::ModelCurve { line_style: None, stroke_weight: None, .. }
-    ));
+    assert!(matches!(&s.doc.find_feature("Styled").unwrap().kind, FeatureKind::ModelCurve { line_style: None, stroke_weight: None, .. }));
 }

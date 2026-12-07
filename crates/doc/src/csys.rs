@@ -1,7 +1,7 @@
 //! Coordinate system definitions (#14644): NX-style methods, resolved to a right-handed frame.
 
-use solidcraft_geom::prelude::*;
 use serde::{Deserialize, Serialize};
+use solidcraft_geom::prelude::*;
 
 use crate::walk::Vec3;
 
@@ -41,11 +41,7 @@ pub enum CsysMethod {
         selection: Vec<GeoRef>,
     },
     /// Origin at the first point; X toward the second; Y from the third (projected square to X).
-    OriginXPointYPoint {
-        origin: GeoRef,
-        x_point: GeoRef,
-        y_point: GeoRef,
-    },
+    OriginXPointYPoint { origin: GeoRef, x_point: GeoRef, y_point: GeoRef },
     /// Pick origin, an X axis (line/edge), and a Y axis; X is kept, Y is made square to X.
     XAxisYAxisOrigin {
         origin: GeoRef,
@@ -97,15 +93,9 @@ pub enum CsysMethod {
         vector_flip: bool,
     },
     /// Three planes: normals become X, Y, Z; origin at their mutual intersection.
-    ThreePlanes {
-        x_plane: GeoRef,
-        y_plane: GeoRef,
-        z_plane: GeoRef,
-    },
+    ThreePlanes { x_plane: GeoRef, y_plane: GeoRef, z_plane: GeoRef },
     /// Another coordinate system datum, or a planar face (triad on the face at the pick).
-    ObjectCsys {
-        object: GeoRef,
-    },
+    ObjectCsys { object: GeoRef },
     /// The active component's absolute axes at the origin.
     Absolute,
     /// On-screen manipulator and typed offset from a reference CSYS (`reference` absent = absolute).
@@ -230,9 +220,7 @@ pub fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec3)> {
         CsysMethod::PlaneVector { plane, vector, origin, vector_flip } => plane_vector(ctx, plane, vector, origin.as_ref(), *vector_flip),
         CsysMethod::ThreePlanes { x_plane, y_plane, z_plane } => three_planes(ctx, x_plane, y_plane, z_plane),
         CsysMethod::ObjectCsys { object } => object_csys(ctx, object),
-        CsysMethod::Dynamic { reference, offset } | CsysMethod::OffsetCsys { reference, offset } => {
-            offset_from_reference(ctx, reference, offset)
-        }
+        CsysMethod::Dynamic { reference, offset } | CsysMethod::OffsetCsys { reference, offset } => offset_from_reference(ctx, reference, offset),
     }
 }
 
@@ -254,11 +242,7 @@ fn resolve_reference_frame(ctx: &Ctx, reference: Option<&crate::FeatureName>) ->
     if f.component != ctx.component {
         return Err(invalid("the reference coordinate system must be in the same component"));
     }
-    let m = ctx
-        .st
-        .frames
-        .get(&f.id)
-        .ok_or_else(|| invalid("place the reference coordinate system earlier in the timeline"))?;
+    let m = ctx.st.frames.get(&f.id).ok_or_else(|| invalid("place the reference coordinate system earlier in the timeline"))?;
     mat_to_frame(m)
 }
 
@@ -298,7 +282,7 @@ fn apply_reference_offset(base: &crate::Mat, t: Vec3, r: Vec3) -> crate::Mat {
             local = crate::mat_mul(&local, &rotate_4x4(axis, deg.to_radians()));
         }
     }
-  local = crate::mat_mul(&local, &translate_4x4(t));
+    local = crate::mat_mul(&local, &translate_4x4(t));
     crate::mat_mul(base, &local)
 }
 
@@ -380,10 +364,7 @@ fn three_planes(ctx: &Ctx, xa: &GeoRef, ya: &GeoRef, za: &GeoRef) -> Result<(Vec
 }
 
 fn plane_normal(ctx: &Ctx, g: &GeoRef, label: &str) -> Result<Vec3> {
-    construct::plane(ctx, g)?
-        .normal()
-        .normalized()
-        .ok_or_else(|| invalid(&format!("the {label} has no normal")))
+    construct::plane(ctx, g)?.normal().normalized().ok_or_else(|| invalid(&format!("the {label} has no normal")))
 }
 
 fn axis_or_dir(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str, default: Vec3) -> Result<Vec3> {
@@ -421,11 +402,9 @@ fn frame_from_x_y_origin(o: Vec3, xv: Vec3, yv: Vec3, y_label: &str) -> Result<(
 }
 
 fn axis_dir(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
-    construct::line(ctx, g).and_then(|(a, b)| {
-        (b - a).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("axis has no length"))
-    }).or_else(|_| construct::plane(ctx, g).and_then(|p| {
-        p.normal().normalized().ok_or_else(|| invalid("plane has no normal"))
-    }))
+    construct::line(ctx, g)
+        .and_then(|(a, b)| (b - a).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("axis has no length")))
+        .or_else(|_| construct::plane(ctx, g).and_then(|p| p.normal().normalized().ok_or_else(|| invalid("plane has no normal"))))
 }
 
 fn dir_ref(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str) -> Result<Vec3> {
@@ -439,9 +418,7 @@ fn dir_ref(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what:
 }
 
 fn square_to(z: Vec3, v: Vec3, label: &str) -> Result<Vec3> {
-    v.normalized()
-        .and_then(|v| (v - z * v.dot(z)).normalized())
-        .ok_or_else(|| invalid(&format!("the {label} direction is parallel to Z")))
+    v.normalized().and_then(|v| (v - z * v.dot(z)).normalized()).ok_or_else(|| invalid(&format!("the {label} direction is parallel to Z")))
 }
 
 fn square_fallback(z: Vec3) -> Vec3 {
@@ -459,8 +436,7 @@ impl<'de> serde::Deserialize<'de> for CsysMethod {
             return serde_json::from_value(v).map_err(serde::de::Error::custom);
         }
         if v.get("origin").is_some() {
-            let legacy: LegacyCoordinateSystem =
-                serde_json::from_value(v).map_err(serde::de::Error::custom)?;
+            let legacy: LegacyCoordinateSystem = serde_json::from_value(v).map_err(serde::de::Error::custom)?;
             return Ok(legacy.into());
         }
         Ok(CsysMethod::default())

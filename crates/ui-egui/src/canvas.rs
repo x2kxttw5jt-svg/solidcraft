@@ -124,7 +124,8 @@ pub fn anchor(app: &SolveApp, d: &Dialog) -> Option<(Vec3, Option<Vec3>)> {
     Some(match &d.kind {
         Kind::Extrude { start, all, taper, taper2, direction, thin, offset_start, symmetric_offset, .. } => {
             let n_fallback = normal?;
-            let edge_chain = d.inputs.first().is_some_and(|input| !input.items.is_empty() && input.items.iter().all(|sel| matches!(sel, Sel::Edge { .. })));
+            let edge_chain =
+                d.inputs.first().is_some_and(|input| !input.items.is_empty() && input.items.iter().all(|sel| matches!(sel, Sel::Edge { .. })));
             let (at, n) = if edge_chain {
                 crate::dialogs::apply_commands(app, d)
                     .ok()

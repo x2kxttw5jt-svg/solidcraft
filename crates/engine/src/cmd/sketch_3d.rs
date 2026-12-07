@@ -453,7 +453,9 @@ fn arc3d(s: &mut Session, p: &Value) -> Result<Value> {
             if p.get(key).is_some_and(|v| !v.is_null()) {
                 return Err(bad(
                     cmd,
-                    format!("`start_tangent` sets the arc's start and its direction there: leave out `{key}` (give `radius` or `diameter` for its size)"),
+                    format!(
+                        "`start_tangent` sets the arc's start and its direction there: leave out `{key}` (give `radius` or `diameter` for its size)"
+                    ),
                 ));
             }
         }
@@ -487,14 +489,23 @@ fn arc3d(s: &mut Session, p: &Value) -> Result<Value> {
         let mut held_at: Vec<usize> = Vec::new();
         match &tangent {
             Some(end) => {
-                let w = sk.wires.iter().find(|w| w.id == end.curve).ok_or_else(|| bad(cmd, format!("`{}` is not a 3D curve of the sketch", end.curve)))?;
+                let w = sk
+                    .wires
+                    .iter()
+                    .find(|w| w.id == end.curve)
+                    .ok_or_else(|| bad(cmd, format!("`{}` is not a 3D curve of the sketch", end.curve)))?;
                 if w.space != WireSpace::Component {
-                    return Err(bad(cmd, format!("`{}` stays in the world while a new arc follows its component: draw it again to continue it", end.curve)));
+                    return Err(bad(
+                        cmd,
+                        format!("`{}` stays in the world while a new arc follows its component: draw it again to continue it", end.curve),
+                    ));
                 }
                 let which = if end.at_end { WireEnd::End } else { WireEnd::Start };
                 let (from, leaving) = w.end_leaving(which).ok_or_else(|| bad(cmd, format!("`{}` has no direction at that end", end.curve)))?;
                 let toward = at.first().copied().ok_or_else(|| bad(cmd, "`end` must be a point [x, y, z]"))?;
-                at = solidcraft_sketch::tangent_arc_points(from, leaving, toward, radius.as_ref().map(|(_, r)| *r)).map_err(|why| bad(cmd, why))?.to_vec();
+                at = solidcraft_sketch::tangent_arc_points(from, leaving, toward, radius.as_ref().map(|(_, r)| *r))
+                    .map_err(|why| bad(cmd, why))?
+                    .to_vec();
                 if radius.is_none() {
                     held_at.push(2);
                 }
@@ -557,7 +568,9 @@ fn arc_size(p: &Value, cmd: &str) -> Result<Option<(String, bool)>> {
     let read = |key: &str| -> Result<Option<String>> {
         match p.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Number(n)) => n.as_f64().filter(|v| v.is_finite()).map(|v| Some(v.to_string())).ok_or_else(|| bad(cmd, format!("`{key}` must be a length"))),
+            Some(Value::Number(n)) => {
+                n.as_f64().filter(|v| v.is_finite()).map(|v| Some(v.to_string())).ok_or_else(|| bad(cmd, format!("`{key}` must be a length")))
+            }
             Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(text.clone())),
             Some(_) => Err(bad(cmd, format!("`{key}` must be a length: a number or an expression"))),
         }

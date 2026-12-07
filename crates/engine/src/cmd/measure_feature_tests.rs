@@ -29,12 +29,7 @@ fn measure_feature_construct_ref_preview_round_trip() {
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
     let top = json!({"face": [20.0, 15.0, 20.0]});
     let bottom = json!({"face": [20.0, 15.0, 0.0]});
-    let added = run(
-        &mut s,
-        "inspect.measure_feature",
-        json!({"items": [top, bottom], "quantity": "distance", "param": "gap"}),
-    )
-    .unwrap();
+    let added = run(&mut s, "inspect.measure_feature", json!({"items": [top, bottom], "quantity": "distance", "param": "gap"})).unwrap();
     assert_eq!(added["param"], "gap");
     assert!(added["preview"]["distance_mm"].as_f64().unwrap() > 19.0);
     let items = added["preview"]["items"].as_array().expect("preview items");
@@ -51,12 +46,7 @@ fn measure_feature_body_in_browser_group() {
     run(&mut s, "browser.group", json!({"folder": "bodies", "name": "Group1", "items": ["A", "B"]})).unwrap();
     let face_a = json!({"face": [10.0, 10.0, 10.0]});
     let face_b = json!({"face": [40.0, 10.0, 10.0]});
-    let added = run(
-        &mut s,
-        "inspect.measure_feature",
-        json!({"items": [face_a, face_b], "quantity": "distance", "param": "span"}),
-    )
-    .unwrap();
+    let added = run(&mut s, "inspect.measure_feature", json!({"items": [face_a, face_b], "quantity": "distance", "param": "span"})).unwrap();
     assert!(added["preview"]["distance_mm"].as_f64().unwrap() > 5.0);
 }
 

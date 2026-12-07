@@ -1,10 +1,10 @@
 //! Coordinate System dialog: NX-style Type row and per-method picks (#14644).
 
+use crate::SolveApp;
 use crate::dialogs::tool_body::{PickLayout, ToolBody, picks_range, render};
 use crate::dialogs::{Dialog, Kind, construct_optional, construct_ref, sels};
 use crate::selection::SelInput;
 use crate::tool_form::Field;
-use crate::SolveApp;
 use serde_json::{Value, json};
 
 /// Types in PR A (core). Dynamic and Offset CSYS come in a stacked follow-up.
@@ -34,11 +34,7 @@ pub const OBJECT_CSYS: usize = 9;
 pub const ABSOLUTE: usize = 10;
 
 pub(crate) fn method_id(d: &Dialog) -> usize {
-    d.extra
-        .get("csys_type")
-        .and_then(Value::as_u64)
-        .map(|n| n as usize)
-        .unwrap_or(INFERRED)
+    d.extra.get("csys_type").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(INFERRED)
 }
 
 pub(crate) fn method_snake(id: usize) -> &'static str {
@@ -66,16 +62,12 @@ fn picks_for(method: usize) -> Option<(&'static str, &'static str, Vec<(&'static
     let rows = match method {
         INFERRED => vec![("Selection", POINT | LINE | FACES, "selection", true)],
         DYNAMIC | OFFSET_CSYS => vec![("Reference CSYS (optional)", crate::selection::FEATURES, "reference_feature", false)],
-        ORIGIN_X_Y_POINTS => vec![
-            ("Origin", POINT | FACES, "origin", false),
-            ("X point", POINT, "x_point", false),
-            ("Y point", POINT, "y_point", false),
-        ],
-        X_Y_ORIGIN => vec![
-            ("Origin", POINT | FACES, "origin", false),
-            ("X axis", LINE | PLANE, "x_axis", false),
-            ("Y axis", LINE | PLANE, "y_axis", false),
-        ],
+        ORIGIN_X_Y_POINTS => {
+            vec![("Origin", POINT | FACES, "origin", false), ("X point", POINT, "x_point", false), ("Y point", POINT, "y_point", false)]
+        }
+        X_Y_ORIGIN => {
+            vec![("Origin", POINT | FACES, "origin", false), ("X axis", LINE | PLANE, "x_axis", false), ("Y axis", LINE | PLANE, "y_axis", false)]
+        }
         Z_X_ORIGIN => vec![
             ("Origin", POINT | FACES | crate::selection::EDGES | crate::selection::ORIGIN, "origin", false),
             ("Z direction", LINE | PLANE | FACES, "z", false),
@@ -86,25 +78,15 @@ fn picks_for(method: usize) -> Option<(&'static str, &'static str, Vec<(&'static
             ("Z direction", LINE | PLANE | FACES, "z", false),
             ("Y direction", LINE | PLANE | FACES, "y", false),
         ],
-        PLANE_VECTOR => vec![
-            ("Plane", PLANE, "plane", false),
-            ("Vector", LINE | PLANE, "vector", false),
-            ("Origin (optional)", POINT, "origin", false),
-        ],
-        THREE_PLANES => vec![
-            ("X plane", PLANE, "x_plane", false),
-            ("Y plane", PLANE, "y_plane", false),
-            ("Z plane", PLANE, "z_plane", false),
-        ],
+        PLANE_VECTOR => {
+            vec![("Plane", PLANE, "plane", false), ("Vector", LINE | PLANE, "vector", false), ("Origin (optional)", POINT, "origin", false)]
+        }
+        THREE_PLANES => vec![("X plane", PLANE, "x_plane", false), ("Y plane", PLANE, "y_plane", false), ("Z plane", PLANE, "z_plane", false)],
         OBJECT_CSYS => vec![("Object", FACES | crate::selection::FEATURES, "object", false)],
         ABSOLUTE => Vec::new(),
         _ => return None,
     };
-    Some((
-        "construct.coordinate_system",
-        "cmd.construct.coordinate_system",
-        rows,
-    ))
+    Some(("construct.coordinate_system", "cmd.construct.coordinate_system", rows))
 }
 
 pub fn start(method: usize) -> Dialog {
@@ -116,7 +98,13 @@ pub fn start(method: usize) -> Dialog {
 
 fn rebuild_kind(method: usize) -> Kind {
     let Some((command, title, picks)) = picks_for(method) else {
-        return Kind::Construct { command: "construct.coordinate_system", title: "cmd.construct.coordinate_system", keys: vec![], t: None, chain: None };
+        return Kind::Construct {
+            command: "construct.coordinate_system",
+            title: "cmd.construct.coordinate_system",
+            keys: vec![],
+            t: None,
+            chain: None,
+        };
     };
     let keys = picks.iter().map(|(_, _, key, _)| *key).collect();
     Kind::Construct { command, title, keys, t: None, chain: None }
@@ -181,14 +169,17 @@ fn offset_fields(d: &mut Dialog, host: &mut impl ToolBody, session: &solidcraft_
     let mut rx = d.extra.get("rx").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
     let mut ry = d.extra.get("ry").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
     let mut rz = d.extra.get("rz").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(a);
-    render(host, [
-        Field::expr("tx", "X offset", &mut tx, ""),
-        Field::expr("ty", "Y offset", &mut ty, ""),
-        Field::expr("tz", "Z offset", &mut tz, ""),
-        Field::expr("rx", "X rotation", &mut rx, ""),
-        Field::expr("ry", "Y rotation", &mut ry, ""),
-        Field::expr("rz", "Z rotation", &mut rz, ""),
-    ]);
+    render(
+        host,
+        [
+            Field::expr("tx", "X offset", &mut tx, ""),
+            Field::expr("ty", "Y offset", &mut ty, ""),
+            Field::expr("tz", "Z offset", &mut tz, ""),
+            Field::expr("rx", "X rotation", &mut rx, ""),
+            Field::expr("ry", "Y rotation", &mut ry, ""),
+            Field::expr("rz", "Z rotation", &mut rz, ""),
+        ],
+    );
     d.extra.insert("tx".into(), json!(tx));
     d.extra.insert("ty".into(), json!(ty));
     d.extra.insert("tz".into(), json!(tz));
@@ -243,7 +234,10 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
             return Err("not a coordinate system dialog".into());
         }
         for (i, key) in keys.iter().enumerate() {
-            if sels(d, i).is_empty() && d.extra.get(*key).is_none() && (construct_optional(command, key) || *key == "origin" && method == PLANE_VECTOR) {
+            if sels(d, i).is_empty()
+                && d.extra.get(*key).is_none()
+                && (construct_optional(command, key) || *key == "origin" && method == PLANE_VECTOR)
+            {
                 continue;
             }
             if d.inputs.get(i).is_some_and(|inp| inp.multi) {

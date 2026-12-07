@@ -15,8 +15,7 @@ use crate::selection::{self, Accept, BODIES, FACES, MODEL_CURVES, SelInput};
 use solidcraft_engine::doc::FeatureKind;
 
 /// What the Reference geometry Apply To mode accepts in the viewport and Browser.
-const REFERENCE_ACCEPT: Accept =
-    selection::PLANES | selection::AXES | selection::CONSTRUCTION_POINTS | selection::FEATURES;
+const REFERENCE_ACCEPT: Accept = selection::PLANES | selection::AXES | selection::CONSTRUCTION_POINTS | selection::FEATURES;
 use crate::viewport::Hit;
 
 /// A named look: colour and opacity.
@@ -235,20 +234,16 @@ pub struct Ap {
 /// The dialog for the Appearance command.
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     (id == "appearance.assign").then(|| {
-        let reference = app.session.selection.iter().all(|s| {
-            matches!(s, Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. })
-        }) && !app.session.selection.is_empty();
+        let reference = app.session.selection.iter().all(|s| matches!(s, Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. }))
+            && !app.session.selection.is_empty();
         let has_bodies = app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
         let faces = !reference && app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. })) && !has_bodies;
-        let sketch_curves = !reference
-            && !has_bodies
-            && !faces
-            && crate::sketch_curve_appearance::items_are_sketch_curves(&app.session.selection, &app.session);
+        let sketch_curves =
+            !reference && !has_bodies && !faces && crate::sketch_curve_appearance::items_are_sketch_curves(&app.session.selection, &app.session);
         let curves = !reference
             && !has_bodies
             && !faces
-            && (sketch_curves
-                || !crate::model_curve_color::feature_ids_from_items(&app.session.selection, &app.session).is_empty());
+            && (sketch_curves || !crate::model_curve_color::feature_ids_from_items(&app.session.selection, &app.session).is_empty());
         let state = crate::open_meshing::session_world(&app.session);
         let body_look = |body: &solidcraft_engine::doc::ModelBody| {
             app.session.doc.model_body_look(body).or_else(|| {
@@ -264,24 +259,22 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             Sel::Face { body, index, .. } => state
                 .body(body)
                 .and_then(|b| app.session.doc.face_colors(b).into_iter().find(|(i, _)| i == index).map(|(_, look)| look).or_else(|| body_look(b))),
-            Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => app
-                .session
-                .doc
-                .appearances
-                .construction
-                .get(name)
-                .map(solidcraft_engine::doc::appearance::construction_primary_look),
+            Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => {
+                app.session.doc.appearances.construction.get(name).map(solidcraft_engine::doc::appearance::construction_primary_look)
+            }
             _ => None,
         });
-        let curve_override = curves.then(|| {
-            app.session.selection.iter().find_map(|sel| match sel {
-                Sel::ModelCurve { name } => crate::model_curve_color::model_curve_id(&app.session, name)
-                    .and_then(|id| app.session.doc.feature(id))
-                    .and_then(crate::model_curve_color::stored_color),
-                Sel::Feature { id } => app.session.doc.feature(*id).and_then(crate::model_curve_color::stored_color),
-                _ => None,
+        let curve_override = curves
+            .then(|| {
+                app.session.selection.iter().find_map(|sel| match sel {
+                    Sel::ModelCurve { name } => crate::model_curve_color::model_curve_id(&app.session, name)
+                        .and_then(|id| app.session.doc.feature(id))
+                        .and_then(crate::model_curve_color::stored_color),
+                    Sel::Feature { id } => app.session.doc.feature(*id).and_then(crate::model_curve_color::stored_color),
+                    _ => None,
+                })
             })
-        }).flatten();
+            .flatten();
         let color = if curves {
             curve_override.unwrap_or_else(|| crate::model_curve_color::display_rgb(app, None))
         } else {
@@ -503,11 +496,7 @@ pub fn commands(k: &Ap, inputs: &[SelInput], session: &solidcraft_engine::Sessio
     if p.as_ref().is_some_and(|p| k.applied.as_ref() == Some(p)) {
         return Vec::new();
     }
-    let cmd = if k.curves {
-        if k.sketch_curves { "sketch.curve_colour" } else { "curve.set_color" }
-    } else {
-        "appearance.assign"
-    };
+    let cmd = if k.curves { if k.sketch_curves { "sketch.curve_colour" } else { "curve.set_color" } } else { "appearance.assign" };
     p.map(|p| vec![(cmd.to_string(), p)]).unwrap_or_default()
 }
 
@@ -1166,9 +1155,7 @@ mod tests {
                 }),
             )
             .unwrap();
-        h.app
-            .run("select.set", json!({"items": [{"type": "model_curve", "name": "Path"}]}))
-            .unwrap();
+        h.app.run("select.set", json!({"items": [{"type": "model_curve", "name": "Path"}]})).unwrap();
         h.app.start("appearance.assign");
         let mut d = h.app.dialog.clone().unwrap();
         let Kind::Appearance(k) = &d.kind else { panic!("appearance editor") };
@@ -1192,11 +1179,7 @@ mod tests {
     #[test]
     fn model_curve_selection_uses_curve_colour_commands() {
         let mut s = Session::default();
-        s.execute(
-            "curve.line",
-            &json!({"start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}}),
-        )
-        .unwrap();
+        s.execute("curve.line", &json!({"start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}})).unwrap();
         let name = s.doc.features.last().unwrap().name.clone();
         let mut a = SolveApp::new(s, Services::default());
         a.session.selection = vec![Sel::ModelCurve { name }];
@@ -1219,10 +1202,7 @@ mod tests {
         let Kind::Appearance(k) = &d.kind else { panic!("appearance editor") };
         let clear = clear_params(k, &d.inputs[0].items, &a.session).unwrap();
         a.run("curve.set_color", clear).unwrap();
-        assert!(matches!(
-            a.session.doc.features.last().unwrap().kind,
-            FeatureKind::ModelCurve { color: None, .. }
-        ));
+        assert!(matches!(a.session.doc.features.last().unwrap().kind, FeatureKind::ModelCurve { color: None, .. }));
     }
 
     #[test]
@@ -1277,8 +1257,7 @@ mod tests {
         a.viewport.hover = None;
         a.viewport.hover_bodies = vec!["Body2".into()];
         assert_eq!(drop_target(&a, &ap_targets(false, false)), vec![Sel::Body { name: "Body2".into() }]);
-        let face =
-            apply_params(&[Sel::Face { body: "Body1".into(), index: 0, point: p }], &a.session, [1, 2, 3], 0.5, None, None).unwrap();
+        let face = apply_params(&[Sel::Face { body: "Body1".into(), index: 0, point: p }], &a.session, [1, 2, 3], 0.5, None, None).unwrap();
         assert_eq!(face["faces"][0]["body"], "Body1");
         assert_eq!(face["opacity"], 0.5);
         assert!(!library(&mut a).is_empty());
@@ -1534,9 +1513,7 @@ mod tests {
     #[test]
     fn reference_geometry_mode_assigns_construction_plane_colours() {
         let mut h = crate::scenario::Harness::new();
-        h.app
-            .run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "TintPlane"}))
-            .unwrap();
+        h.app.run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "TintPlane"})).unwrap();
         h.app.session.selection = vec![Sel::Plane { name: "TintPlane".into() }];
         h.app.start("appearance.assign");
         let Kind::Appearance(k) = &h.app.dialog.as_ref().unwrap().kind else { panic!("appearance") };
@@ -1862,8 +1839,7 @@ mod tests {
             state.color = [31, 61, 91];
             state.opacity = 1.0;
             state.pbr = response;
-            let params =
-                apply_params(&dialog.inputs[0].items, &a.session, state.color, state.opacity, state.look.as_deref(), state.pbr).unwrap();
+            let params = apply_params(&dialog.inputs[0].items, &a.session, state.color, state.opacity, state.look.as_deref(), state.pbr).unwrap();
             assert!(params.get("pbr").is_some(), "the complete owned response is explicit");
             assert_eq!(params["pbr"], json!(response));
             let original = a.session.doc.clone();

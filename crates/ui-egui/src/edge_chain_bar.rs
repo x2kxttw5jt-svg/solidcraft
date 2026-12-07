@@ -167,35 +167,23 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let scenario_curve = "chain:curve-intent";
     let scenario_face = "chain:face-intent";
     let d = app.dialog.as_ref().expect("bar implies dialog");
-    let curve_segments: Vec<ui_kit::IconSegment> = CURVE_SEGMENTS
-        .iter()
-        .map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
-        .collect();
+    let curve_segments: Vec<ui_kit::IconSegment> =
+        CURVE_SEGMENTS.iter().map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
     let curve_states: Vec<bool> = CURVE_SEGMENTS.iter().map(|(_, _, _, on)| !on).collect();
-    let face_segments: Vec<ui_kit::IconSegment> = FACE_SEGMENTS
-        .iter()
-        .map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
-        .collect();
+    let face_segments: Vec<ui_kit::IconSegment> =
+        FACE_SEGMENTS.iter().map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
     let face_states = vec![false; face_segments.len()];
     let mut curve_changed = false;
     let mut face_changed = false;
     let mut chain_between_changed = false;
-    let card = Container::navigation_card_order(
-        &ctx,
-        egui::Id::new("edge_chain_bar"),
-        anchor,
-        Align2::CENTER_TOP,
-        egui::Order::Foreground,
-        |ui| {
+    let card = Container::navigation_card_order(&ctx, egui::Id::new("edge_chain_bar"), anchor, Align2::CENTER_TOP, egui::Order::Foreground, |ui| {
         let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
         ui.set_max_width(max_w.max(0.0));
         ui.horizontal(|ui| {
             if caps.curve {
                 ui.vertical(|ui| {
                     ui.label(solidcraft_ui_text::tr("ui.curve_rule_title"));
-                    ui_kit::row(ui, "", |ui| {
-                        curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states)
-                    });
+                    ui_kit::row(ui, "", |ui| curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states));
                 });
             }
             if caps.face {
@@ -204,27 +192,18 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
                 ui.vertical(|ui| {
                     ui.label(solidcraft_ui_text::tr("ui.face_rule_title"));
-                    ui_kit::row(ui, "", |ui| {
-                        face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states)
-                    });
+                    ui_kit::row(ui, "", |ui| face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states));
                 });
             }
         });
         ui.add_space(t.space_2);
-        chain_between_changed = chain_between_controls(
-            ui,
-            caps,
-            &mut chain_between_on,
-            &mut chain_between_alt,
-            status_hint,
-        );
+        chain_between_changed = chain_between_controls(ui, caps, &mut chain_between_on, &mut chain_between_alt, status_hint);
         if let Some(d) = app.dialog.as_mut() {
             if crate::chain_between_ui::segments_panel(ui, d, &app.session, caps) {
                 chain_between_changed = true;
             }
         }
-    },
-    );
+    });
     if curve_changed || face_changed || chain_between_changed {
         let session = &app.session;
         if let Some(d) = app.dialog.as_mut() {
@@ -247,20 +226,12 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     }
     let rect = card.response.rect;
     if caps.curve {
-        let curve_rect = if dual {
-            Rect::from_min_max(rect.min, egui::pos2(rect.min.x + rect.width() * 0.55, rect.max.y))
-        } else {
-            rect
-        };
+        let curve_rect = if dual { Rect::from_min_max(rect.min, egui::pos2(rect.min.x + rect.width() * 0.55, rect.max.y)) } else { rect };
         crate::shell::register_panel(app, scenario_curve, Some(curve_rect));
         crate::scenario::publish_rect(scenario_curve, curve_rect);
     }
     if caps.face {
-        let face_rect = if dual {
-            Rect::from_min_max(egui::pos2(rect.min.x + rect.width() * 0.45, rect.min.y), rect.max)
-        } else {
-            rect
-        };
+        let face_rect = if dual { Rect::from_min_max(egui::pos2(rect.min.x + rect.width() * 0.45, rect.min.y), rect.max) } else { rect };
         crate::shell::register_panel(app, scenario_face, Some(face_rect));
         crate::scenario::publish_rect(scenario_face, face_rect);
     }
@@ -268,13 +239,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
 }
 
-fn chain_between_controls(
-    ui: &mut egui::Ui,
-    caps: ChainRuleCaps,
-    on: &mut bool,
-    alt: &mut bool,
-    status: &'static str,
-) -> bool {
+fn chain_between_controls(ui: &mut egui::Ui, caps: ChainRuleCaps, on: &mut bool, alt: &mut bool, status: &'static str) -> bool {
     let mut changed = false;
     ui.separator();
     ui.horizontal(|ui| {
@@ -300,12 +265,7 @@ fn chain_between_controls(
 
 fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
     let t = Tokens::get();
-    let y = app
-        .shell
-        .ribbon_overlay
-        .filter(|r| r.is_positive())
-        .map(|r| r.bottom() + t.space_4)
-        .unwrap_or_else(|| free.top() + t.space_4);
+    let y = app.shell.ribbon_overlay.filter(|r| r.is_positive()).map(|r| r.bottom() + t.space_4).unwrap_or_else(|| free.top() + t.space_4);
     egui::pos2(free.center().x, y)
 }
 

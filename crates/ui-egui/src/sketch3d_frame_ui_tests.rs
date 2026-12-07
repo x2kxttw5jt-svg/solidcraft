@@ -1174,7 +1174,11 @@ fn curves_tab_line_opens_a_curve_snaps_and_finishes_when_the_tool_ends() {
     assert_eq!(crate::timeline::icon_of(&feature.kind), "spline", "History shows it as a curve");
     let wires = &h.app.session.doc.sketch(sketch).unwrap().wires;
     assert_eq!(wires.len(), 1);
-    assert!(wires[0].fit[0].dist(Vec3::new(10.0, 0.0, 10.0)) < 1e-6 && wires[0].fit[1].dist(Vec3::new(20.0, 10.0, 10.0)) < 1e-6, "{:?}", wires[0].fit);
+    assert!(
+        wires[0].fit[0].dist(Vec3::new(10.0, 0.0, 10.0)) < 1e-6 && wires[0].fit[1].dist(Vec3::new(20.0, 10.0, 10.0)) < 1e-6,
+        "{:?}",
+        wires[0].fit
+    );
 }
 
 /// A Curves tab tool put down with nothing drawn leaves no empty curve behind.
@@ -1216,5 +1220,7 @@ fn curve_arc_with_a_tangent_start_continues_the_curve_clicked() {
     assert!(arc.start.dist(Vec3::new(10.0, 0.0, 0.0)) < 1e-6, "{:?}", arc.start);
     assert!((arc.radius - 8.0).abs() < 1e-6, "radius {}", arc.radius);
     assert!(arc.center.dist(Vec3::new(10.0, 8.0, 0.0)) < 1e-6, "tangent to the line: centre {:?}", arc.center);
-    assert!(sk.wire_constraints.iter().any(|c| matches!(&c.kind, solidcraft_engine::sketch::WireConstraintKind::Tangent { line: l, .. } if *l == line)));
+    assert!(
+        sk.wire_constraints.iter().any(|c| matches!(&c.kind, solidcraft_engine::sketch::WireConstraintKind::Tangent { line: l, .. } if *l == line))
+    );
 }

@@ -150,8 +150,8 @@ pub mod safe_write;
 pub mod safe_zip;
 pub mod sdf;
 mod sketch2d;
-mod svg;
 pub mod step_wire;
+mod svg;
 mod svg_out;
 /// Explicit development-test seams; absent from ordinary production builds.
 #[cfg(any(test, feature = "dxf-legacy-baseline-tests"))]
@@ -1715,11 +1715,7 @@ fn export_step_bodies(
     let header = step_header(format!("{name}.step"), meta);
     let exported: Vec<_> =
         bodies.iter().map(|b| solidcraft_kernel::ExportBody { name: b.name.clone(), body: &b.body, color: b.body.color() }).collect();
-    let wire_curves = state
-        .zip(doc)
-        .map(|(st, d)| step_wire::export_wire_curves(st, d, include_curves, 0))
-        .transpose()?
-        .unwrap_or_default();
+    let wire_curves = state.zip(doc).map(|(st, d)| step_wire::export_wire_curves(st, d, include_curves, 0)).transpose()?.unwrap_or_default();
     let Some(names) = names else {
         let bytes = if wire_curves.is_empty() {
             solidcraft_kernel::step_export_bodies(&exported, &header)?.into_bytes()
@@ -3387,9 +3383,9 @@ mod tests {
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: true,
-            edge_chain_rule: None,
-            edge_chain_options: Default::default(),
-            edge_chain_between: Vec::new(),
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             None,
@@ -3700,9 +3696,9 @@ mod tests {
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: true,
-            edge_chain_rule: None,
-            edge_chain_options: Default::default(),
-            edge_chain_between: Vec::new(),
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
             },
             None,
