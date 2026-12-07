@@ -5262,7 +5262,7 @@ fn fixed_pattern(pattern: &crate::PatternKind) -> bool {
     match pattern {
         crate::PatternKind::Rectangular { reference1, reference2, .. } => reference1.is_none() && reference2.is_none(),
         crate::PatternKind::Circular { axis_ref, axis_feature, .. } => axis_ref.is_none() && axis_feature.is_none(),
-        crate::PatternKind::Path { .. } => false,
+        crate::PatternKind::Path { .. } | crate::PatternKind::PointCsys { .. } => false,
     }
 }
 
@@ -19942,7 +19942,9 @@ fn transform_pattern_copy(kind: &FeatureKind, body: &Body, matrix: Mat) -> Resul
     kernel::transform_matrix(body, matrix).map_err(|e| match (e, kind) {
         (kernel::KernelError::CoordinateCeiling, FeatureKind::Pattern { pattern, .. }) => {
             let message = match pattern {
-                crate::PatternKind::Rectangular { .. } | crate::PatternKind::Path { .. } => PATTERN_SPACING_COORDINATE_RANGE,
+                crate::PatternKind::Rectangular { .. } | crate::PatternKind::Path { .. } | crate::PatternKind::PointCsys { .. } => {
+                    PATTERN_SPACING_COORDINATE_RANGE
+                }
                 crate::PatternKind::Circular { .. } => PATTERN_CIRCULAR_COORDINATE_RANGE,
             };
             DocError::Invalid(message.into())
@@ -20734,13 +20736,19 @@ impl PatternKind {
 
     pub fn skips(&self) -> &[PatternAddress] {
         match self {
-            Self::Rectangular { skip, .. } | Self::Circular { skip, .. } | Self::Path { skip, .. } => skip,
+            Self::Rectangular { skip, .. }
+            | Self::Circular { skip, .. }
+            | Self::Path { skip, .. }
+            | Self::PointCsys { skip, .. } => skip,
         }
     }
 
     pub fn skips_mut(&mut self) -> &mut Vec<PatternAddress> {
         match self {
-            Self::Rectangular { skip, .. } | Self::Circular { skip, .. } | Self::Path { skip, .. } => skip,
+            Self::Rectangular { skip, .. }
+            | Self::Circular { skip, .. }
+            | Self::Path { skip, .. }
+            | Self::PointCsys { skip, .. } => skip,
         }
     }
 }
@@ -21693,6 +21701,41 @@ fn source_pattern_transforms(
                 out.push(rotation(origin, axis, step * alignment.multiplier(i, *reversed)));
             }
         }
+        crate::PatternKind::PointCsys { locations, orientation, .. } => {
+            if locations.len() < 2 {
+                return Err(DocError::Invalid("pick at least two points or coordinate systems".into()));
+            }
+            let cst = construction_state(doc, st, component)?;
+            let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component };
+            let p0 = match seed {
+                Some(p) => p,
+                None => pattern_seed_center(doc, vals, st, component, features, bodies, placements)?,
+            };
+            let r0 = crate::IDENTITY;
+            let resolve_loc = |g: &crate::construct::GeoRef| -> Result<(Vec3, crate::Mat)> {
+                if let Ok(p) = crate::construct::point(&ctx, g) {
+                    return Ok((p, crate::IDENTITY));
+                }
+                if let crate::construct::GeoRef::Datum { datum } = g {
+                    if let crate::construct::ConstructGeom::Frame { origin, x, y } =
+                        crate::construct::resolve_datum(doc, Some(&cst), datum)?
+                    {
+                        return Ok((origin, crate::construct::frame_matrix(origin, x, y)));
+                    }
+                }
+                Err(DocError::Invalid("each location must be a point or a coordinate system datum".into()))
+            };
+            for (i, g) in locations.iter().enumerate() {
+                if i == 0 {
+                    continue;
+                }
+                let (pk, rk) = resolve_loc(g)?;
+                out.push(match orientation {
+                    crate::PointPatternOrientation::KeepOriginal => translation(pk - p0),
+                    crate::PointPatternOrientation::AlignToTargetCsys => frame_to_frame(p0, &r0, pk, &rk),
+                });
+            }
+        }
     }
     Ok(out)
 }
@@ -22445,7 +22488,10 @@ fn skipped_instances(pattern: &crate::PatternKind) -> &[PatternAddress] {
 
 fn skipped_members(pattern: &crate::PatternKind) -> &[crate::PatternMember] {
     match pattern {
-        PatternKind::Rectangular { skip_members, .. } | PatternKind::Circular { skip_members, .. } | PatternKind::Path { skip_members, .. } => {
+        PatternKind::Rectangular { skip_members, .. }
+        | PatternKind::Circular { skip_members, .. }
+        | PatternKind::Path { skip_members, .. }
+        | PatternKind::PointCsys { skip_members, .. } => {
             skip_members
         }
     }

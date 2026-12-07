@@ -71,6 +71,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::ScanAlign(_) => Some("scan.align"),
         Kind::Remove => Some("solid.remove"),
         Kind::PathPattern { .. } => Some("solid.pattern.path"),
+        Kind::PointPattern { .. } => Some("solid.pattern.point_csys"),
         Kind::Combine { .. } => Some("solid.combine"),
         Kind::FingerJoint { .. } => Some("solid.finger_joint"),
         Kind::Rib { web, .. } => Some(if *web { "solid.web" } else { "solid.rib" }),
@@ -1817,6 +1818,18 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             extra_options(host, "feature_options", &mut d.extra, &[("Flip direction", "flip")]);
             pattern_skip_group(app, d, host);
         }
+        Kind::PointPattern { orientation } => {
+            render(
+                host,
+                [Field::choice(
+                    "point_csys_orientation",
+                    "Orientation",
+                    orientation,
+                    &["Keep original", "Align to target CSYS"],
+                )],
+            );
+            pattern_skip_group(app, d, host);
+        }
         Kind::ScaleInk { factor, .. } => {
             enter |= render(host, [Field::positive("scale_factor", "Scale factor", factor, "")]);
             if let Err(message) = ink_scale_factor(app, factor) {
@@ -2410,6 +2423,28 @@ mod tests {
         assert_eq!(d.extra.get("alignment"), Some(&json!("center")));
         switch_pattern_type(&mut d, &session, 1, 0);
         assert!(matches!(&d.kind,Kind::PatternRect{count,..} if count=="17"));
+    }
+
+    #[test]
+    fn pattern_type_can_switch_to_point_csys() {
+        let session = solidcraft_engine::Session::default();
+        let mut d = Dialog::new(
+            Kind::PatternRect {
+                count: "3".into(),
+                spacing: "10".into(),
+                count2: "1".into(),
+                spacing2: "10".into(),
+                extent: "30".into(),
+                extent2: "30".into(),
+                list: String::new(),
+                list2: String::new(),
+            },
+            vec![SelInput::new("Objects", BODIES, true), SelInput::new("Direction", AXES | EDGES, false), SelInput::new("Direction 2", AXES | EDGES, false)],
+        );
+        switch_pattern_type(&mut d, &session, 0, 3);
+        assert!(matches!(&d.kind, Kind::PointPattern { orientation: 0 }));
+        assert_eq!(d.inputs.len(), 2);
+        assert_eq!(d.inputs[1].label, "Locations");
     }
 
     #[test]

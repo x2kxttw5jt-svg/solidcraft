@@ -12,7 +12,7 @@ use solidcraft_engine::Session;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::doc::{
     AxisRef, Direction, DomeShape, FeatureKind, FilletStyle, HoleKind, Operation, PatternAddress, PatternDistance, PatternKind, PatternMember,
-    PlaneRef, ProfileSel, ThinSide,
+    PlaneRef, PointPatternOrientation, ProfileSel, ThinSide,
 };
 use solidcraft_engine::geom::Aabb3;
 
@@ -70,6 +70,7 @@ pub const MODIFIERS: &[ToolModifiers] = &[
     ToolModifiers { tool: "solid.pattern.path", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.pattern.rectangular", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.pattern.circular", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
+    ToolModifiers { tool: "solid.pattern.point_csys", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.pipe", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.bounding_solid", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "construct.plane.offset", scopes: SELECT_MANIP, bindings: &[], audit: Audit::VerifiedNoOp },
@@ -498,6 +499,11 @@ crate::dialog_descriptor::dialog_descriptors! {
                 start: String,
                 start_fraction: String,
                 fraction: bool,
+            },
+            /// Pattern bodies at construction points or coordinate systems (#14644).
+            PointPattern {
+                /// 0 keep original orientation, 1 align each copy to its target CSYS.
+                orientation: usize,
             },
             /// Physical material (and with it the appearance) of bodies.
             Material {
@@ -1671,6 +1677,7 @@ impl Dialog {
                 Kind::PatternCirc { count: "6".into(), angle: "360 deg".into() },
                 vec![SelInput::new("Objects", BODIES, true), SelInput::new("Axis", AXIS_PICKS, false)],
             ),
+            "solid.pattern.point_csys" => Dialog::new(Kind::PointPattern { orientation: 0 }, point_pattern_inputs()),
             "solid.loft" => Dialog::new(Kind::Loft { operation: usize::from(has_bodies), rail_fit: 0, rail_type: 0, tip: 0 }, {
                 let [rail, rail2] = crate::dialogs_sweep::rail_inputs();
                 vec![SelInput::new("Profiles", PROFILES | PLANAR_FACES | selection::POINTS, true), rail, rail2]
@@ -2353,9 +2360,10 @@ impl Dialog {
 
     fn pattern_skip_command(&self) -> Option<&'static str> {
         match self.kind {
-            Kind::PatternRect { .. } | Kind::PatternCirc { .. } | Kind::PathPattern { .. } if !self.pattern_uses_components() => {
-                dense::command(&self.kind)
-            }
+            Kind::PatternRect { .. }
+            | Kind::PatternCirc { .. }
+            | Kind::PathPattern { .. }
+            | Kind::PointPattern { .. } if !self.pattern_uses_components() => dense::command(&self.kind),
             _ => None,
         }
     }
@@ -4244,6 +4252,7 @@ fn title(k: &Kind) -> &'static str {
         Kind::ChatContext => "PICK CONTEXT",
         Kind::PluginPick { .. } => "PLUGIN",
         Kind::PathPattern { .. } => "PATTERN ON PATH",
+        Kind::PointPattern { .. } => "PATTERN BY POINT / CSYS",
         Kind::Split { .. } => "SPLIT BODY",
         Kind::Thread { .. } => "THREAD",
         Kind::Section { .. } => "SECTION ANALYSIS",
@@ -4469,7 +4478,7 @@ const SKETCH_NOT_OBJECT: &str =
     "Pick bodies or features: a sketch is neither. Repeat its curves with the sketch's own Pattern or Mirror, or extrude it first.";
 
 fn is_pattern(k: &Kind) -> bool {
-    matches!(k, Kind::PatternRect { .. } | Kind::PatternCirc { .. } | Kind::PathPattern { .. } | Kind::Mirror)
+    matches!(k, Kind::PatternRect { .. } | Kind::PatternCirc { .. } | Kind::PathPattern { .. } | Kind::PointPattern { .. } | Kind::Mirror)
 }
 
 /// The Object Type row of a pattern: bodies (picked in the view), features (picked in the
@@ -4572,11 +4581,17 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
         Kind::PatternRect { .. } => Some(0),
         Kind::PatternCirc { .. } => Some(1),
         Kind::PathPattern { .. } => Some(2),
+        Kind::PointPattern { .. } => Some(3),
         _ => None,
     };
     if let Some(cur) = current {
         let mut ty = cur;
-        tool_body::render(host, [crate::tool_form::Field::choice("pat_type", "Type", &mut ty, &["Rectangular", "Circular", "Path"])]);
+        tool_body::render(host, [crate::tool_form::Field::choice(
+            "pat_type",
+            "Type",
+            &mut ty,
+            &["Rectangular", "Circular", "Path", "Point / CSYS"],
+        )]);
         if ty != cur {
             switch_pattern_type(d, session, cur, ty);
         }
@@ -4597,6 +4612,17 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
 
 fn path_pattern_inputs() -> Vec<SelInput> {
     vec![SelInput::new("Objects", BODIES, true), SelInput::new("Path", CURVES | EDGES, true).chains()]
+}
+
+fn point_pattern_inputs() -> Vec<SelInput> {
+    vec![
+        SelInput::new("Objects", BODIES, true),
+        SelInput::new(
+            "Locations",
+            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::FEATURES,
+            true,
+        ),
+    ]
 }
 
 /// Keep the feature draft and selection references for each pattern method while sharing its objects.
@@ -4625,7 +4651,7 @@ fn switch_pattern_type(d: &mut Dialog, session: &Session, cur: usize, ty: usize)
             Kind::PatternCirc { count: "6".into(), angle: "360 deg".into() },
             vec![SelInput::new("Objects", BODIES, true), SelInput::new("Axis", AXIS_PICKS, false)],
         ),
-        _ => (
+        2 => (
             Kind::PathPattern {
                 count: "4".into(),
                 spacing: length_default(session, "20"),
@@ -4635,6 +4661,7 @@ fn switch_pattern_type(d: &mut Dialog, session: &Session, cur: usize, ty: usize)
             },
             path_pattern_inputs(),
         ),
+        _ => (Kind::PointPattern { orientation: 0 }, point_pattern_inputs()),
     };
     let mut next = d.pattern_drafts.remove(&ty).unwrap_or_else(|| PatternDraft { kind, inputs, extra: Map::new() });
     if let (Some(slot), Some(objects)) = (next.inputs.first_mut(), objects) {
@@ -9012,7 +9039,7 @@ pub(crate) fn pattern_edit_all_copies(commands: &[(String, Value)]) -> Option<[(
     if command != "timeline.redefine"
         || !matches!(
             params.get("command").and_then(Value::as_str),
-            Some("solid.pattern.rectangular" | "solid.pattern.circular" | "solid.pattern.path")
+            Some("solid.pattern.rectangular" | "solid.pattern.circular" | "solid.pattern.path" | "solid.pattern.point_csys")
         )
     {
         return None;
@@ -9961,6 +9988,20 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             pattern_objects(s, sels(d, 0), d.editing.is_some(), &mut p);
             ("solid.pattern.path", p)
+        }
+        Kind::PointPattern { orientation } => {
+            need(0, "objects")?;
+            let locs = sels(d, 1);
+            if locs.len() < 2 {
+                return Err("pick at least two points or coordinate systems".into());
+            }
+            let locations: Result<Vec<_>, String> = locs.iter().map(|sel| construct_ref(app, sel)).collect();
+            let mut p = json!({
+                "locations": Value::Array(locations?),
+                "orientation": if *orientation == 1 { "align_to_target_csys" } else { "keep_original" },
+            });
+            pattern_objects(s, sels(d, 0), d.editing.is_some(), &mut p);
+            ("solid.pattern.point_csys", p)
         }
         Kind::Pipe { wall, hollow, .. } => {
             need(0, "the path")?;
@@ -12963,6 +13004,21 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     if *extent {
                         d.extra.insert("distance".into(), json!(spacing));
                     }
+                    d
+                }
+                PatternKind::PointCsys { locations, orientation, skip, skip_members } => {
+                    let mut d = start("solid.pattern.point_csys")?;
+                    d.set_pattern_skipped(skip.clone(), skip_members.clone());
+                    d.kind = Kind::PointPattern {
+                        orientation: match orientation {
+                            PointPatternOrientation::KeepOriginal => 0,
+                            PointPatternOrientation::AlignToTargetCsys => 1,
+                        },
+                    };
+                    if let Some(inp) = d.inputs.get_mut(1) {
+                        inp.items = locations.iter().filter_map(|g| saved_pick(s, g)).collect();
+                    }
+                    d.pattern_skip_selecting = d.has_pattern_skips();
                     d
                 }
             };
