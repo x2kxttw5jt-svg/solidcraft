@@ -180,7 +180,13 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut curve_changed = false;
     let mut face_changed = false;
     let mut chain_between_changed = false;
-    let card = Container::navigation_card(&ctx, egui::Id::new("edge_chain_bar"), anchor, Align2::CENTER_TOP, |ui| {
+    let card = Container::navigation_card_order(
+        &ctx,
+        egui::Id::new("edge_chain_bar"),
+        anchor,
+        Align2::CENTER_TOP,
+        egui::Order::Foreground,
+        |ui| {
         let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
         ui.set_max_width(max_w.max(0.0));
         ui.horizontal(|ui| {
@@ -217,7 +223,8 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 chain_between_changed = true;
             }
         }
-    });
+    },
+    );
     if curve_changed || face_changed || chain_between_changed {
         let session = &app.session;
         if let Some(d) = app.dialog.as_mut() {
@@ -257,7 +264,8 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::shell::register_panel(app, scenario_face, Some(face_rect));
         crate::scenario::publish_rect(scenario_face, face_rect);
     }
-    app.shell.chain_rule_bar_rect = Some(rect);
+    let shield = rect.expand(t.space_2);
+    app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
 }
 
 fn chain_between_controls(
@@ -350,6 +358,22 @@ mod tests {
         let d = h.app.dialog.as_ref().unwrap();
         assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("face_edges"));
         assert_eq!(dialogs::fillet_rule_key(true, &d.extra), "face_edges");
+    }
+
+    #[test]
+    fn fillet_curve_rule_bar_switches_rule_on_viewport_click() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(4);
+        let curve = crate::scenario::rect_of("chain:curve-intent").expect("curve rule bar");
+        let seg = curve.width() / 7.0;
+        let x = curve.min.x + seg * 3.5;
+        let y = curve.center().y;
+        h.step(&json!({"click": [f64::from(x), f64::from(y)]})).unwrap();
+        h.frames(2);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("tangent"));
     }
 
     #[test]
