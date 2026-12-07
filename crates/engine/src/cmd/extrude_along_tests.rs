@@ -86,6 +86,27 @@ fn an_oblique_vector_keeps_the_end_parallel_and_the_volume_of_the_height() {
 }
 
 #[test]
+fn an_oblique_vector_leans_a_round_profile_exactly() {
+    // A Ø10 circle: its wall leans into an oblique cylinder, each level a Ø10 circle moved along
+    // X. Height 8, so volume 25π × 8 = 200π; the top circle's centre is at x = 6.
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Disc"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "diameter": 10}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "Disc", "distance": 10, "along": LEAN}));
+    close(volume(&mut s), 200.0 * std::f64::consts::PI);
+    let (x0, y0, z0, x1, y1, z1) = bbox(&mut s);
+    // The box may be the display mesh's, a polygon just inside each circle.
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.05, "{a} != {b}");
+    near(x0, -5.0);
+    near(y0, -5.0);
+    close(z0, 0.0);
+    near(x1, 11.0);
+    near(y1, 5.0);
+    close(z1, 8.0);
+}
+
+#[test]
 fn symmetric_and_two_sides_measure_each_travel_along_the_direction() {
     // Symmetric 20 is 10 each way: height 8 each way, volume 1600, ends shift ±6 in X.
     let mut symmetric = Session::default();
