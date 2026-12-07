@@ -486,6 +486,7 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
         name,
         units,
         certify_geometry,
+        helix_step_fit_tolerance_mm,
         metadata,
         params,
         text_params,
