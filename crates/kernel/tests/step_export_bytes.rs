@@ -352,9 +352,10 @@ fn step_export_keeps_its_bytes_and_reads_back() {
         ExportProduct {
             name: "Root Ä".into(),
             bodies: vec![ExportBody { name: "Base".into(), body: &bx, color: Some([1.0, 0.0, 0.0]) }],
+            wire_curves: Vec::new(),
             children: vec![(1, shift, "Pin:1".into()), (1, rot90, String::new())],
         },
-        ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }], children: vec![] },
+        ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }], wire_curves: Vec::new(), children: vec![] },
     ];
     let header = StepHeader {
         file_name: "assembly.step".into(),

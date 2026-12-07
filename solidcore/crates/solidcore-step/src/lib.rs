@@ -24,6 +24,7 @@ pub mod topology;
 pub mod units;
 pub mod validation;
 mod vec;
+pub mod wireframe;
 pub mod write;
 
 #[cfg(test)]

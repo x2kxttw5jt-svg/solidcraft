@@ -14,10 +14,21 @@ pub struct ExportBody<'a> {
     pub color: Option<[f32; 3]>,
 }
 
+/// A standalone wireframe curve in a product's frame (mm).
+#[derive(Clone)]
+pub struct ExportWireCurve {
+    pub name: String,
+    pub shape: solidcore_step::wireframe::WireShape,
+    pub color: Option<[f32; 3]>,
+    pub font: solidcore_step::wireframe::StepCurveFont,
+    pub width_mm: f64,
+}
+
 /// A part or assembly: its own bodies and placed child products.
 pub struct ExportProduct<'a> {
     pub name: String,
     pub bodies: Vec<ExportBody<'a>>,
+    pub wire_curves: Vec<ExportWireCurve>,
     /// (child product index, rigid placement in this product, column-major 4×4, occurrence name).
     pub children: Vec<(usize, [[f64; 4]; 4], String)>,
 }
@@ -95,9 +106,36 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
     }
     let list: Vec<product::ExportProduct> = products
         .iter()
-        .map(|p| product::ExportProduct { name: p.name.clone(), bodies: p.bodies.iter().map(export_body).collect(), children: p.children.clone() })
+        .map(|p| product::ExportProduct {
+            name: p.name.clone(),
+            bodies: p.bodies.iter().map(export_body).collect(),
+            wire_curves: p
+                .wire_curves
+                .iter()
+                .map(|c| product::ExportWireCurve {
+                    name: c.name.clone(),
+                    shape: c.shape.clone(),
+                    color: c.color.map(|rgb| Colour { rgb, opacity: 1.0, name: String::new() }),
+                    font: c.font,
+                    width_mm: c.width_mm,
+                })
+                .collect(),
+            children: p.children.clone(),
+        })
         .collect();
     product::products(&list, root, &product_header(header)).map_err(kernel_error)
+}
+
+/// Flat STEP of `bodies` and optional wire curves as one product.
+pub fn step_export_products_with_curves(bodies: &[ExportBody], wire_curves: &[ExportWireCurve], header: &StepHeader) -> Result<Vec<u8>> {
+    let name = if header.file_name.is_empty() { "Part".to_string() } else { header.file_name.clone() };
+    let product = ExportProduct {
+        name,
+        bodies: bodies.iter().map(|b| ExportBody { name: b.name.clone(), body: b.body, color: b.color }).collect(),
+        wire_curves: wire_curves.iter().cloned().collect(),
+        children: Vec::new(),
+    };
+    Ok(step_export_products(&[product], 0, header)?.into_bytes())
 }
 
 /// STEP text for bodies of one part, named after the file.
@@ -267,9 +305,10 @@ mod tests {
             ExportProduct {
                 name: "Root Ä".into(),
                 bodies: vec![ExportBody { name: "Base".into(), body: &bx, color: Some([1.0, 0.0, 0.0]) }],
+                wire_curves: Vec::new(),
                 children: vec![(1, shift, "Pin:1".into()), (1, rot90, "Pin:2".into())],
             },
-            ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }], children: vec![] },
+            ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }], wire_curves: Vec::new(), children: vec![] },
         ];
         let text = step_export_products(&products, 0, &StepHeader { file_name: "a.step".into(), ..Default::default() }).unwrap();
         step_validate(&text).unwrap();
@@ -293,13 +332,14 @@ mod tests {
         let cyc = vec![ExportProduct {
             name: "A".into(),
             bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }],
+            wire_curves: Vec::new(),
             children: vec![(0, shift, String::new())],
         }];
         assert!(step_export_products(&cyc, 0, &StepHeader::default()).is_err());
         let scaled = [[2.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4]];
         let bad = vec![
-            ExportProduct { name: "A".into(), bodies: vec![], children: vec![(1, scaled, String::new())] },
-            ExportProduct { name: "B".into(), bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }], children: vec![] },
+            ExportProduct { name: "A".into(), bodies: vec![], wire_curves: Vec::new(), children: vec![(1, scaled, String::new())] },
+            ExportProduct { name: "B".into(), bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }], wire_curves: Vec::new(), children: vec![] },
         ];
         assert!(step_export_products(&bad, 0, &StepHeader::default()).is_err());
     }
