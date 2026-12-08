@@ -64,6 +64,7 @@ mod run {
                     .map(|(k, b)| ExportBody { name: format!("U{c}_{k}"), body: b, color: Some([0.2, 0.2, 0.2]) })
                     .collect(),
                 children: Vec::new(),
+                wire_curves: Vec::new(),
             })
             .collect();
         let side = (components as f64).sqrt().ceil() as usize;
@@ -73,7 +74,7 @@ mod run {
                 (c, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, 1.6, 1.0]], format!("U{c}"))
             })
             .collect();
-        products.push(ExportProduct { name: "Board".into(), bodies: Vec::new(), children });
+        products.push(ExportProduct { name: "Board".into(), bodies: Vec::new(), children, wire_curves: Vec::new() });
         let root = products.len() - 1;
         let header = StepHeader { file_name: "board.step".into(), ..Default::default() };
         let text = step_export_products(&products, root, &header).map_err(|e| e.to_string())?;

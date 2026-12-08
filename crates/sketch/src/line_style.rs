@@ -42,20 +42,15 @@ impl CurveLineStyle {
 }
 
 /// Stroke width preset or a custom pixel width on screen.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", untagged)]
 pub enum CurveStrokeWeight {
     Thin,
+    #[default]
     Normal,
     Thick,
     /// Explicit width in physical pixels on screen.
     Pixels(f32),
-}
-
-impl Default for CurveStrokeWeight {
-    fn default() -> Self {
-        Self::Normal
-    }
 }
 
 impl CurveStrokeWeight {
