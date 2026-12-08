@@ -79,14 +79,6 @@ fn stroke_weight_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch:
     Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"))
 }
 
-fn color_from_param(p: &Value, cmd: &str, key: &str) -> Result<Option<[u8; 3]>> {
-    match p.get(key) {
-        None => Ok(None),
-        Some(Value::Null) => Ok(None),
-        Some(v) => color_param(v).ok_or_else(|| bad(cmd, format!("`{key}` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))).map(Some),
-    }
-}
-
 fn model_curve_kind(
     def: ModelCurveDef,
     color: Option<[u8; 3]>,

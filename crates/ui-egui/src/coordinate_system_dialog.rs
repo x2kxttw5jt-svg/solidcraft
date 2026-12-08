@@ -190,10 +190,10 @@ fn offset_fields(d: &mut Dialog, host: &mut impl ToolBody, session: &solidcraft_
 
 fn flip_toggles(d: &mut Dialog, host: &mut impl ToolBody, method: usize) {
     const DIR: [&str; 2] = ["Forward", "Reverse"];
-    let mut z_flip = d.extra.get("z_flip").and_then(Value::as_bool).unwrap_or(false);
-    let mut x_flip = d.extra.get("x_flip").and_then(Value::as_bool).unwrap_or(false);
-    let mut y_flip = d.extra.get("y_flip").and_then(Value::as_bool).unwrap_or(false);
-    let mut vf = d.extra.get("vector_flip").and_then(Value::as_bool).unwrap_or(false);
+    let z_flip = d.extra.get("z_flip").and_then(Value::as_bool).unwrap_or(false);
+    let x_flip = d.extra.get("x_flip").and_then(Value::as_bool).unwrap_or(false);
+    let y_flip = d.extra.get("y_flip").and_then(Value::as_bool).unwrap_or(false);
+    let vf = d.extra.get("vector_flip").and_then(Value::as_bool).unwrap_or(false);
     match method {
         Z_X_ORIGIN => {
             let mut z = usize::from(z_flip);

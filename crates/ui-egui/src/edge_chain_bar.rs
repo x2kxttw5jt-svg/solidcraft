@@ -178,34 +178,35 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut curve_changed = false;
     let mut face_changed = false;
     let mut chain_between_changed = false;
-    let card = Container::navigation_card_order(&ctx, egui::Id::new("edge_chain_bar"), anchor, Align2::CENTER_TOP, egui::Order::Foreground, |ui| {
-        let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
-        ui.set_max_width(max_w.max(0.0));
-        ui.horizontal(|ui| {
-            if caps.curve {
-                ui.vertical(|ui| {
-                    ui.label(solidcraft_ui_text::tr("ui.curve_rule_title"));
-                    ui_kit::row(ui, "", |ui| curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states));
-                });
-            }
-            if caps.face {
+    let card =
+        Container::navigation_card_order(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, egui::Order::Foreground, |ui| {
+            let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
+            ui.set_max_width(max_w.max(0.0));
+            ui.horizontal(|ui| {
                 if caps.curve {
-                    ui.add_space(t.space_4);
+                    ui.vertical(|ui| {
+                        ui.label(solidcraft_ui_text::tr("ui.curve_rule_title"));
+                        ui_kit::row(ui, "", |ui| curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states));
+                    });
                 }
-                ui.vertical(|ui| {
-                    ui.label(solidcraft_ui_text::tr("ui.face_rule_title"));
-                    ui_kit::row(ui, "", |ui| face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states));
-                });
+                if caps.face {
+                    if caps.curve {
+                        ui.add_space(t.space_4);
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(solidcraft_ui_text::tr("ui.face_rule_title"));
+                        ui_kit::row(ui, "", |ui| face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states));
+                    });
+                }
+            });
+            ui.add_space(t.space_2);
+            chain_between_changed = chain_between_controls(ui, caps, &mut chain_between_on, &mut chain_between_alt, status_hint);
+            if let Some(d) = app.dialog.as_mut() {
+                if crate::chain_between_ui::segments_panel(ui, d, &app.session, caps) {
+                    chain_between_changed = true;
+                }
             }
         });
-        ui.add_space(t.space_2);
-        chain_between_changed = chain_between_controls(ui, caps, &mut chain_between_on, &mut chain_between_alt, status_hint);
-        if let Some(d) = app.dialog.as_mut() {
-            if crate::chain_between_ui::segments_panel(ui, d, &app.session, caps) {
-                chain_between_changed = true;
-            }
-        }
-    });
     if curve_changed || face_changed || chain_between_changed {
         let session = &app.session;
         if let Some(d) = app.dialog.as_mut() {

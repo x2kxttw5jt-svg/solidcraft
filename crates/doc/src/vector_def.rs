@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use solidcraft_derive::Walk;
 use solidcraft_geom::prelude::*;
 
-use crate::construct::{AxisDef, Ctx, GeoRef, Vec3};
+use crate::construct::{AxisDef, Ctx, GeoRef};
 use crate::expr::Kind;
 use crate::{DocError, Expr, Result};
+use cad_values::Vec3;
 
 /// How a direction is found.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Walk)]

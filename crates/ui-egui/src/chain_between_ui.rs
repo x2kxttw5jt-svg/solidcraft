@@ -35,10 +35,6 @@ pub(crate) fn clear_pending(d: &mut Dialog) {
     d.chain_between_preview.clear();
 }
 
-pub(crate) fn preview_highlight(d: &Dialog) -> &[Sel] {
-    &d.chain_between_preview
-}
-
 /// If chain-between consumed the pick, returns true (caller should not apply normal pick logic).
 pub(crate) fn try_pick(d: &mut Dialog, s: &Session, sel: Sel) -> bool {
     if !is_on(d) {

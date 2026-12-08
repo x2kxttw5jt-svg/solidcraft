@@ -2,7 +2,7 @@
 #[path = "support/raster.rs"]
 mod raster;
 
-use egui::{ColorImage, TextureId, vec2};
+use egui::vec2;
 use serde_json::json;
 use solidcraft_ui_egui::scenario::{self, Harness};
 use std::collections::HashMap;
