@@ -1410,6 +1410,15 @@ fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Colors, lit: &[S
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
     b.tapered = features().find_map(|id| p.after.tapered(id)).map(<[_]>::to_vec).unwrap_or_default();
+    // The curves of a feature being edited: the same as the ones it saved (which the scene
+    // leaves out as unchanged), but the view hides those while the dialog is open.
+    let ids: Vec<u64> = features().collect();
+    let curve_color = b.scene.color(colors.added);
+    for curve in p.after.model_curves.iter().filter(|c| ids.contains(&c.feature) && p.before.model_curves.contains(c)) {
+        for w in curve.samples.windows(2) {
+            b.scene.line(w[0].to_f32(), w[1].to_f32(), curve_color, 2.0, true);
+        }
+    }
     if let Some((id, grown)) = features().find_map(|id| Some((id, p.after.grown_faces(id)?))) {
         mark_grown(&mut b.scene, &p.model.state_before(id), grown, colors);
         b.grown = Some(grown.clone());
@@ -1938,8 +1947,8 @@ fn build_scene(
             continue;
         }
         for w in curve.samples.windows(2) {
-            // The preview's own lines: the renderer leaves out a preview's overlay.
-            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, false);
+            // Over the bodies, as the view draws saved curves: a curve lies on faces.
+            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, true);
         }
     }
     for a in &after.bodies {

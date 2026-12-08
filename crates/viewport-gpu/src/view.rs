@@ -6264,6 +6264,9 @@ impl Renderer {
         lines(pass, &res.overlay, &sk.overlays);
         pass.set_bind_group(0, scene_bind(h, &res.bind), &[]);
         lines(pass, &res.overlay, &h.overlays);
+        // A preview's lines drawn over the bodies (the 3D curves a dialog previews).
+        pass.set_bind_group(0, scene_bind(pv, &res.bind), &[]);
+        lines(pass, &res.overlay, &pv.overlays);
         // A picked profile or face x-rayed through the bodies covering it is not drawn over the
         // preview grown from it: the preview's faces again where they are nearest, then its edges.
         if h.xray.is_some() && (pv.tris.is_some() || pv.open_tris.is_some()) {
