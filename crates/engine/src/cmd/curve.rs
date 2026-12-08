@@ -248,5 +248,5 @@ fn set_color(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn reply<T: serde::Serialize>(value: T) -> Result<Value> {
-    Ok(serde_json::to_value(value).map_err(|e| crate::EngineError::Other(e.to_string()))?)
+    serde_json::to_value(value).map_err(|e| crate::EngineError::Other(e.to_string()))
 }

@@ -19,19 +19,6 @@ mod tests {
         ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
     }
 
-    fn max_dist_to_helix(points: &[[f64; 3]], radius: f64, height: f64, turns: f64, right_handed: bool) -> f64 {
-        let mut worst = 0.0_f64;
-        for p in points {
-            let mut best = f64::MAX;
-            for i in 0..=200 {
-                let t = i as f64 / 200.0;
-                best = best.min(dist(*p, helix_point(radius, height, turns, t, right_handed)));
-            }
-            worst = worst.max(best);
-        }
-        worst
-    }
-
     #[test]
     fn helix_wire_uses_bspline_with_several_knots() {
         let tol = 0.001;

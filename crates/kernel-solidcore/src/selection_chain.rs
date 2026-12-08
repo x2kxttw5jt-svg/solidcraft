@@ -292,11 +292,11 @@ fn reconstruct_path(prev: &[Option<usize>], end: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Body, box_solid};
+    use crate::box_solid;
 
     #[test]
     fn face_loop_chain_between_can_flip_on_a_box() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let start = edge_at_pick(&body, Vec3::new(0.0, 5.0, 10.0)).unwrap();
         let end = edge_at_pick(&body, Vec3::new(10.0, 5.0, 10.0)).unwrap();
         let a = face_loop_chain_between(&body, start, end, false).unwrap();

@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use solidcore::math::det;
+
 use crate::geom::{BSplineCurve, Curve, CurveForm, KnotSpec, Logical, P3, Placement, Trim, TrimPreference};
 use crate::p21::{Entity, Exchange, Param};
 use crate::read::Units;
@@ -291,13 +293,11 @@ fn trim_endpoints(basis: &Curve, t1: &[Trim], t2: &[Trim], sense: bool) -> Optio
 }
 
 fn trim_point(basis: &Curve, trims: &[Trim]) -> Option<P3> {
-    for t in trims {
-        match t {
-            Trim::Point(p) => return Some(*p),
-            Trim::Parameter(u) => return basis.point(*u),
-        }
+    // The first trim names the end, whether as a point or as a parameter on the basis.
+    match trims.first()? {
+        Trim::Point(p) => Some(*p),
+        Trim::Parameter(u) => basis.point(*u),
     }
-    None
 }
 
 fn arc_midpoint(position: Placement, radius: f64, a: P3, b: P3) -> Option<P3> {
@@ -310,11 +310,11 @@ fn arc_midpoint(position: Placement, radius: f64, a: P3, b: P3) -> Option<P3> {
     let au = angle_on_plane(sub3(a, o), x, y);
     let bu = angle_on_plane(sub3(b, o), x, y);
     let mid = au + 0.5 * angle_delta(au, bu);
-    Some(position.at(radius * mid.cos(), radius * mid.sin(), 0.0))
+    Some(position.at(radius * det::cos(mid), radius * det::sin(mid), 0.0))
 }
 
 fn angle_on_plane(v: P3, x: P3, y: P3) -> f64 {
-    dot3(v, y).atan2(dot3(v, x))
+    det::atan2(dot3(v, y), dot3(v, x))
 }
 
 fn angle_delta(a: f64, b: f64) -> f64 {

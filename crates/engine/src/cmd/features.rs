@@ -574,9 +574,7 @@ fn extrude_along_unit(s: &Session, along: &ExtrudeAlong, cmd: &str) -> Option<Ve
 /// travel via [`extrude_reach`], not this axis.
 pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> Option<Vec3> {
     const CMD: &str = "solid.extrude";
-    if p.get("along").is_none() {
-        return None;
-    }
+    p.get("along")?;
     let sketch = feature_sketch(s, p, "Extrude").ok().or_else(|| super::extrude_edges::has_profile_edges(p).then_some(0))?;
     if let Ok(Some(along)) = along_param(s, sketch, p, CMD) {
         return extrude_along_unit(s, &along, CMD);

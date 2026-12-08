@@ -154,6 +154,8 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let id =
         doc.add_feature(FeatureKind::Measure { items, quantity, between, direction }, p.feature.as_deref().map(str::trim).filter(|n| !n.is_empty()))?;
-    doc.feature_mut(id).map(|f| f.param_names = vec![param.clone()]);
+    if let Some(f) = doc.feature_mut(id) {
+        f.param_names = vec![param.clone()];
+    }
     Ok(json!({ "feature": id, "param": param, "preview": preview }))
 }

@@ -2325,7 +2325,7 @@ fn a_coordinate_system_colour_override_is_optional_and_round_trips() {
     let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
     assert_eq!(
         opened.feature(id).and_then(|f| match &f.kind {
-            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => color.clone(),
+            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
             _ => None,
         }),
         Some([200, 40, 80])
