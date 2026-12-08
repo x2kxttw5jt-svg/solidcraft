@@ -67,12 +67,6 @@ pub enum ModelCurveDef {
         tools: Vec<GeoRef>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tool_bodies: Vec<crate::BodyName>,
-        /// Standalone curves among the entities, by their features' ids.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        entity_curves: Vec<u64>,
-        /// Standalone curves among the tools, by their features' ids.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        tool_curves: Vec<u64>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         separate: bool,
     },

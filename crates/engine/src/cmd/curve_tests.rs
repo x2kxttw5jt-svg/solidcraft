@@ -392,12 +392,12 @@ fn standalone_curves_cross_bodies_and_planes_in_points() {
     // A 3D line straight down through the block, and a spline across it at mid height.
     run(&mut s, "curve.line", json!({"start": point([2.0, 2.0, 20.0]), "end": point([2.0, 2.0, -20.0]), "name": "Down"}));
     run(&mut s, "curve.spline", json!({"name": "Across", "points": [point([-5.0, 3.0, 5.0]), point([5.0, 6.0, 5.0]), point([15.0, 3.0, 5.0])]}));
-    run(&mut s, "curve.intersection", json!({"entity_curves": ["Down"], "tool_bodies": ["A"], "name": "DownHits"}));
+    run(&mut s, "curve.intersection", json!({"entities": [{"model_curve": "Down"}], "tool_bodies": ["A"], "name": "DownHits"}));
     let mut zs: Vec<f64> = points_of(&s, "DownHits").iter().map(|p| p[2]).collect();
     zs.sort_by(f64::total_cmp);
     assert!(zs.len() == 2 && zs[0].abs() < 1e-6 && (zs[1] - 10.0).abs() < 1e-6, "{zs:?}");
     // The spline leaves the block through its two side faces x = 0 and x = 10, exactly.
-    run(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tool_curves": ["Across"], "name": "AcrossHits"}));
+    run(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tools": [{"model_curve": "Across"}], "name": "AcrossHits"}));
     let mut xs: Vec<f64> = points_of(&s, "AcrossHits").iter().map(|p| p[0]).collect();
     xs.sort_by(f64::total_cmp);
     assert!(xs.len() == 2 && xs[0].abs() < 1e-6 && (xs[1] - 10.0).abs() < 1e-6, "{xs:?}");
@@ -405,12 +405,15 @@ fn standalone_curves_cross_bodies_and_planes_in_points() {
     // plane x = 5 in two points.
     run(&mut s, "curve.intersection", json!({"entities": [{"face": [1, 1, 10]}], "tool_bodies": ["B"], "name": "Ring"}));
     run(&mut s, "construct.plane.offset", json!({"base": "YZ", "offset": 5, "name": "Half"}));
-    run(&mut s, "curve.intersection", json!({"entity_curves": ["Ring"], "tools": ["Half"], "name": "RingHits"}));
+    run(&mut s, "curve.intersection", json!({"entities": [{"model_curve": "Ring"}], "tools": ["Half"], "name": "RingHits"}));
     let p = points_of(&s, "RingHits");
     assert!(p.len() == 2 && p.iter().all(|q| (q[0] - 5.0).abs() < 1e-6 && (q[2] - 10.0).abs() < 1e-6), "{p:?}");
     // A curve that is not one, and two curves, are refused.
-    assert!(fail(&mut s, "curve.intersection", json!({"entity_curves": ["A"], "tool_bodies": ["B"]})).contains("not a model curve"));
-    assert!(fail(&mut s, "curve.intersection", json!({"entity_curves": ["Down"], "tool_curves": ["Across"]})).contains("both curves"));
+    assert!(fail(&mut s, "curve.intersection", json!({"entities": [{"model_curve": "A"}], "tool_bodies": ["B"]})).contains("not a model curve"));
+    assert!(
+        fail(&mut s, "curve.intersection", json!({"entities": [{"model_curve": "Down"}], "tools": [{"model_curve": "Across"}]}))
+            .contains("both curves")
+    );
 }
 
 #[test]

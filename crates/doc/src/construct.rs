@@ -70,6 +70,9 @@ pub enum GeoRef {
     SketchPoint { sketch: u64, point: String },
     /// A sketch curve (by sketch feature id and curve id).
     SketchCurve { sketch: u64, curve: String },
+    /// A standalone curve (a 3D line, arc, spline, helix or intersection curve), by its feature's
+    /// id: every curve the feature makes, found again on each evaluation.
+    ModelCurve { feature: u64 },
     /// The plane a sketch lies on (by sketch feature id), found again on each evaluation, so what
     /// is square to it follows the sketch onto another plane (#17274).
     SketchPlane { sketch: u64 },
@@ -794,6 +797,37 @@ fn sketch_line(st: &ModelState, sketch: u64, curve: &str) -> Result<(Vec3, Vec3)
     }
 }
 
+/// The exact record curves of standalone curve `feature`, each with its interval, in order along
+/// it, in the frame of the component `ctx` builds in. An intersection's several curves are its
+/// pieces one after another.
+fn model_curve_records(ctx: &Ctx, feature: u64) -> Result<Vec<(Curve, [f64; 2])>> {
+    Ok(model_curve_pieces(ctx, feature)?.into_iter().map(|w| (w.curve, w.interval)).collect())
+}
+
+/// [`model_curve_records`] as wire curves.
+pub(crate) fn model_curve_pieces(ctx: &Ctx, feature: u64) -> Result<Vec<solidcraft_sketch::WireCurve>> {
+    let solved: Vec<_> = ctx.st.model_curves.iter().filter(|c| c.feature == feature).collect();
+    if solved.is_empty() {
+        return Err(DocError::Unknown(format!("curve {feature} (it must come earlier in the timeline)")));
+    }
+    let mut pieces = Vec::new();
+    for c in solved {
+        pieces.extend(c.shape.in_frame(ctx.doc, c.component, ctx.component)?.exact_pieces()?);
+    }
+    Ok(pieces)
+}
+
+/// A standalone curve that is a straight line: (a point on it, unit direction).
+fn model_curve_line(ctx: &Ctx, feature: u64) -> Result<(Vec3, Vec3)> {
+    match model_curve_records(ctx, feature)?.as_slice() {
+        [(Curve::Line { start, end }, _)] => kernel::datum::line_through_points((*start).into(), (*end).into()).map_err(|e| match e {
+            kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad("the curve has no length"),
+            other => DocError::from(other),
+        }),
+        _ => Err(bad("the curve is not a straight line")),
+    }
+}
+
 /// A reference as a point.
 pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
     match g {
@@ -824,7 +858,7 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
             sketch_point_position(ctx.st, *sketch, point).ok_or_else(|| DocError::Unknown(format!("sketch point `{point}`")))
         }
         // A round edge or face: its centre.
-        GeoRef::Edge { .. } | GeoRef::Face { .. } | GeoRef::SketchCurve { .. } => centre(ctx, g),
+        GeoRef::Edge { .. } | GeoRef::Face { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. } => centre(ctx, g),
         GeoRef::Snap { of, kind, at, end } => snap_point(ctx.st, of, *kind, *at, *end).or_else(|_| snap_point_ctx(ctx, of, *kind, *at)),
         GeoRef::Datum { datum } => match resolve_datum_in(ctx.doc, Some(ctx.st), datum, ctx.component)? {
             ConstructGeom::Point(p) => Ok(p),
@@ -955,7 +989,7 @@ fn snap_point(st: &ModelState, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<
 /// A snap point of an edge or sketch curve (its middle or centre), or a sphere's or torus's centre.
 fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3) -> Result<Vec3> {
     let found: Vec<Vec3> = match (kind, of) {
-        (SnapAt::Middle, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. }) => {
+        (SnapAt::Middle, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => {
             vec![along(ctx, of, 0.5, false)?.0]
         }
         (SnapAt::Middle, GeoRef::Face { .. }) => face_edge_middles(ctx.st, of).ok_or_else(|| bad("the face has no edges"))?,
@@ -968,7 +1002,7 @@ fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3) -> Result<Vec3
                 vec![centre(ctx, of)?]
             }
         }
-        (SnapAt::Centre, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. }) => vec![centre(ctx, of)?],
+        (SnapAt::Centre, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => vec![centre(ctx, of)?],
         _ => return Err(bad("a snap point is on an edge, a face or a sketch curve")),
     };
     nearest(found, at).map(|(_, p)| p).ok_or_else(|| bad("the snap point is gone"))
@@ -1212,6 +1246,12 @@ pub fn model_axis_in(doc: Option<&Document>, st: &ModelState, g: &GeoRef, compon
         GeoRef::Axis { name } => crate::eval::construction_axis_in(doc, st, name, component),
         // A sketch line as it is drawn now, oriented as a model edge is (#17274).
         GeoRef::SketchCurve { sketch, curve } => sketch_line(st, *sketch, curve).map(|(o, d)| (o, canonical_dir(d))),
+        GeoRef::ModelCurve { feature } => {
+            let vals = BTreeMap::new();
+            let Some(doc) = doc else { return Err(bad("a standalone curve needs the design to be found")) };
+            let ctx = Ctx { doc, vals: &vals, st, depth: 0, component };
+            model_curve_line(&ctx, *feature).map(|(o, d)| (o, canonical_dir(d)))
+        }
         _ => model_axis(st, g),
     }
 }
@@ -1258,6 +1298,7 @@ pub(crate) fn line(ctx: &Ctx, g: &GeoRef) -> Result<(Vec3, Vec3)> {
         },
         GeoRef::Edge { .. } | GeoRef::Face { .. } => model_line(ctx.st, g),
         GeoRef::SketchCurve { sketch, curve } => sketch_line(ctx.st, *sketch, curve),
+        GeoRef::ModelCurve { feature } => model_curve_line(ctx, *feature),
         GeoRef::World { axis } => {
             let d = match axis.to_ascii_uppercase().as_str() {
                 "X" => Vec3::X,
@@ -1370,6 +1411,13 @@ fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
             // The pieces of one sketch curve lie on one circle: the first piece's centre.
             circles.first().map(|(c, _, _)| *c).ok_or_else(|| bad(format!("sketch curve `{curve}` has no length")))
         }
+        GeoRef::ModelCurve { feature } => match model_curve_records(ctx, *feature)?.as_slice() {
+            [(c, _)] => kernel::datum::curve_circle(c).map(|(c, _, _)| c).map_err(|e| match e {
+                kernel::KernelError::Datum(r) => bad(format!("the curve {}", words(Asked::CentreSketch, &r).unwrap_or_else(|| r.to_string()))),
+                other => DocError::from(other),
+            }),
+            _ => Err(bad("the curve is not an arc or circle")),
+        },
         GeoRef::Face { at, name } => {
             let (b, fi, _) = face_of(ctx.st, *at, name)?;
             match kernel::face_surface(&b.body, fi) {
@@ -1461,7 +1509,8 @@ pub(crate) fn resolve_path<'a>(ctx: &Ctx<'a>, g: &GeoRef, chain: bool) -> Result
             Ok(PathRun::Edges { b, pieces })
         }
         GeoRef::SketchCurve { sketch, curve } => Ok(PathRun::Curves(sketch_curves(ctx.st, *sketch, curve)?)),
-        _ => Err(bad("pick an edge or sketch curve as the path")),
+        GeoRef::ModelCurve { feature } => Ok(PathRun::Curves(model_curve_records(ctx, *feature)?)),
+        _ => Err(bad("pick an edge or curve as the path")),
     }
 }
 
@@ -1803,8 +1852,9 @@ pub(crate) fn resolve_point(ctx: &Ctx, d: &PointDef) -> Result<Vec3> {
     }
 }
 
-/// The exact curves of a picked sketch curve or model edge, each over its interval; none for a
-/// curve held only as points or as a 3D sketch arc or fit-point spline without them.
+/// The exact curves of a picked sketch curve, model edge or standalone curve, each over its
+/// interval; none for a sketch curve held only as points or as a 3D sketch arc or fit-point
+/// spline without them.
 pub(crate) fn curve_pieces(ctx: &Ctx, g: &GeoRef) -> Result<Vec<solidcraft_sketch::WireCurve>> {
     Ok(match g {
         GeoRef::SketchCurve { sketch, curve } => {
@@ -1822,6 +1872,7 @@ pub(crate) fn curve_pieces(ctx: &Ctx, g: &GeoRef) -> Result<Vec<solidcraft_sketc
             let edge = b.body.record().edges.get(i);
             edge.map(|e| solidcraft_sketch::WireCurve { curve: e.parameters().clone(), interval: e.interval }).into_iter().collect()
         }
+        GeoRef::ModelCurve { feature } => model_curve_pieces(ctx, *feature)?,
         _ => Vec::new(),
     })
 }
@@ -2180,6 +2231,7 @@ pub fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Valu
         GeoRef::ConstructPoint { name } => Ok(json!({"type": "construction_point", "name": name})),
         GeoRef::SketchPoint { sketch, point } => Ok(json!({"type": "sketch_point", "sketch": sketch, "id": point})),
         GeoRef::SketchCurve { sketch, curve } => Ok(json!({"type": "sketch_curve", "sketch": sketch, "id": curve})),
+        GeoRef::ModelCurve { feature } => Ok(json!({"type": "model_curve", "feature": feature})),
         GeoRef::Snap { of, .. } => measure_item_json(st, of),
         _ => Err(DocError::Invalid("this reference type cannot be measured yet".into())),
     }

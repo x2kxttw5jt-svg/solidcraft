@@ -253,7 +253,10 @@ fn remap_geo(
         return Err(crate::DocError::Invalid("clone plane reference depth exceeded".into()));
     }
     match g {
-        GeoRef::SketchPoint { sketch, .. } | GeoRef::SketchCurve { sketch, .. } | GeoRef::SketchPlane { sketch } => {
+        GeoRef::SketchPoint { sketch, .. }
+        | GeoRef::SketchCurve { sketch, .. }
+        | GeoRef::SketchPlane { sketch }
+        | GeoRef::ModelCurve { feature: sketch } => {
             if let Some(new) = ids.get(sketch) {
                 *sketch = *new;
             }

@@ -667,7 +667,7 @@ fn collect_plane_prereqs(plane: &PlaneRef, prereqs: &mut BTreeSet<u64>, name_to_
 /// Collects prerequisites from a `GeoRef`.
 fn collect_geo_prereqs(geo: &GeoRef, prereqs: &mut BTreeSet<u64>, name_to_id: &HashMap<&str, u64>, body_producers: &HashMap<String, u64>) {
     match geo {
-        GeoRef::SketchPoint { sketch, .. } | GeoRef::SketchCurve { sketch, .. } => {
+        GeoRef::SketchPoint { sketch, .. } | GeoRef::SketchCurve { sketch, .. } | GeoRef::ModelCurve { feature: sketch } => {
             prereqs.insert(*sketch);
         }
         GeoRef::Axis { name } | GeoRef::ConstructPoint { name } => {

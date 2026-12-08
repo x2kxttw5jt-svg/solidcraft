@@ -407,7 +407,7 @@ fn is_point(g: &GeoRef) -> bool {
 /// evaluated.
 fn is_line(g: &GeoRef) -> bool {
     match g {
-        GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::Axis { .. } | GeoRef::World { .. } => true,
+        GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. } | GeoRef::Axis { .. } | GeoRef::World { .. } => true,
         GeoRef::Datum { datum } => matches!(datum.item, DatumItem::X | DatumItem::Y | DatumItem::Z),
         _ => false,
     }

@@ -25,8 +25,7 @@ use crate::schema::features::FeatureResult;
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Session};
 
-pub(crate) const REF: &str =
-    "{face|edge|vertex|point: [x,y,z]} | {plane: XY|name|{origin, normal}} | {axis: X|Y|Z|name} | {construct_point: name} | {sketch, point|curve}";
+pub(crate) const REF: &str = "{face|edge|vertex|point: [x,y,z]} | {plane: XY|name|{origin, normal}} | {axis: X|Y|Z|name} | {construct_point: name} | {model_curve: name|id} | {sketch, point|curve}";
 
 const AXIS_THROUGH_CYLINDER_CONTRACT: TypedContract<AxisThroughCylinderParams> = TypedContract::new();
 const AXIS_NORMAL_TO_FACE_CONTRACT: TypedContract<AxisNormalToFaceParams> = TypedContract::new();
@@ -265,6 +264,8 @@ pub(crate) enum GeoForm<'a> {
     Axis(&'a str),
     /// `{construct_point: name}`.
     ConstructPoint(&'a str),
+    /// `{model_curve: name|id}`: a standalone curve.
+    ModelCurve(&'a Value),
 }
 
 /// A sketch reference's point or curve id.
@@ -286,7 +287,8 @@ pub(crate) const SKETCH_PART: &str = "a sketch reference needs `point` or `curve
 
 /// The form [`geo`] reads `v` as. The first that fits wins, in this order: `type` (read whole), a
 /// point at `face`, `edge` or `vertex`, `sketch` (whatever else it has), a point at `point`,
-/// `plane` (whatever it holds), `axis` and `construct_point` as text, and a bare string.
+/// `plane` (whatever it holds), `axis` and `construct_point` as text, `model_curve` (a name or
+/// id), and a bare string.
 pub(crate) fn geo_form(v: &Value) -> std::result::Result<GeoForm<'_>, GeoFormError> {
     let p3 = |k: &str| v.get(k).and_then(vec3);
     Ok(if v.get("type").is_some() {
@@ -312,6 +314,8 @@ pub(crate) fn geo_form(v: &Value) -> std::result::Result<GeoForm<'_>, GeoFormErr
         GeoForm::Axis(a)
     } else if let Some(n) = str_(v, "construct_point") {
         GeoForm::ConstructPoint(n)
+    } else if let Some(c) = v.get("model_curve").filter(|c| c.is_string() || c.is_u64()) {
+        GeoForm::ModelCurve(c)
     } else if v.is_string() {
         GeoForm::Plane(v)
     } else {
@@ -386,6 +390,16 @@ fn geo_in(s: &Session, v: Option<&Value>, cmd: &str, what: &str, st: &solidcraft
                     Some(datum) => GeoRef::Datum { datum },
                     None => return Err(bad(cmd, format!("no construction point `{n}`"))),
                 },
+            }
+        }
+        Ok(GeoForm::ModelCurve(c)) => {
+            let found = match c {
+                Value::Number(n) => n.as_u64().and_then(|id| s.doc.feature(id)),
+                _ => c.as_str().and_then(|name| s.doc.find_feature(name)),
+            };
+            match found.filter(|f| matches!(f.kind, FeatureKind::ModelCurve { .. })) {
+                Some(f) => GeoRef::ModelCurve { feature: f.id },
+                None => return Err(bad(cmd, format!("`{what}`: {c} is not a model curve"))),
             }
         }
         Err(GeoFormError::Saved(e)) => return Err(bad(cmd, format!("`{what}`: {e}"))),

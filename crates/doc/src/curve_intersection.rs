@@ -39,13 +39,11 @@ impl Input<'_> {
     }
 }
 
-/// One side of an intersection as saved: picked geometry, whole bodies by name, and standalone
-/// curves by their features' ids.
+/// One side of an intersection as saved: picked geometry and whole bodies by name.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Picks<'s> {
     pub refs: &'s [GeoRef],
     pub bodies: &'s [crate::BodyName],
-    pub curves: &'s [u64],
 }
 
 /// `picks` as inputs: picked faces grouped by their body, so the faces of one body are crossed
@@ -53,22 +51,11 @@ pub(crate) struct Picks<'s> {
 /// crossed as its exact pieces, in the intersection's frame; each curve of an intersection
 /// feature is one input.
 fn inputs<'a>(ctx: &Ctx<'a>, picks: Picks<'_>, what: &str) -> Result<Vec<Input<'a>>> {
-    let Picks { refs, bodies, curves } = picks;
-    if refs.len() + bodies.len() + curves.len() > MAX_INTERSECTION_INPUTS {
+    let Picks { refs, bodies } = picks;
+    if refs.len() + bodies.len() > MAX_INTERSECTION_INPUTS {
         return Err(DocError::Invalid(format!("an intersection takes at most {MAX_INTERSECTION_INPUTS} {what}")));
     }
     let mut out: Vec<Input<'a>> = Vec::new();
-    for id in curves {
-        let solved: Vec<_> = ctx.st.model_curves.iter().filter(|c| c.feature == *id).collect();
-        let Some(first) = solved.first() else {
-            return Err(DocError::Unknown(format!("curve {id} (it must come earlier in the timeline)")));
-        };
-        let name = format!("curve `{}`", first.name);
-        for c in solved {
-            let pieces = c.shape.in_frame(ctx.doc, c.component, ctx.component)?.exact_pieces()?;
-            out.push(Input::Curve { pieces, name: name.clone() });
-        }
-    }
     for name in bodies {
         let body = ctx.st.body(name).ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
         out.push(Input::Part { body, faces: None });
@@ -99,6 +86,17 @@ fn inputs<'a>(ctx: &Ctx<'a>, picks: Picks<'_>, what: &str) -> Result<Vec<Input<'
                     return Err(DocError::Unknown(format!("curve `{curve}`")));
                 }
                 out.push(Input::Curve { pieces, name: format!("curve `{curve}`") });
+            }
+            GeoRef::ModelCurve { feature } => {
+                let solved: Vec<_> = ctx.st.model_curves.iter().filter(|c| c.feature == *feature).collect();
+                let Some(first) = solved.first() else {
+                    return Err(DocError::Unknown(format!("curve {feature} (it must come earlier in the timeline)")));
+                };
+                let name = format!("curve `{}`", first.name);
+                for c in solved {
+                    let pieces = c.shape.in_frame(ctx.doc, c.component, ctx.component)?.exact_pieces()?;
+                    out.push(Input::Curve { pieces, name: name.clone() });
+                }
             }
             GeoRef::Edge { name, .. } => {
                 let pieces = crate::construct::curve_pieces(ctx, g)?;
