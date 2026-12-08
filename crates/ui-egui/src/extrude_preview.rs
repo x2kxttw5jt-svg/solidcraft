@@ -364,7 +364,7 @@ enum AlongRead {
 fn along_vector(app: &SolveApp, params: &Value) -> AlongRead {
     let Some(value) = params.get("along") else { return AlongRead::Normal };
     if let Some(vector) = explicit_along(app, value) {
-        return match vector.normalized() {
+        return match solidcraft_engine::doc::unit_direction(vector) {
             Some(vector) => AlongRead::Vector(vector),
             None => AlongRead::Defer,
         };

@@ -20606,10 +20606,13 @@ pub(crate) fn resolve_extrude_along(
         crate::ExtrudeAlong::Model { geo } => crate::construct::model_axis_in(Some(doc), st, geo, component)?.1,
         crate::ExtrudeAlong::Defined { vector } => crate::vector_def::resolve_in(doc, vals, st, component, vector)?,
     };
-    let Some(u) = raw.normalized().filter(|u| u.is_finite() && n.is_finite()) else {
+    let Some(u) = crate::unit_direction(raw).filter(|u| u.is_finite() && n.is_finite()) else {
         return Err(DocError::Invalid("the extrude direction has no length".into()));
     };
-    let c = u.dot(n);
+    // The cosine of the direction and the unit normal: how much of each length it rises.
+    let Some(c) = solidcraft_kernel::direction_cosine([u.x, u.y, u.z], [n.x, n.y, n.z]) else {
+        return Err(DocError::Invalid("the extrude direction has no length".into()));
+    };
     if c.abs() < 1e-8 {
         return Err(DocError::Invalid(crate::EXTRUDE_ALONG_PARALLEL.into()));
     }

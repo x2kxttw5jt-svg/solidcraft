@@ -177,7 +177,9 @@ impl ConstructGeom {
 
 /// The rigid frame with origin `o` and axes `x`, `y` and `x × y`.
 pub fn frame_matrix(o: Vec3, x: Vec3, y: Vec3) -> crate::Mat {
-    let z = x.cross(y);
+    // The kernel's frame about `y` with `x` second has `x × y` first. A frame's axes are unit
+    // and square, so it always has one; Z stands in for a frame that is not.
+    let z = solidcraft_kernel::affine::frame_axes([y.x, y.y, y.z], [x.x, x.y, x.z]).map_or(Vec3::Z, |[z, _]| Vec3::from(z));
     [[x.x, x.y, x.z, 0.0], [y.x, y.y, y.z, 0.0], [z.x, z.y, z.z, 0.0], [o.x, o.y, o.z, 1.0]]
 }
 

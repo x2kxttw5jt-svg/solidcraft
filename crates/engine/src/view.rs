@@ -2133,7 +2133,11 @@ pub fn construction_frames(s: &Session) -> Vec<(u64, String, Vec3, Vec3, Vec3, V
     constructs(s)
         .into_iter()
         .filter_map(|(id, name, g)| match g {
-            solidcraft_doc::construct::ConstructGeom::Frame { origin, x, y } => Some((id, name, origin, x, y, x.cross(y))),
+            solidcraft_doc::construct::ConstructGeom::Frame { origin, x, y } => {
+                // The frame's Z: the third column of its matrix.
+                let m = solidcraft_doc::construct::frame_matrix(origin, x, y);
+                Some((id, name, origin, x, y, Vec3::new(m[2][0], m[2][1], m[2][2])))
+            }
             _ => None,
         })
         .collect()

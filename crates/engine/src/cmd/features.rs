@@ -566,7 +566,7 @@ fn extrude_along_unit(s: &Session, along: &ExtrudeAlong, cmd: &str) -> Option<Ve
         ExtrudeAlong::Model { geo } => solidcraft_doc::construct::model_axis_in(Some(&s.doc), &s.model.state(), geo, s.active_component).ok()?.1,
         ExtrudeAlong::Defined { vector } => solidcraft_doc::vector_def::resolve_now(&s.doc, &s.model.state(), s.active_component, vector).ok()?,
     };
-    u.normalized().filter(|d| d.is_finite())
+    solidcraft_doc::unit_direction(u).filter(|d| d.is_finite())
 }
 
 /// [`extrude_axis`] uses this for auto-operation and preview probes. `None` means use the
@@ -583,10 +583,10 @@ pub(crate) fn extrude_probe_normal(s: &Session, p: &Value, _fallback: Vec3) -> O
     }
     let v = p.get("along")?;
     if let Ok(d) = axis_dir_form(v) {
-        return d.normalized().filter(|d| d.is_finite());
+        return solidcraft_doc::unit_direction(d).filter(|d| d.is_finite());
     }
     if let Some(dir) = v.get("dir").and_then(|d| axis_dir_form(d).ok()) {
-        return dir.normalized().filter(|d| d.is_finite());
+        return solidcraft_doc::unit_direction(dir).filter(|d| d.is_finite());
     }
     None
 }

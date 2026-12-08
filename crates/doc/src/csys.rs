@@ -208,14 +208,15 @@ pub(crate) fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec
                 (None, None) => square_fallback(zv),
             };
             let xv = if *x_flip { -xv } else { xv };
-            Ok((o, xv, zv.cross(xv)))
+            let (xv, yv) = z_frame(zv, xv, "X")?;
+            Ok((o, xv, yv))
         }
         CsysMethod::ZAxisYAxisOrigin { origin, z, z_dir, z_flip, y, y_dir, y_flip } => {
             let o = construct::point(ctx, origin)?;
             let zv = axis_or_dir(ctx, z, z_dir, *z_flip, "Z", Vec3::Z)?;
             let yv = axis_or_dir(ctx, y, y_dir, *y_flip, "Y", Vec3::Y)?;
-            let xv = square_to(zv, yv, "Y")?;
-            Ok((o, xv, zv.cross(xv)))
+            let (xv, yv) = z_frame(zv, square_to(zv, yv, "Y")?, "Y")?;
+            Ok((o, xv, yv))
         }
         CsysMethod::PlaneVector { plane, vector, origin, vector_flip } => plane_vector(ctx, plane, vector, origin.as_ref(), *vector_flip),
         CsysMethod::ThreePlanes { x_plane, y_plane, z_plane } => three_planes(ctx, x_plane, y_plane, z_plane),
@@ -266,8 +267,8 @@ fn mat_to_frame(m: &crate::Mat) -> Result<(Vec3, Vec3, Vec3)> {
     let o = Vec3::new(m[3][0], m[3][1], m[3][2]);
     let x = Vec3::new(m[0][0], m[0][1], m[0][2]);
     let y = Vec3::new(m[1][0], m[1][1], m[1][2]);
-    let x = x.normalized().ok_or_else(|| invalid("the X axis has no length"))?;
-    let y = y.normalized().ok_or_else(|| invalid("the Y axis has no length"))?;
+    let x = unit(x).ok_or_else(|| invalid("the X axis has no length"))?;
+    let y = unit(y).ok_or_else(|| invalid("the Y axis has no length"))?;
     Ok((o, x, y))
 }
 
@@ -278,8 +279,10 @@ fn apply_reference_offset(base: &crate::Mat, t: Vec3, r: Vec3) -> crate::Mat {
     let z = Vec3::new(base[2][0], base[2][1], base[2][2]);
     let mut local = crate::IDENTITY;
     for (axis, deg) in [(x, r.x), (y, r.y), (z, r.z)] {
-        if deg.abs() > 1e-12 {
-            local = crate::mat_mul(&local, &rotate_4x4(axis, deg.to_radians()));
+        if deg.abs() > 1e-12
+            && let Some(turn) = rotate_4x4(axis, deg.to_radians())
+        {
+            local = crate::mat_mul(&local, &turn);
         }
     }
     local = crate::mat_mul(&local, &translate_4x4(t));
@@ -290,16 +293,11 @@ fn translate_4x4(t: Vec3) -> crate::Mat {
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [t.x, t.y, t.z, 1.0]]
 }
 
-fn rotate_4x4(axis: Vec3, ang: f64) -> crate::Mat {
-    let k = axis.normalized().unwrap_or(Vec3::Z);
-    let (c, s) = (ang.cos(), ang.sin());
-    let tt = 1.0 - c;
-    let r = [
-        [tt * k.x * k.x + c, tt * k.x * k.y - s * k.z, tt * k.x * k.z + s * k.y],
-        [tt * k.x * k.y + s * k.z, tt * k.y * k.y + c, tt * k.y * k.z - s * k.x],
-        [tt * k.x * k.z - s * k.y, tt * k.y * k.z + s * k.x, tt * k.z * k.z + c],
-    ];
-    [[r[0][0], r[0][1], r[0][2], 0.0], [r[1][0], r[1][1], r[1][2], 0.0], [r[2][0], r[2][1], r[2][2], 0.0], [0.0, 0.0, 0.0, 1.0]]
+/// The turn by `ang` radians about `axis` through the origin, as [`crate::mat_mul`] composes it
+/// here: the kernel's turn by `-ang`, whose rows are the turn's own transposed (the order this
+/// offset has always applied its turns in). `None` for an axis of no length.
+fn rotate_4x4(axis: Vec3, ang: f64) -> Option<crate::Mat> {
+    solidcraft_kernel::affine::rotation([0.0; 3], arr(axis), -ang).ok()
 }
 
 fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
@@ -317,19 +315,20 @@ fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
         if x.is_none()
             && let Ok(d) = construct::line(ctx, g)
         {
-            x = Some((d.1 - d.0).normalized().ok_or_else(|| DocError::Invalid("inferred X axis has no length".into()))?);
+            x = Some(unit(d.1 - d.0).ok_or_else(|| DocError::Invalid("inferred X axis has no length".into()))?);
             continue;
         }
         if z.is_none()
             && let Ok(p) = construct::plane(ctx, g)
         {
-            z = Some(p.normal().normalized().ok_or_else(|| DocError::Invalid("inferred plane has no normal".into()))?);
+            z = Some(unit(p.normal()).ok_or_else(|| DocError::Invalid("inferred plane has no normal".into()))?);
         }
     }
     let o = origin.ok_or_else(|| DocError::Invalid("inferred coordinate system needs a point for the origin".into()))?;
     let zv = z.unwrap_or(Vec3::Z);
     let xv = x.map(|v| square_to(zv, v, "X")).transpose()?.unwrap_or_else(|| square_fallback(zv));
-    Ok((o, xv, zv.cross(xv)))
+    let (xv, yv) = z_frame(zv, xv, "X")?;
+    Ok((o, xv, yv))
 }
 
 fn plane_vector(ctx: &Ctx, plane: &GeoRef, vector: &GeoRef, origin: Option<&GeoRef>, flip: bool) -> Result<(Vec3, Vec3, Vec3)> {
@@ -338,33 +337,33 @@ fn plane_vector(ctx: &Ctx, plane: &GeoRef, vector: &GeoRef, origin: Option<&GeoR
     if flip {
         xv = -xv;
     }
-    let zv = pl.normal().normalized().ok_or_else(|| invalid("plane has no normal"))?;
-    if xv.dot(zv).abs() > 1.0 - 1e-6 {
+    let zv = unit(pl.normal()).ok_or_else(|| invalid("plane has no normal"))?;
+    if solidcraft_kernel::direction_cosine(arr(xv), arr(zv)).is_none_or(|c| c.abs() > 1.0 - 1e-6) {
         return Err(invalid("the vector must not be parallel to the plane normal"));
     }
-    let xv = square_to(zv, xv, "vector")?;
+    let (xv, yv) = z_frame(zv, xv, "vector")?;
     let o = match origin {
+        // The picked point dropped onto the plane along its normal.
         Some(g) => {
             let p = construct::point(ctx, g)?;
-            let n = zv;
-            p - n * (p - pl.origin).dot(n)
+            p - zv * solidcraft_kernel::affine::distance_along(arr(pl.origin), arr(zv), arr(p))
         }
         None => pl.origin,
     };
-    Ok((o, xv, zv.cross(xv)))
+    Ok((o, xv, yv))
 }
 
 fn three_planes(ctx: &Ctx, xa: &GeoRef, ya: &GeoRef, za: &GeoRef) -> Result<(Vec3, Vec3, Vec3)> {
     use crate::construct::PointDef;
     let o = construct::resolve_point(ctx, &PointDef::ThreePlanes { a: xa.clone(), b: ya.clone(), c: za.clone() })?;
     let xv = plane_normal(ctx, xa, "first plane")?;
+    // The second normal square to the first: unit and square, so the third axis is sound.
     let yv = square_to(xv, plane_normal(ctx, ya, "second plane")?, "second plane")?;
-    let _ = xv.cross(yv).normalized().ok_or_else(|| invalid("the three planes do not define a right-handed frame"))?;
     Ok((o, xv, yv))
 }
 
 fn plane_normal(ctx: &Ctx, g: &GeoRef, label: &str) -> Result<Vec3> {
-    construct::plane(ctx, g)?.normal().normalized().ok_or_else(|| invalid(&format!("the {label} has no normal")))
+    unit(construct::plane(ctx, g)?.normal()).ok_or_else(|| invalid(&format!("the {label} has no normal")))
 }
 
 fn axis_or_dir(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str, default: Vec3) -> Result<Vec3> {
@@ -382,29 +381,29 @@ fn object_csys(ctx: &Ctx, object: &GeoRef) -> Result<(Vec3, Vec3, Vec3)> {
         return Err(invalid("the datum is not a coordinate system"));
     }
     if let Ok(pl) = construct::plane(ctx, object) {
-        let zv = pl.normal().normalized().ok_or_else(|| invalid("face has no normal"))?;
-        let xv = square_fallback(zv);
-        return Ok((pl.origin, xv, zv.cross(xv)));
+        let zv = unit(pl.normal()).ok_or_else(|| invalid("face has no normal"))?;
+        let (xv, yv) = z_frame(zv, square_fallback(zv), "face")?;
+        return Ok((pl.origin, xv, yv));
     }
     Err(invalid("pick a coordinate system or a planar face"))
 }
 
 fn frame_from_origin_x_y_points(o: Vec3, px: Vec3, py: Vec3) -> Result<(Vec3, Vec3, Vec3)> {
-    let xv = (px - o).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("origin and X point must be different"))?;
+    let xv = unit(px - o).ok_or_else(|| invalid("origin and X point must be different"))?;
     let yv = square_to(xv, py - o, "Y point")?;
     Ok((o, xv, yv))
 }
 
 fn frame_from_x_y_origin(o: Vec3, xv: Vec3, yv: Vec3, y_label: &str) -> Result<(Vec3, Vec3, Vec3)> {
-    let xv = xv.normalized().ok_or_else(|| invalid("X axis has no length"))?;
+    let xv = unit(xv).ok_or_else(|| invalid("X axis has no length"))?;
     let yv = square_to(xv, yv, y_label)?;
     Ok((o, xv, yv))
 }
 
 fn axis_dir(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
     construct::line(ctx, g)
-        .and_then(|(a, b)| (b - a).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("axis has no length")))
-        .or_else(|_| construct::plane(ctx, g).and_then(|p| p.normal().normalized().ok_or_else(|| invalid("plane has no normal"))))
+        .and_then(|(a, b)| unit(b - a).ok_or_else(|| invalid("axis has no length")))
+        .or_else(|_| construct::plane(ctx, g).and_then(|p| unit(p.normal()).ok_or_else(|| invalid("plane has no normal"))))
 }
 
 fn dir_ref(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str) -> Result<Vec3> {
@@ -417,8 +416,29 @@ fn dir_ref(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what:
     Ok(if flip { -v } else { v })
 }
 
+/// `v`'s part square to `z`, made unit by the kernel.
 fn square_to(z: Vec3, v: Vec3, label: &str) -> Result<Vec3> {
-    v.normalized().and_then(|v| (v - z * v.dot(z)).normalized()).ok_or_else(|| invalid(&format!("the {label} direction is parallel to Z")))
+    // The kernel's frame about `z` puts its second axis along `v`'s part square to `z`.
+    solidcraft_kernel::affine::frame_axes(arr(z), arr(v))
+        .map(|[_, y]| Vec3::from(y))
+        .map_err(|_| invalid(&format!("the {label} direction is parallel to Z")))
+}
+
+/// The X and Y axes of the right-handed frame with Z along `z` and X along `x`'s part square to
+/// it: the kernel's frame about `z` has `x` second and `Y` turned back first.
+fn z_frame(z: Vec3, x: Vec3, label: &str) -> Result<(Vec3, Vec3)> {
+    let [back, along] =
+        solidcraft_kernel::affine::frame_axes(arr(z), arr(x)).map_err(|_| invalid(&format!("the {label} direction is parallel to Z")))?;
+    Ok((Vec3::from(along), -Vec3::from(back)))
+}
+
+/// `v` made unit by the kernel, `None` for no length.
+fn unit(v: Vec3) -> Option<Vec3> {
+    crate::unit_direction(v)
+}
+
+fn arr(v: Vec3) -> [f64; 3] {
+    [v.x, v.y, v.z]
 }
 
 fn square_fallback(z: Vec3) -> Vec3 {

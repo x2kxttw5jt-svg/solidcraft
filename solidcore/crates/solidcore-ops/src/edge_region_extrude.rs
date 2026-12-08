@@ -51,3 +51,42 @@ pub fn sweep_region(
         non_manifold_sweep(k, brep, None, dir, distance, true, false, selection)
     })
 }
+/// Whether `direction` runs along the region of `record` it would sweep: tangent to one of its
+/// flat faces, or along one of the straight edges bounding it
+/// ([`solidcore::sweep::lean::runs_along`]). A region swept that way has no thickness, so the
+/// extrude is refused. A `direction` of no length counts as running along.
+#[must_use]
+pub fn direction_tangent_to_region(
+    record: &solidcore_record::brep::Brep,
+    region: &[usize],
+    direction: [f64; 3],
+) -> bool {
+    use solidcore_record::brep::{Curve, Loop, Surface};
+    let faces: Vec<_> = region.iter().filter_map(|&f| record.faces.get(f)).collect();
+    let planes: Vec<([f64; 3], [f64; 3])> = faces
+        .iter()
+        .filter_map(|face| match &face.surface {
+            Surface::Plane { u_axis, v_axis, .. } => Some((*u_axis, *v_axis)),
+            _ => None,
+        })
+        .collect();
+    let lines: Vec<([f64; 3], [f64; 3])> = faces
+        .iter()
+        .flat_map(|face| &face.loops)
+        .filter_map(|lp| match lp {
+            Loop::Edges { edges } => Some(edges),
+            Loop::Vertex { .. } => None,
+        })
+        .flatten()
+        .filter_map(|oe| {
+            usize::try_from(oe.edge)
+                .ok()
+                .and_then(|e| record.edges.get(e))
+        })
+        .filter_map(|edge| match &edge.curve {
+            Curve::Line { start, end } => Some((*start, *end)),
+            _ => None,
+        })
+        .collect();
+    solidcore::sweep::lean::runs_along(direction, &planes, &lines)
+}

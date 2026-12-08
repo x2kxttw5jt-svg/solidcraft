@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use solidcraft_doc::{Position, ProfileSel, ThinWall};
-use solidcraft_geom::{PlaneGeom, Vec3Geom};
+use solidcraft_geom::PlaneGeom;
 use solidcraft_kernel::api::{Plane, Vec3};
 
 use crate::params::{bad, str_, vec3};
@@ -151,12 +151,8 @@ fn approximate_plane(points: &[Vec3], cmd: &str) -> Result<Plane> {
         return Err(bad(cmd, "pick at least three edges for a non-planar chain"));
     }
     let origin = points.iter().fold(Vec3::ZERO, |a, p| a + *p) / points.len() as f64;
-    let mut n = Vec3::ZERO;
-    for i in 0..points.len() {
-        let a = points[i] - origin;
-        let b = points[(i + 1) % points.len()] - origin;
-        n = n + a.cross(b);
-    }
+    // The normal the picked points turn about (their ring's vector area).
+    let n = solidcraft_geom::Ring::new(points.to_vec()).area_vector();
     <Plane as PlaneGeom>::from_normal(origin, n).ok_or_else(|| bad(cmd, "could not place a sketch for the non-planar edge chain"))
 }
 

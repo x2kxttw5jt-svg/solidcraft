@@ -6,7 +6,6 @@ use std::collections::{BTreeSet, HashSet, VecDeque};
 
 use solidcore_record::Vec3;
 use solidcore_record::brep::{Brep, Loop};
-use solidcraft_geom::prelude::*;
 
 use crate::body::Body;
 use crate::bridge::chain_closes;
@@ -110,43 +109,6 @@ fn cap_boundary_edges(cap: &Body, chain_edges: &BTreeSet<usize>) -> Result<Vec<u
         .collect())
 }
 
-fn direction_tangent_to_region(body: &Body, region: &[usize], direction: Vec3) -> bool {
-    let Some(dir) = direction.normalized() else {
-        return true;
-    };
-    let r = body.record();
-    for &f in region {
-        let Some(face) = r.faces.get(f) else { continue };
-        if let solidcore_record::brep::Surface::Plane { origin, u_axis, v_axis } = &face.surface {
-            let u = Vec3::from(*u_axis);
-            let v = Vec3::from(*v_axis);
-            let n = u.cross(v);
-            if let Some(nu) = n.normalized()
-                && nu.dot(dir).abs() > 1e-3
-            {
-                continue;
-            }
-            let _ = origin;
-        }
-        for lp in &face.loops {
-            let Loop::Edges { edges } = lp else { continue };
-            for oe in edges {
-                let e = oe.edge as usize;
-                let Some(edge) = r.edges.get(e) else { continue };
-                if let solidcore_record::brep::Curve::Line { start, end } = &edge.curve {
-                    let along = Vec3::from(*end) - Vec3::from(*start);
-                    if let Some(au) = along.normalized()
-                        && au.dot(dir).abs() > 1.0 - 1e-3
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
 /// Extrudes a closed non-planar chain as a solid tool body: the region faces and chain edges are
 /// swept along `direction` over `distance`.
 pub fn extrude_edge_region_solid(source: &Body, chain: &Chain, direction: Vec3, distance: f64, region_flip: bool) -> Result<Body> {
@@ -159,7 +121,7 @@ pub fn extrude_edge_region_solid(source: &Body, chain: &Chain, direction: Vec3, 
     if region.is_empty() {
         return Err(invalid("the chain does not enclose a face region on the body"));
     }
-    if direction_tangent_to_region(source, &region, direction) {
+    if solidcore_ops::edge_region_extrude::direction_tangent_to_region(r, &region, [direction.x, direction.y, direction.z]) {
         return Err(invalid("the extrude direction is tangent to the region or its boundary; choose another direction"));
     }
     let chain_edges: BTreeSet<usize> = chain.iter().map(|(e, _)| *e).collect();
@@ -190,7 +152,9 @@ pub fn extrude_edge_chain_sheet(at: &[Vec3], source: &Body, direction: Vec3, dis
     if !(distance.is_finite() && distance > 0.0) {
         return Err(invalid("the extrude distance must be positive and finite"));
     }
-    let dir = direction.normalized().ok_or_else(|| invalid("the extrude direction has no length"))?;
+    let dir = solidcore_ops::measure::unit_direction([direction.x, direction.y, direction.z])
+        .map(Vec3::from)
+        .ok_or_else(|| invalid("the extrude direction has no length"))?;
     ruled_surface(source, at, &Ruled { distance, mode: RuledMode::Direction(dir), flip: false, corners: Default::default(), face: None })
 }
 

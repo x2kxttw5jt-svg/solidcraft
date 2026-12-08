@@ -16,6 +16,7 @@ pub mod loft_end_frames;
 pub mod loft_rails;
 pub mod loft_sections;
 pub mod point_dome;
+pub use solidcore_kernel::sweep::lean;
 pub use solidcore_kernel::sweep::rotational_sweep_geometry;
 pub mod screw;
 pub use solidcore_kernel::sweep::section_blend;

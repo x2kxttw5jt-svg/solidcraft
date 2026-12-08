@@ -10,7 +10,6 @@ use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::construct::{AxisDef, DatumItem, DatumRef, GeoRef, PointDef};
 use solidcraft_doc::{FeatureKind, PlaneRef};
-use solidcraft_geom::Vec3Geom as _;
 
 use super::CommandSpec;
 use super::features::{add_feature, check_expr, plane_param, sketch_id};
@@ -440,7 +439,7 @@ fn frame_direction(s: &Session, p: &Value, key: &str, cmd: &str) -> Result<(Opti
         None | Some(Value::Null) => Ok((None, None)),
         Some(v @ Value::Array(_)) => {
             let d = vec3(v).ok_or_else(|| bad(cmd, format!("`{key}` must be [x, y, z] (finite numbers) or a reference: {REF}")))?;
-            if d.normalized().is_none() {
+            if solidcraft_doc::unit_direction(d).is_none() {
                 return Err(bad(cmd, format!("`{key}` must not be zero")));
             }
             Ok((None, Some(solidcraft_doc::Dir(d))))

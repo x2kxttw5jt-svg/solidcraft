@@ -6665,7 +6665,7 @@ pub(crate) fn measure_along_direction_mm(app: &SolveApp, d: &Dialog, r: &Value) 
     }
     let dir = measure_direction_unit(app, d)?;
     let (_, _, a, b) = shown_distance(r, *show)?;
-    Some((b - a).dot(dir).abs())
+    Some(solidcraft_engine::kernel::affine::distance_along([a.x, a.y, a.z], [dir.x, dir.y, dir.z], [b.x, b.y, b.z]).abs())
 }
 
 pub(crate) fn measure_direction_unit(app: &SolveApp, d: &Dialog) -> Option<Vec3> {
