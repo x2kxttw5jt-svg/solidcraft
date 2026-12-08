@@ -245,3 +245,63 @@ fn a_helix_climbs_its_turns_at_its_radius() {
         assert_eq!(s.doc, doc);
     }
 }
+
+/// A circle swept along a model helix follows it exactly, by the screw motion that traces it:
+/// the coil's volume is 2π · turns · the circle's area · its distance from the axis (true of a
+/// section on a plane through the axis), closer than a sweep along the helix's samples comes,
+/// and it reaches exactly the helix's radius and height plus the circle's.
+#[test]
+fn a_circle_swept_along_a_model_helix_is_an_exact_coil() {
+    let mut s = Session::default();
+    run(
+        &mut s,
+        "curve.helix",
+        json!({"base": point([0.0, 0.0, 0.0]), "axis_point": point([0.0, 0.0, 10.0]), "radius": 10, "pitch": 5, "turns": 2, "name": "Coil"}),
+    );
+    // On the XZ plane (sketch y = −Z) at the helix's start, (10, 0, 0).
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Wire"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [10, 0], "radius": 1}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.sweep", json!({"sketch": "Wire", "path_curves": ["Coil"], "operation": "new", "body_name": "Spring"}));
+    let want = 2.0 * PI * 2.0 * PI * 10.0;
+    let m = solidcraft_kernel::measure(&s.world_state().unwrap().body("Spring").unwrap().body).unwrap();
+    assert!((m.volume - want).abs() < 2e-4 * want, "volume {} vs {want}", m.volume);
+    for (got, want) in
+        [(m.bbox.min.x, -11.0), (m.bbox.max.x, 11.0), (m.bbox.min.y, -11.0), (m.bbox.max.y, 11.0), (m.bbox.min.z, -1.0), (m.bbox.max.z, 11.0)]
+    {
+        assert!((got - want).abs() < 1e-3, "{:?}", m.bbox);
+    }
+}
+
+/// A quarter turn of helix swept from either end gives the same coil, which turns the helix's
+/// way: anticlockwise about +Z from +X towards +Y, clockwise towards −Y.
+#[test]
+fn a_helix_sweep_runs_from_the_end_nearest_the_profile_and_keeps_its_hand() {
+    for clockwise in [false, true] {
+        for at_top in [false, true] {
+            let mut s = Session::default();
+            run(
+                &mut s,
+                "curve.helix",
+                json!({"base": point([0.0, 0.0, 0.0]), "axis_point": point([0.0, 0.0, 10.0]), "radius": 10, "height": 10, "turns": 0.25,
+                       "clockwise": clockwise, "name": "Coil"}),
+            );
+            let side = if clockwise { -1.0 } else { 1.0 };
+            // The start (10, 0, 0) on XZ (sketch y = −Z); the end (0, ±10, 10) on YZ (sketch x = +Y, y = +Z).
+            let (plane, center) = if at_top { ("YZ", [10.0 * side, 10.0]) } else { ("XZ", [10.0, 0.0]) };
+            run(&mut s, "sketch.create", json!({"plane": plane, "name": "Wire"}));
+            run(&mut s, "sketch.circle.center", json!({"center": center, "radius": 1}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "solid.sweep", json!({"sketch": "Wire", "path_curves": ["Coil"], "operation": "new", "body_name": "Spring"}));
+            let m = solidcraft_kernel::measure(&s.world_state().unwrap().body("Spring").unwrap().body).unwrap();
+            let want = 0.5 * PI * 10.0 * PI;
+            assert!((m.volume - want).abs() < 2e-4 * want, "clockwise {clockwise} top {at_top}: volume {} vs {want}", m.volume);
+            let (y_lo, y_hi) = if clockwise { (-11.0, 0.0) } else { (0.0, 11.0) };
+            for (got, want) in
+                [(m.bbox.min.x, 0.0), (m.bbox.max.x, 11.0), (m.bbox.min.y, y_lo), (m.bbox.max.y, y_hi), (m.bbox.min.z, -1.0), (m.bbox.max.z, 11.0)]
+            {
+                assert!((got - want).abs() < 1e-3, "clockwise {clockwise} top {at_top}: {:?}", m.bbox);
+            }
+        }
+    }
+}

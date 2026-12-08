@@ -19465,6 +19465,20 @@ fn feature_tools_with_constructor(
                 let regions = solidcraft_sketch::merge_regions(&select_profiles(ss, profiles)?);
                 let start = regions.first().map(|r| ss.plane.to_world(r.centroid())).unwrap_or_default();
                 let tool = |r: &Region2, body: Body| crate::lineage::ProfileRoles::swept(Some(ss), Some(r)).tool(body, None);
+                // A path of one helix is swept exactly, by the screw motion that traces it (the
+                // coil's sweep), when nothing else turns or reshapes the profile.
+                if rails.is_empty() && regions.iter().all(|r| r.holes.is_empty()) {
+                    let ctl = sweep_control(vals, orientation, twist, scale, Vec::new(), *rail_fit)?;
+                    if let Some(screw) = lone_helix_screw(doc, st, path, f.component, start, &ctl)? {
+                        return regions
+                            .iter()
+                            .map(|r| {
+                                kernel::require_unfolded_screw_section(&ss.plane, r, screw.origin, screw.axis, screw.pitch)?;
+                                Ok(tool(r, kernel::sweep_helix(&ss.plane, r, screw.origin, screw.axis, screw.pitch, screw.turns)?))
+                            })
+                            .collect();
+                    }
+                }
                 let along = model_point_path(doc, st, path, f.component, start, ModelCurveChainRole::SweepPath)?;
                 let path_start = along.points().first().copied().unwrap_or(start);
                 let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
@@ -20137,6 +20151,61 @@ fn model_point_path(
         pieces.push(shape.to_piece()?);
     }
     chain_pieces(pieces, start, role.disconnected())?.ok_or_else(|| DocError::Invalid(format!("{} has no curves", role.label())))
+}
+
+/// The screw motion that traces a helix, as the kernel's helical sweep takes it: `turns`
+/// right-handed turns about `axis` through `origin`, rising `pitch` per turn along `axis`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HelixScrew {
+    origin: Vec3,
+    axis: Vec3,
+    pitch: f64,
+    turns: f64,
+}
+
+impl HelixScrew {
+    /// The motion along `geom` from its start, or from its end when `reversed`. A clockwise helix
+    /// turns left-handed about its axis: right-handed about the reversed axis, with the pitch
+    /// negated so it still climbs the same way. Running it from its end reverses both the turn
+    /// and the climb.
+    fn of(geom: &crate::curve_helix::HelixGeometry, reversed: bool) -> Option<HelixScrew> {
+        if !(geom.turns > 0.0 && geom.turns.is_finite() && geom.height.is_finite()) {
+            return None;
+        }
+        let wind = if geom.clockwise { -1.0 } else { 1.0 };
+        let sense = if reversed { -1.0 } else { 1.0 };
+        let pitch = geom.height / geom.turns;
+        if !(pitch.abs() > 1e-9) {
+            return None;
+        }
+        Some(HelixScrew { origin: geom.axis_origin, axis: geom.axis * (wind * sense), pitch: wind * pitch, turns: geom.turns })
+    }
+}
+
+/// A sweep path of exactly one model helix, as the screw motion that traces it from the end
+/// nearest `start`, when the sweep's options leave the profile as that motion carries it: square
+/// to the path without a twist, an end scale or rails. `None` for any other path or options.
+fn lone_helix_screw(
+    doc: &Document,
+    st: &ModelState,
+    entries: &[crate::PathEntry],
+    consumer: u64,
+    start: Vec3,
+    ctl: &kernel::SweepControl,
+) -> Result<Option<HelixScrew>> {
+    let plain = matches!(ctl.orientation, kernel::SweepOrientation::Perpendicular)
+        && ctl.twist == 0.0
+        && (ctl.scale - 1.0).abs() < 1e-12
+        && ctl.rails.is_empty();
+    let [entry] = entries else { return Ok(None) };
+    let Some(id) = entry.model_id() else { return Ok(None) };
+    if !plain {
+        return Ok(None);
+    }
+    let Some(solved) = st.model_curves.iter().find(|c| c.feature == id) else { return Ok(None) };
+    let crate::curve::CurveShape::Helix { geom } = solved.shape.in_frame(doc, solved.component, consumer)? else { return Ok(None) };
+    let reversed = (geom.point_at(1.0) - start).length() < (geom.point_at(0.0) - start).length();
+    Ok(HelixScrew::of(&geom, reversed))
 }
 
 fn path_segments(ps: &SolvedSketch, ids: &[String], start: Vec3) -> Result<Vec<kernel::PathSeg>> {
