@@ -115,6 +115,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # FORK ONLY, drop before a pull request upstream: the fork runs on GitHub's standard
+  # machines, which run out of memory building many crates at once and are shut down.
+  CARGO_BUILD_JOBS: "2"
   # The build jobs keep their target/ on a Blacksmith sticky disk, one per job:
   # <repository>-target-<job>-<this>. Main writes them (a warm build after every push, see
   # `warm`); every other run mounts a clone of main's latest and never writes back.
