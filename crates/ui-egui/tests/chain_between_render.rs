@@ -11,7 +11,7 @@ use std::collections::HashMap;
 fn chain_between_on_fillet_bar_png() {
     let mut h = Harness::new();
     h.app.home.open = false;
-    h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+    h.call("ui.resize", json!({"width": 1280, "height": 800}));
     h.app.run("solid.box", json!({"length": 60, "width": 40, "height": 30})).unwrap();
     h.step(&json!({"call": "ui.start", "params": {"command": "solid.fillet"}})).unwrap();
     if let Some(d) = h.app.dialog.as_mut() {
@@ -31,7 +31,7 @@ fn chain_between_on_fillet_bar_png() {
 fn chain_between_segments_on_fillet_bar_png() {
     let mut h = Harness::new();
     h.app.home.open = false;
-    h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+    h.call("ui.resize", json!({"width": 1280, "height": 800}));
     h.app.run("solid.box", json!({"length": 60, "width": 40, "height": 30})).unwrap();
     h.step(&json!({"call": "ui.start", "params": {"command": "solid.fillet"}})).unwrap();
     if let Some(d) = h.app.dialog.as_mut() {
@@ -59,7 +59,7 @@ fn chain_between_segments_on_fillet_bar_png() {
 fn chain_between_on_offset_face_bar_png() {
     let mut h = Harness::new();
     h.app.home.open = false;
-    h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+    h.call("ui.resize", json!({"width": 1280, "height": 800}));
     h.app.run("solid.box", json!({"length": 60, "width": 40, "height": 30})).unwrap();
     h.step(&json!({"call": "ui.start", "params": {"command": "solid.offset_face"}})).unwrap();
     if let Some(d) = h.app.dialog.as_mut() {
@@ -80,7 +80,7 @@ fn chain_between_on_offset_face_bar_png() {
 fn modify_ribbon_chamfer_label_png() {
     let mut h = Harness::new();
     h.app.home.open = false;
-    h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+    h.call("ui.resize", json!({"width": 1280, "height": 800}));
     h.step(&json!({"click": {"handle": "ribbon:section:MODEL:MODIFY"}})).unwrap();
     h.frames(6);
     let mut textures = HashMap::new();

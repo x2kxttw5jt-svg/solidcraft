@@ -250,3 +250,77 @@ fn a_vertical_edge_extrudes_along_z_and_is_kept_on_the_feature() {
     let solidcraft_doc::FeatureKind::Extrude { extent, .. } = &s.doc.feature(id).unwrap().kind else { panic!("extrude") };
     assert!(matches!(extent.along, Some(solidcraft_doc::ExtrudeAlong::Model { .. })), "{:?}", extent.along);
 }
+
+/// The volume and box of body `name`.
+fn body_extent(s: &mut Session, name: &str) -> (f64, [f64; 6]) {
+    let m = run(s, "inspect.measure", json!({"bodies": [name]}));
+    let b = &m["bodies"][0]["bbox"];
+    let n = |side: &str, i: usize| b[side][i].as_f64().unwrap();
+    (m["total"]["volume_mm3"].as_f64().unwrap(), [n("min", 0), n("min", 1), n("min", 2), n("max", 0), n("max", 1), n("max", 2)])
+}
+
+/// A 10 mm cube at (50, 0, 0) to pick directions from, then the square to extrude.
+fn cube_and_square(s: &mut Session) {
+    run(s, "solid.box", json!({"corner": [50, 0, 0], "length": 10, "width": 10, "height": 10, "body_name": "Cube"}));
+    square(s);
+}
+
+fn pushed(s: &mut Session, vector: Value) -> (f64, [f64; 6]) {
+    run(s, "solid.extrude", json!({"sketch": "Square", "distance": 10, "along": {"vector": vector}, "operation": "new", "body_name": "Pushed"}));
+    body_extent(s, "Pushed")
+}
+
+#[test]
+fn a_vector_by_axis_components_or_two_points_sets_the_direction() {
+    // Z turned round: down from the sketch.
+    let mut s = Session::default();
+    cube_and_square(&mut s);
+    let (v, b) = pushed(&mut s, json!({"method": "axis", "axis": "Z", "reverse": true}));
+    close(v, 1000.0);
+    close(b[2], -10.0);
+    close(b[5], 0.0);
+    // Components and two points along LEAN: the oblique prism of the test above.
+    for vector in [json!({"method": "components", "dir": LEAN}), json!({"method": "two_points", "from": {"point": [0, 0, 0]}, "to": {"point": LEAN}})]
+    {
+        let mut s = Session::default();
+        cube_and_square(&mut s);
+        let (v, b) = pushed(&mut s, vector.clone());
+        close(v, 800.0);
+        close(b[3], 16.0);
+        close(b[5], 8.0);
+    }
+}
+
+#[test]
+fn a_vector_from_a_face_normal_or_an_edge_tangent_follows_the_model() {
+    // The cube's top faces up: a plain extrude.
+    let mut s = Session::default();
+    cube_and_square(&mut s);
+    let (v, b) = pushed(&mut s, json!({"method": "normal", "face": {"face": [55, 5, 10]}}));
+    close(v, 1000.0);
+    close(b[5], 10.0);
+    // An upright edge of the cube, either way it runs, and turned round the other way.
+    let mut ups = Vec::new();
+    for reverse in [false, true] {
+        let mut s = Session::default();
+        cube_and_square(&mut s);
+        let (v, b) = pushed(&mut s, json!({"method": "tangent", "path": {"edge": [50, 0, 5]}, "t": 0.5, "reverse": reverse}));
+        close(v, 1000.0);
+        ups.push(b[5] > 5.0);
+    }
+    assert_ne!(ups[0], ups[1], "reverse turns the tangent round");
+    // The cube's front face is square to Y, in the sketch's plane: no extrude along it.
+    let mut s = Session::default();
+    cube_and_square(&mut s);
+    let p = json!({"sketch": "Square", "distance": 10, "along": {"vector": {"method": "normal", "face": {"face": [55, 0, 5]}}}, "operation": "new"});
+    let e = err(&mut s, p);
+    assert!(!e.is_empty());
+}
+
+#[test]
+fn an_unknown_vector_method_is_refused() {
+    let mut s = Session::default();
+    square(&mut s);
+    let e = err(&mut s, json!({"sketch": "Square", "distance": 10, "along": {"vector": {"method": "sideways"}}}));
+    assert!(e.contains("method"), "{e}");
+}

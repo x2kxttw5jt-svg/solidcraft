@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn fillet_curve_rule_bar_switches_rule_on_viewport_click() {
         let mut h = Harness::new();
-        h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+        h.call("ui.resize", json!({"width": 1280, "height": 800}));
         h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
         h.frames(4);
         let curve = crate::scenario::rect_of("chain:curve-intent").expect("curve rule bar");
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn fillet_curve_rule_bar_switches_rule_on_click() {
         let mut h = Harness::new();
-        h.call("ui.resize", json!({"width": 1280, "height": 800})).unwrap();
+        h.call("ui.resize", json!({"width": 1280, "height": 800}));
         h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
         h.frames(4);
         h.step(&json!({"widget":"connected"})).unwrap();

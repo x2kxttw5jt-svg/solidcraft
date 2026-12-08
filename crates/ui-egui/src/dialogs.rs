@@ -546,7 +546,7 @@ crate::dialog_descriptor::dialog_descriptors! {
                 save_param: bool,
                 /// User-given name for the read-only parameter; empty asks for the next `dN`.
                 param_name: String,
-                /// How an optional measurement direction is chosen (see [`MEASURE_DIRECTION_KINDS`]).
+                /// How an optional measurement direction is chosen: a [`crate::vector_pick::METHODS`] index.
                 direction_kind: usize,
                 /// Picks on the direction inputs when [`update_measure`] last measured.
                 direction_of: Vec<Sel>,
@@ -6498,16 +6498,6 @@ fn fill_cells_between(
 /// The most picks Measure keeps with its spacing option on: what `inspect.measure` takes.
 const MEASURE_SPACING_ITEMS: usize = 64;
 
-/// Labels for [`Kind::Measure::direction_kind`]: none, world X/Y/Z, a picked axis, or two points.
-pub(crate) const MEASURE_DIRECTION_KINDS: [&str; 6] = [
-    "ui.measure_feature.direction_none",
-    "ui.measure_feature.direction_x",
-    "ui.measure_feature.direction_y",
-    "ui.measure_feature.direction_z",
-    "ui.measure_feature.direction_pick",
-    "ui.measure_feature.direction_two_points",
-];
-
 pub(crate) fn default_measure_kind() -> Kind {
     Kind::Measure {
         dual_units: false,
@@ -6524,8 +6514,7 @@ pub(crate) fn default_measure_kind() -> Kind {
     }
 }
 
-fn measure_dialog_inputs() -> Vec<SelInput> {
-    let points = selection::POINTS | selection::VERTICES | selection::CONSTRUCTION_POINTS | selection::ORIGIN | selection::SNAP_POINTS;
+pub(crate) fn measure_dialog_inputs() -> Vec<SelInput> {
     vec![
         SelInput::new(
             "Items",
@@ -6548,22 +6537,26 @@ fn measure_dialog_inputs() -> Vec<SelInput> {
         .dual_chain_rules(),
         // Direction picks: shown inline in the measure panel, not as duplicate header rows.
         SelInput::new("ui.measure_feature.direction_point_a", AXIS_PICKS, false),
-        SelInput::new("ui.measure_feature.direction_point_b", points, false),
+        SelInput::new("ui.measure_feature.direction_point_b", crate::vector_pick::POINTS, false),
     ]
 }
 
-/// Drop direction viewport picks that do not apply to the current direction mode.
+/// Set the direction picks to what the chosen method takes, and drop picks it does not take.
 pub(crate) fn sync_measure_direction_inputs(d: &mut Dialog) {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return };
+    let method = *direction_kind;
+    let accepts = crate::vector_pick::first_accepts(method);
     if let Some(inp) = d.inputs.get_mut(1) {
-        if *direction_kind == 0 || (1..=3).contains(direction_kind) {
+        if inp.accept != accepts {
+            inp.accept = accepts;
             inp.items.clear();
         }
     }
-    if let Some(inp) = d.inputs.get_mut(2) {
-        if *direction_kind != 5 {
-            inp.items.clear();
-        }
+    let second = crate::vector_pick::takes_second(method, sels(d, 1).first());
+    if let Some(inp) = d.inputs.get_mut(2)
+        && !second
+    {
+        inp.items.clear();
     }
 }
 
@@ -6574,11 +6567,16 @@ pub(crate) fn measure_saves(d: &Dialog) -> bool {
 
 fn measure_direction_picks(d: &Dialog) -> Vec<Sel> {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return Vec::new() };
-    match *direction_kind {
-        4 => sels(d, 1).into_iter().cloned().collect(),
-        5 => sels(d, 1).iter().chain(sels(d, 2)).cloned().collect(),
-        _ => Vec::new(),
+    match crate::vector_pick::picks(*direction_kind, sels(d, 1).first()) {
+        0 => Vec::new(),
+        1 => sels(d, 1).to_vec(),
+        _ => sels(d, 1).iter().chain(sels(d, 2)).cloned().collect(),
     }
+}
+
+/// The direction picks: the first and, for two points, the second.
+fn measure_vector_picks(d: &Dialog) -> (Option<&Sel>, Option<&Sel>) {
+    (sels(d, 1).first(), sels(d, 2).first())
 }
 
 /// Measure again when the picked items or optional direction changed.
@@ -6597,13 +6595,6 @@ fn update_measure(app: &SolveApp, d: &mut Dialog) {
     }
 }
 
-fn measure_axis_point(app: &SolveApp, sel: &Sel) -> Option<Vec3> {
-    axis_of(app, sel).map(|(o, _)| o).or_else(|| match sel {
-        Sel::Vertex { point, .. } => Some(*point),
-        _ => None,
-    })
-}
-
 fn measure_sel_json(app: &SolveApp, sel: &Sel) -> Result<Value, String> {
     construct_ref(app, sel)
 }
@@ -6616,21 +6607,22 @@ fn measure_between_param(show: Option<Shown>) -> &'static str {
 /// Projected distance along the optional measure direction, when a pair result is available.
 /// Full result-table label for the projected-distance row (for example `Along Z` or `Along Edge3`).
 pub(crate) fn measure_along_direction_label(app: &SolveApp, d: &Dialog) -> Option<String> {
+    use crate::vector_pick as v;
     let Kind::Measure { direction_kind, .. } = &d.kind else { return None };
-    if *direction_kind == 0 {
-        return None;
-    }
-    match *direction_kind {
-        1..=3 => Some(solidcraft_ui_text::tr_label(MEASURE_DIRECTION_KINDS[*direction_kind]).to_string()),
-        4 => {
-            let sel = sels(d, 1).first()?;
+    let method = *direction_kind;
+    let (first, _) = measure_vector_picks(d);
+    match method {
+        v::NONE => None,
+        v::TWO_POINTS => Some(solidcraft_ui_text::tr_label("ui.measure_feature.along_two_points_line").to_string()),
+        _ if first.is_some_and(v::is_point) => Some(solidcraft_ui_text::tr_label("ui.measure_feature.along_two_points_line").to_string()),
+        v::INFERRED | v::ALONG | v::TANGENT | v::NORMAL => {
+            let sel = first?;
             let names = app.preferences.origin_plane_names;
             let inp = d.inputs.get(1)?;
             let picked = selection_label(&app.session, names, d, inp, sel);
             Some(tr!("ui.measure_feature.along_named", name = &picked))
         }
-        5 => Some(solidcraft_ui_text::tr_label("ui.measure_feature.along_two_points_line").to_string()),
-        _ => None,
+        _ => v::METHODS.get(method).map(|k| solidcraft_ui_text::tr_label(k).to_string()),
     }
 }
 
@@ -6646,47 +6638,21 @@ pub(crate) fn measure_along_direction_mm(app: &SolveApp, d: &Dialog, r: &Value) 
 
 pub(crate) fn measure_direction_unit(app: &SolveApp, d: &Dialog) -> Option<Vec3> {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return None };
-    match *direction_kind {
-        1 => Some(Vec3::X),
-        2 => Some(Vec3::Y),
-        3 => Some(Vec3::Z),
-        4 => {
-            let sel = sels(d, 1).first()?;
-            let (_, dir) = axis_of(app, sel)?;
-            solidcraft_engine::doc::unit_direction(dir)
-        }
-        5 => {
-            let a = sels(d, 1).first().and_then(|sel| measure_axis_point(app, sel))?;
-            let b = sels(d, 2).first().and_then(|sel| measure_axis_point(app, sel))?;
-            solidcraft_engine::doc::unit_direction(b - a)
-        }
-        _ => None,
-    }
+    let (first, second) = measure_vector_picks(d);
+    crate::vector_pick::unit(app, &d.extra, *direction_kind, first, second)
 }
 
 fn measure_direction_param(app: &SolveApp, d: &Dialog) -> Result<Option<Value>, String> {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return Ok(None) };
-    Ok(match *direction_kind {
-        0 => None,
-        1 => Some(json!({"axis": "X"})),
-        2 => Some(json!({"axis": "Y"})),
-        3 => Some(json!({"axis": "Z"})),
-        4 => {
-            if let Some(sel) = sels(d, 1).first() {
-                Some(axis_param(app, sel)?)
-            } else if let Some(v) = d.extra.get("measure_direction_def") {
-                Some(v.clone())
-            } else {
-                return Err("pick a direction (edge, axis or face)".into());
-            }
-        }
-        5 => {
-            let a = sels(d, 1).first().ok_or("pick the first direction point")?;
-            let b = sels(d, 2).first().ok_or("pick the second direction point")?;
-            Some(json!({"a": measure_sel_json(app, a)?, "b": measure_sel_json(app, b)?}))
-        }
-        _ => None,
-    })
+    let (first, second) = measure_vector_picks(d);
+    // A saved axis the picker cannot show is kept as it was, until another is picked.
+    if first.is_none()
+        && *direction_kind == crate::vector_pick::ALONG
+        && let Some(v) = d.extra.get("measure_direction_def")
+    {
+        return Ok(Some(v.clone()));
+    }
+    crate::vector_pick::param(app, &d.extra, *direction_kind, first, second)
 }
 
 pub(crate) fn measure_feature_params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
@@ -6747,57 +6713,56 @@ fn measure_item_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) 
 }
 
 fn refill_measure_direction(s: &Session, d: &mut Dialog, direction: Option<&solidcraft_engine::doc::MeasureDirection>) {
-    let Kind::Measure { direction_kind, .. } = &mut d.kind else { return };
-    *direction_kind = 0;
-    if let Some(input) = d.inputs.get_mut(1) {
-        input.items.clear();
-    }
-    if let Some(input) = d.inputs.get_mut(2) {
-        input.items.clear();
-    }
-    let Some(direction) = direction else { return };
+    use crate::vector_pick as v;
+    use solidcraft_engine::doc::MeasureDirection;
+    use solidcraft_engine::doc::construct::AxisDef;
+    let mut method = v::NONE;
+    let mut picks: Vec<Option<Sel>> = Vec::new();
     match direction {
-        solidcraft_engine::doc::MeasureDirection::Named { axis } => match axis.to_ascii_uppercase().as_str() {
-            "X" => *direction_kind = 1,
-            "Y" => *direction_kind = 2,
-            "Z" => *direction_kind = 3,
+        None => {}
+        Some(MeasureDirection::Vector { vector }) => {
+            method = v::method_of(vector, &mut d.extra);
+            picks = v::saved_picks(vector).into_iter().map(|g| measure_item_sel(s, g)).collect();
+        }
+        Some(MeasureDirection::Named { axis }) => match axis.to_ascii_uppercase().as_str() {
+            "X" => method = v::X,
+            "Y" => method = v::X + 1,
+            "Z" => method = v::Z,
             _ => {
-                *direction_kind = 4;
-                if let Some(input) = d.inputs.get_mut(1) {
-                    input.items = vec![Sel::Axis { name: axis.clone() }];
-                }
+                method = v::ALONG;
+                picks = vec![Some(Sel::Axis { name: axis.clone() })];
             }
         },
-        solidcraft_engine::doc::MeasureDirection::Definition(def) => match def {
-            solidcraft_engine::doc::construct::AxisDef::TwoPoints { a, b } => {
-                *direction_kind = 5;
-                if let Some(input) = d.inputs.get_mut(1) {
-                    input.items = measure_item_sel(s, a).into_iter().collect();
-                }
-                if let Some(input) = d.inputs.get_mut(2) {
-                    input.items = measure_item_sel(s, b).into_iter().collect();
-                }
+        Some(MeasureDirection::Definition(def)) => match def {
+            AxisDef::TwoPoints { a, b } => {
+                method = v::TWO_POINTS;
+                picks = vec![measure_item_sel(s, a), measure_item_sel(s, b)];
             }
-            solidcraft_engine::doc::construct::AxisDef::Edge { edge } => {
-                *direction_kind = 4;
-                if let Some(input) = d.inputs.get_mut(1) {
-                    input.items = measure_item_sel(s, edge).into_iter().collect();
-                }
+            AxisDef::Edge { edge } => {
+                method = v::ALONG;
+                picks = vec![measure_item_sel(s, edge)];
             }
-            solidcraft_engine::doc::construct::AxisDef::ThroughFace { face }
-            | solidcraft_engine::doc::construct::AxisDef::NormalToFace { face, .. } => {
-                *direction_kind = 4;
-                if let Some(input) = d.inputs.get_mut(1) {
-                    input.items = measure_item_sel(s, face).into_iter().collect();
-                }
+            AxisDef::ThroughFace { face } | AxisDef::NormalToFace { face, .. } => {
+                method = v::ALONG;
+                picks = vec![measure_item_sel(s, face)];
             }
             other => {
-                *direction_kind = 4;
-                if let Ok(v) = serde_json::to_value(other) {
-                    d.extra.insert("measure_direction_def".into(), v);
+                method = v::ALONG;
+                if let Ok(value) = serde_json::to_value(other) {
+                    d.extra.insert("measure_direction_def".into(), value);
                 }
             }
         },
+    }
+    if let Kind::Measure { direction_kind, .. } = &mut d.kind {
+        *direction_kind = method;
+    }
+    let accepts = v::first_accepts(method);
+    for (i, input) in d.inputs.iter_mut().enumerate().skip(1).take(2) {
+        if i == 1 {
+            input.accept = accepts;
+        }
+        input.items = picks.get(i - 1).cloned().flatten().into_iter().collect();
     }
 }
 
@@ -12780,6 +12745,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             match &extent.along {
                 Some(solidcraft_engine::doc::ExtrudeAlong::Vector { dir }) => {
                     d.extra.insert("along".into(), pt_expr(dir));
+                }
+                Some(solidcraft_engine::doc::ExtrudeAlong::Defined { vector }) => {
+                    if let Ok(value) = serde_json::to_value(vector) {
+                        d.extra.insert("along".into(), json!({"vector": value}));
+                    }
                 }
                 Some(solidcraft_engine::doc::ExtrudeAlong::Model { geo }) => {
                     if let Some(sel) = saved_pick(s, geo) {

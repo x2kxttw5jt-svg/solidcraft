@@ -2179,6 +2179,9 @@ impl<'de> Deserialize<'de> for ExtrudeAlongParam {
 }
 
 fn extrude_along_problem(v: &Value) -> Option<String> {
+    if crate::cmd::vector_param::is_vector(v) {
+        return vector_problem(v, "along");
+    }
     if crate::cmd::is_model_axis(v) {
         return model_axis_problem(v).map(|msg| msg.replace("`axis`", "`along`"));
     }
@@ -2202,6 +2205,40 @@ fn extrude_along_problem(v: &Value) -> Option<String> {
     }
 }
 
+/// What is wrong with `{"vector": {...}}` as given, before anything is looked up: its method.
+pub(super) fn vector_problem(v: &Value, key: &str) -> Option<String> {
+    let methods = crate::cmd::vector_param::METHODS;
+    match v.get("vector").and_then(|o| o.get("method")).and_then(Value::as_str) {
+        Some(m) if methods.contains(&m) => None,
+        _ => Some(whole(format!("`{key}.vector.method` must be one of {}", methods.join(", ")))),
+    }
+}
+
+/// The schema of `{"vector": {...}}`: a direction by one of the shared vector methods.
+pub(super) fn vector_schema(direction: &Schema) -> Value {
+    let pick = json!({"description": "A model reference: {\"edge\": [x, y, z]}, {\"face\": [x, y, z]}, {\"vertex\": [x, y, z]}, a construction name, {\"sketch\", \"point\" or \"curve\"}, or as saved"});
+    json!({
+        "type": "object",
+        "properties": {
+            "vector": {
+                "description": "A direction by one of these methods: axis {axis: X, Y or Z}; components {dir: [x, y, z], unitless expressions}; two_points {from, to}; along {of: a straight edge, sketch line, axis, or round edge or face}; tangent {path: an edge or sketch curve, t?: 0 to 1, default 0.5}; normal {face: a flat face or plane}; normal_at {face, point}. reverse?: true turns it round. Picks are found again on each rebuild.",
+                "type": "object",
+                "properties": {
+                    "method": {"enum": crate::cmd::vector_param::METHODS},
+                    "axis": {"enum": ["X", "Y", "Z"]},
+                    "dir": direction,
+                    "from": pick, "to": pick, "of": pick, "path": pick, "face": pick, "point": pick,
+                    "t": {"description": "How far along the path, 0 to 1: a number or a unitless expression"},
+                    "reverse": {"type": "boolean"}
+                },
+                "required": ["method"]
+            }
+        },
+        "required": ["vector"],
+        "additionalProperties": false
+    })
+}
+
 impl JsonSchema for ExtrudeAlongParam {
     fn schema_name() -> Cow<'static, str> {
         "ExtrudeAlong".into()
@@ -2214,6 +2251,7 @@ impl JsonSchema for ExtrudeAlongParam {
         json_schema!({
             "description": "The direction to extrude along, instead of the profile normal. X, Y or Z; [x, y, z] of numbers or unitless expressions such as \"-sin(t)\"; a construction or origin axis name; {\"sketch\"?: an id or name, \"curve\": an id} for a straight sketch line; {\"dir\": [x, y, z]}; or an edge or round face ({\"edge\": [x, y, z]} or {\"face\": [x, y, z]}, or as saved {\"type\": \"edge\" or \"face\", \"at\", \"name\"?}). The distance is measured along it. A pick is found again on each rebuild.",
             "anyOf": [
+                vector_schema(&direction),
                 {"type": "string", "minLength": 1},
                 direction,
                 {

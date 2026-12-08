@@ -2283,15 +2283,22 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
         _ => None,
     };
     let along_label = crate::dialogs::measure_along_direction_label(app, d);
-    let direction_pick_range = match &d.kind {
-        Kind::Measure { spacing: false, direction_kind: 4, .. } => Some(1..2),
-        Kind::Measure { spacing: false, direction_kind: 5, .. } => Some(1..3),
-        _ => None,
-    };
-    if let Some(range) = direction_pick_range {
-        picks_range(host, d, &app.session, range, PickLayout::Inline);
+    if let Kind::Measure { spacing: false, direction_kind, .. } = &d.kind {
+        let mut method = *direction_kind;
+        crate::vector_pick::fields(app, host, "measure_direction", "ui.measure_feature.direction", &mut method, &mut d.extra);
+        if let Kind::Measure { direction_kind, .. } = &mut d.kind {
+            *direction_kind = method;
+        }
+        crate::dialogs::sync_measure_direction_inputs(d);
     }
-    let Kind::Measure { result, show, dual_units, spacing, labels, save_param, param_name, direction_kind, .. } = &mut d.kind else {
+    let direction_picks = match &d.kind {
+        Kind::Measure { spacing: false, direction_kind, .. } => crate::vector_pick::picks(*direction_kind, crate::dialogs::sels(d, 1).first()),
+        _ => 0,
+    };
+    if direction_picks > 0 {
+        picks_range(host, d, &app.session, 1..1 + direction_picks, PickLayout::Inline);
+    }
+    let Kind::Measure { result, show, dual_units, spacing, labels, save_param, param_name, .. } = &mut d.kind else {
         return;
     };
     let r = result.as_ref();
@@ -2307,23 +2314,6 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
             Field::toggle("spacing", tr!("measure.spacing_option"), spacing).target("measure:spacing"),
         ],
     );
-    if !*spacing {
-        let direction_labels: Vec<String> =
-            crate::dialogs::MEASURE_DIRECTION_KINDS.iter().map(|id| solidcraft_ui_text::tr_label(id).to_string()).collect();
-        let direction_refs: Vec<&str> = direction_labels.iter().map(|s| s.as_str()).collect();
-        render(
-            host,
-            [Field::choice("measure_direction_kind", "ui.measure_feature.direction", direction_kind, &direction_refs)
-                .target("measure:direction_kind")],
-        );
-        if *direction_kind == 4 {
-            render(host, [Field::hint("measure_direction_pick", tr!("ui.measure_feature.direction_pick_hint"))]);
-        } else if *direction_kind == 5 {
-            render(host, [Field::hint("measure_direction_two_points", tr!("ui.measure_feature.direction_two_points_hint"))]);
-        } else if (1..4).contains(direction_kind) {
-            render(host, [Field::hint("measure_direction_axis", tr!("ui.measure_feature.direction_hint"))]);
-        }
-    }
     if !*spacing && !editing {
         render(host, [Field::toggle("measure_save_param", tr!("ui.measure_feature.save_as_parameter"), save_param).target("measure:save_param")]);
     }
@@ -2523,6 +2513,17 @@ mod tests {
         assert_eq!(d.inputs[1].label, "Locations");
     }
 
+    /// A Measure dialog showing `result`.
+    fn measure_dialog_with(result: &Value, shown: Option<Shown>, dual: bool) -> Dialog {
+        let mut d = Dialog::new(crate::dialogs::default_measure_kind(), crate::dialogs::measure_dialog_inputs());
+        if let Kind::Measure { result: r, show, dual_units, .. } = &mut d.kind {
+            *r = Some(result.clone());
+            *show = shown;
+            *dual_units = dual;
+        }
+        d
+    }
+
     #[test]
     fn dual_measure_values_wrap_at_high_precision_in_a_narrow_panel() {
         let mut h = Harness::new();
@@ -2547,7 +2548,10 @@ mod tests {
                             time: Some(frame as f64 / 60.0),
                             ..Default::default()
                         },
-                        |ui| measure_rows(&h.app, ui, Some(&r), &mut None, &mut true, &mut false, &mut None),
+                        |ui| {
+                            let mut d = measure_dialog_with(&r, None, true);
+                            measure_rows(&h.app, ui, &mut d);
+                        },
                     );
                     // Nothing is painted: drop the frame's texture changes.
                     output.textures_delta.clear();
@@ -2603,7 +2607,13 @@ mod tests {
                     },
                     |ui| {
                         ui.set_width(520.0);
-                        crate::ui_kit::scope(ui, |ui| measure_rows(&h.app, ui, Some(result), shown, &mut dual, &mut false, &mut None));
+                        crate::ui_kit::scope(ui, |ui| {
+                            let mut d = measure_dialog_with(result, *shown, dual);
+                            measure_rows(&h.app, ui, &mut d);
+                            if let Kind::Measure { show, .. } = &d.kind {
+                                *shown = *show;
+                            }
+                        });
                     },
                 )
             };

@@ -551,6 +551,7 @@ fn extrude_along_unit(s: &Session, along: &ExtrudeAlong, cmd: &str) -> Option<Ve
     let u = match along {
         ExtrudeAlong::Vector { dir } => dir_expr_now(s, dir.clone(), "along", cmd).ok()?.1,
         ExtrudeAlong::Model { geo } => solidcraft_doc::construct::model_axis_in(Some(&s.doc), &s.model.state(), geo, s.active_component).ok()?.1,
+        ExtrudeAlong::Defined { vector } => solidcraft_doc::vector_def::resolve_now(&s.doc, &s.model.state(), s.active_component, vector).ok()?,
     };
     u.normalized().filter(|d| d.is_finite())
 }
@@ -2520,6 +2521,9 @@ fn along_param(s: &Session, sketch: u64, p: &Value, cmd: &str) -> Result<Option<
     let Some(v) = p.get("along") else { return Ok(None) };
     if v.is_null() {
         return Err(bad(cmd, "`along` must be a direction: X, Y, Z, [x, y, z], or an edge, axis or round face"));
+    }
+    if super::vector_param::is_vector(v) {
+        return Ok(Some(ExtrudeAlong::Defined { vector: super::vector_param::vector_param(s, v, "along", cmd)? }));
     }
     if let Ok(d) = axis_dir_form(v) {
         return Ok(Some(ExtrudeAlong::Vector { dir: solidcraft_doc::dir_expr(d) }));

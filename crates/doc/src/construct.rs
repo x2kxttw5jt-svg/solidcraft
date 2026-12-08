@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use solidcore_record::brep::Curve;
-use solidcore_record::{Plane, Vec3};
+pub(crate) use solidcore_record::{Plane, Vec3};
 use solidcraft_kernel::datum::DatumRefusal;
 use solidcraft_kernel::{self as kernel, FaceSurface};
 
@@ -1383,7 +1383,7 @@ pub fn along_path_points(doc: &Document, st: &ModelState, path: &GeoRef, chain: 
 }
 
 /// A path resolved once (its edge picked, its chain walked), to be read at any position.
-enum PathRun<'a> {
+pub(crate) enum PathRun<'a> {
     /// A picked edge, or with Tangent chain its whole chain: the body's edges in walking order.
     Edges { b: &'a ModelBody, pieces: Vec<ChainEdge> },
     /// Record curves read by length from the first's start: an intersection edge's drawn
@@ -1401,7 +1401,7 @@ struct ChainEdge {
 
 /// Resolve `g` as a path: pick its edge once and, with `chain`, walk the edge's tangent chain
 /// once ([`path_at`] reads it at a position).
-fn resolve_path<'a>(ctx: &Ctx<'a>, g: &GeoRef, chain: bool) -> Result<PathRun<'a>> {
+pub(crate) fn resolve_path<'a>(ctx: &Ctx<'a>, g: &GeoRef, chain: bool) -> Result<PathRun<'a>> {
     match g {
         GeoRef::Edge { at, name } => {
             let (b, i, pts) = edge_pick(ctx.st, *at, name)?;
@@ -1522,7 +1522,7 @@ pub fn along_path_chain(b: &ModelBody, edge: usize) -> Vec<usize> {
 
 /// The point and unit tangent a fraction `t` (0…1) of the way along `path`: by exact arc length
 /// over its edges, each read on its own curve ([`kernel::datum::point_along_edge`]).
-fn path_at(path: &PathRun, t: f64) -> Result<(Vec3, Vec3)> {
+pub(crate) fn path_at(path: &PathRun, t: f64) -> Result<(Vec3, Vec3)> {
     let refused = |e: kernel::KernelError| worded(Asked::AlongPath { t }, e);
     let (b, pieces) = match path {
         PathRun::Curves(curves) => return kernel::datum::point_along_curves(curves, t).map_err(refused),

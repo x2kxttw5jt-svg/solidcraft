@@ -20113,6 +20113,7 @@ pub(crate) fn resolve_extrude_along(
             Vec3::new(x, y, z)
         }
         crate::ExtrudeAlong::Model { geo } => crate::construct::model_axis_in(Some(doc), st, geo, component)?.1,
+        crate::ExtrudeAlong::Defined { vector } => crate::vector_def::resolve_in(doc, vals, st, component, vector)?,
     };
     let Some(u) = raw.normalized().filter(|u| u.is_finite() && n.is_finite()) else {
         return Err(DocError::Invalid("the extrude direction has no length".into()));

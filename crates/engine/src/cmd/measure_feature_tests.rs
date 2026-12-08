@@ -128,3 +128,24 @@ fn measure_feature_reads_sketch_curves() {
     assert!((param_value(&mut s, "run") - 50.0).abs() < 1e-9, "a 30-40-50 line");
     assert!((param_value(&mut s, "dia") - 14.0).abs() < 1e-9);
 }
+
+#[test]
+fn measure_feature_takes_a_vector_direction() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
+    let a = json!({"type": "point", "position": [0.0, 0.0, 0.0]});
+    let b = json!({"type": "point", "position": [3.0, 4.0, 12.0]});
+    let along = |vector: Value| json!({"items": [a.clone(), b.clone()], "quantity": "distance", "direction": {"vector": vector}});
+    let mut p = along(json!({"method": "axis", "axis": "X"}));
+    p["param"] = json!("along_x");
+    run(&mut s, "inspect.measure_feature", p).unwrap();
+    let mut p = along(json!({"method": "two_points", "from": {"point": [0, 0, 0]}, "to": {"point": [0, 2, 0]}}));
+    p["param"] = json!("along_y");
+    run(&mut s, "inspect.measure_feature", p).unwrap();
+    let mut p = along(json!({"method": "normal", "face": {"face": [5.0, 5.0, 10.0]}}));
+    p["param"] = json!("along_up");
+    run(&mut s, "inspect.measure_feature", p).unwrap();
+    assert!((param_value(&mut s, "along_x") - 3.0).abs() < 1e-9);
+    assert!((param_value(&mut s, "along_y") - 4.0).abs() < 1e-9);
+    assert!((param_value(&mut s, "along_up") - 12.0).abs() < 1e-9);
+}

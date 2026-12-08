@@ -24,7 +24,8 @@ pub(super) struct Params {
     param: Option<String>,
     #[serde(default)]
     feature: Option<String>,
-    /// Optional direction for a projected distance (edge, face normal, two points, or `{ "axis": "Z" }`).
+    /// Optional direction for a projected distance: edge, face normal, two points, `{ "axis": "Z" }`,
+    /// or any vector method as `{ "vector": {"method", ..., "reverse"?} }`.
     #[serde(default)]
     direction: Option<Value>,
 }
@@ -54,6 +55,9 @@ fn parse_quantity(s: &str) -> Result<MeasureQuantity> {
 }
 
 fn parse_direction(s: &Session, v: &Value) -> Result<MeasureDirection> {
+    if super::vector_param::is_vector(v) {
+        return Ok(MeasureDirection::Vector { vector: super::vector_param::vector_param(s, v, "direction", CMD)? });
+    }
     if let Some(name) = v.as_str() {
         return Ok(MeasureDirection::Named { axis: name.into() });
     }

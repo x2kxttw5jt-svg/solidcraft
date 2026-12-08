@@ -18,6 +18,10 @@ use crate::{DocError, Document};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Walk)]
 #[serde(untagged)]
 pub enum MeasureDirection {
+    /// A direction found by one of the shared vector methods.
+    Vector {
+        vector: crate::VectorDef,
+    },
     Definition(AxisDef),
     /// World `X`/`Y`/`Z` or a construction axis feature name.
     Named {
@@ -82,6 +86,7 @@ fn resolve_direction(
     direction: &MeasureDirection,
 ) -> std::result::Result<Vec3, DocError> {
     match direction {
+        MeasureDirection::Vector { vector } => crate::vector_def::resolve_in(doc, vals, st, component, vector),
         MeasureDirection::Definition(def) => {
             let cst = crate::eval::construction_state(doc, st, component).map_err(|e| DocError::Invalid(e.to_string()))?;
             let ctx = Ctx { doc, vals, st: cst.as_ref(), depth: 0, component };

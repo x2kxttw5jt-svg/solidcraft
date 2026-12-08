@@ -4,6 +4,7 @@ use crate::scenario::Harness;
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_engine::kernel::api::Vec3;
 
 fn result(h: &Harness) -> &Value {
     match &h.app.dialog.as_ref().unwrap().kind {
@@ -855,7 +856,7 @@ fn measure_save_as_parameter_emits_measure_feature_command() {
     let dialog = h.app.dialog.as_mut().unwrap();
     if let Kind::Measure { save_param, direction_kind, .. } = &mut dialog.kind {
         *save_param = true;
-        *direction_kind = 3;
+        *direction_kind = crate::vector_pick::Z;
     }
     dialog.inputs[0].items =
         vec![Sel::Vertex { body: "Box".into(), point: Vec3::ZERO }, Sel::Vertex { body: "Box".into(), point: Vec3::new(30., 40., 12.) }];
@@ -864,7 +865,7 @@ fn measure_save_as_parameter_emits_measure_feature_command() {
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].0, "inspect.measure_feature");
     assert_eq!(commands[0].1["between"], json!("min"));
-    assert_eq!(commands[0].1["direction"], json!({"axis": "Z"}));
+    assert_eq!(commands[0].1["direction"], json!({"vector": {"method": "axis", "axis": "Z"}}));
     assert_eq!(commands[0].1["items"].as_array().map(Vec::len), Some(2));
 }
 

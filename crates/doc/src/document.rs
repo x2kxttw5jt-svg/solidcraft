@@ -771,6 +771,9 @@ pub enum ExtrudeAlong {
     /// An edge, a round face, a sketch line, a construction axis or a component origin axis,
     /// found again on each evaluation.
     Model { geo: GeoRef },
+    /// A direction found by one of the shared vector methods (two points, a tangent, a face
+    /// normal, ...), with its sense as given.
+    Defined { vector: crate::VectorDef },
 }
 
 /// What an extrude says when its direction lies in the profile plane.
@@ -5344,7 +5347,7 @@ fn read_box_turn<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<
 
 /// Stored as `[x, y, z]`: plain numbers as numbers (as points were before they took
 /// expressions, so such designs read and write the same), anything else as a string.
-mod point_expr {
+pub(crate) mod point_expr {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[derive(Serialize, Deserialize)]
