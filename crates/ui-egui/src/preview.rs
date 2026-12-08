@@ -1938,7 +1938,8 @@ fn build_scene(
             continue;
         }
         for w in curve.samples.windows(2) {
-            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, true);
+            // The preview's own lines: the renderer leaves out a preview's overlay.
+            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, false);
         }
     }
     for a in &after.bodies {
