@@ -1369,7 +1369,7 @@ fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Colors, lit: &[S
     }
     let kept = kept_template(cmds);
     let mut b = guard(&|| {
-        let mut b = build_as(&p.before, &p.after, colors, combine.as_ref(), &looks);
+        let mut b = build_as(&p.before, &p.after, colors, combine.as_ref(), &looks, Some(&p.doc));
         if let Some(name) = &kept {
             ghost_kept(&mut b, &p.before, &p.after, name, colors);
         }
@@ -1816,19 +1816,30 @@ fn same(a: &Mesh, b: &Mesh) -> bool {
 pub(crate) fn build_motion(before: &ModelState, after: &ModelState, mut colors: Colors) -> Built {
     colors.tint_new = false;
     colors.cut_tint = false;
-    build_scene(before, after, colors, None, true, &HashMap::new())
+    build_scene(before, after, colors, None, true, &HashMap::new(), None)
 }
 
 pub fn build(before: &ModelState, after: &ModelState, c: Colors) -> Built {
-    build_as(before, after, c, None, &HashMap::new())
+    build_as(before, after, c, None, &HashMap::new(), None)
 }
 
 /// [`build`], or as a combine shows its result: in the selected colour (with any piece a cut or
 /// intersect splits off its target), never tinted, and nothing drawn through the bodies. A join
 /// shows the joined body alone; a cut, its tools whole as red ghosts (a kept tool too, the
 /// preview standing in for it); an intersect, the tools' material it drops as yellow ghosts.
-fn build_as(before: &ModelState, after: &ModelState, c: Colors, combine: Option<&Combine>, looks: &HashMap<String, [u8; 4]>) -> Built {
-    build_scene(before, after, c, combine, false, looks)
+///
+/// `frames`: the document whose component placements put `after`'s construction geometry and
+/// model curves where the view draws them, when `after` keeps them in their components' own
+/// frames (a model state, not a world state).
+fn build_as(
+    before: &ModelState,
+    after: &ModelState,
+    c: Colors,
+    combine: Option<&Combine>,
+    looks: &HashMap<String, [u8; 4]>,
+    frames: Option<&solidcraft_engine::doc::Document>,
+) -> Built {
+    build_scene(before, after, c, combine, false, looks, frames)
 }
 
 /// The colour each body the previewed commands make has once they are applied (its look,
@@ -1845,7 +1856,7 @@ fn new_body_looks(p: &solidcraft_engine::Preview) -> HashMap<String, [u8; 4]> {
 }
 
 /// `looks`: a body's colour by name, in place of the New Body colour for a body the commands
-/// make, or of the body colour for one they change.
+/// make, or of the body colour for one they change. `frames`: see [`build_as`].
 fn build_scene(
     before: &ModelState,
     after: &ModelState,
@@ -1853,6 +1864,7 @@ fn build_scene(
     combine: Option<&Combine>,
     motion: bool,
     looks: &HashMap<String, [u8; 4]>,
+    frames: Option<&solidcraft_engine::doc::Document>,
 ) -> Built {
     let mut sc = GpuScene::default();
     let added_color = sc.color(c.added);
@@ -1872,14 +1884,22 @@ fn build_scene(
     let mut shrunk = Vec::new();
     let mut outlines = Vec::new();
     let mut points = Vec::new();
+    // Construction geometry and model curves are kept in their component's own frame: drawn
+    // where the view draws them, through the same component transform (`view::model_curves`).
+    let placement = |component: u64| frames.map(|doc| doc.component_transform(component)).filter(|m| !solidcraft_engine::doc::is_identity(m));
     for construct in &after.construct {
         if before.construct.iter().any(|old| old == construct) {
             continue;
         }
-        if let solidcraft_engine::doc::construct::ConstructGeom::Point(p) = construct.geom {
+        let component = frames.and_then(|doc| doc.feature(construct.feature)).map_or(0, |f| f.component);
+        let geom = match placement(component) {
+            Some(m) => construct.geom.placed(&m),
+            None => construct.geom.clone(),
+        };
+        if let solidcraft_engine::doc::construct::ConstructGeom::Point(p) = geom {
             points.push(p);
         }
-        if let solidcraft_engine::doc::construct::ConstructGeom::Plane(plane) = construct.geom {
+        if let solidcraft_engine::doc::construct::ConstructGeom::Plane(plane) = geom {
             let (o, x, y) = (plane.origin, plane.x * 10.0, plane.y * 10.0);
             let quad = [o - x - y, o + x - y, o + x + y, o - x + y];
             for triangle in [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]] {
@@ -1890,6 +1910,16 @@ fn build_scene(
             for (a, b) in Ring::from(quad).edges() {
                 sc.line(a.to_f32(), b.to_f32(), added_color, 1.3, true);
             }
+        }
+    }
+    for curve in &after.model_curves {
+        if before.model_curves.iter().any(|old| old == curve) {
+            continue;
+        }
+        let m = placement(curve.component);
+        let samples: Vec<Vec3> = curve.samples.iter().map(|p| m.as_ref().map_or(*p, |m| solidcraft_engine::doc::apply_point(m, *p))).collect();
+        for w in samples.windows(2) {
+            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, true);
         }
     }
     for a in &after.bodies {
@@ -3413,6 +3443,40 @@ mod tests {
         assert!(built.points[0].dist(Vec3::new(55.0, 0.0, 10.0)) < 1e-6, "{:?}", built.points);
     }
 
+    /// A 3D line made in a component moved off the origin previews where the finished curve is
+    /// drawn, not where it lies in the component's own frame.
+    #[test]
+    fn a_curve_in_a_moved_component_previews_where_it_is_drawn() {
+        let mut s = solidcraft_engine::Session::default();
+        s.execute("component.create", &json!({"name": "Part", "grounded": false})).unwrap();
+        s.execute("occurrence.move", &json!({"occurrence": "Part:1", "translate": [50, 0, 0]})).unwrap();
+        let params = json!({"start": {"point": [0, 0, 0]}, "end": {"point": [0, 0, 20]}, "name": "Line1"});
+        let cmds = [("curve.line".to_string(), params.clone())];
+        let built = compute(&s, &cmds, colors()).unwrap();
+        let ends: Vec<Vec3> = built
+            .scene
+            .overlay
+            .chunks(crate::gpu::LINE_SIZE)
+            .filter(|r| {
+                r.get(24..28).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes).and_then(|i| built.scene.palette.get(crate::gpu::PaletteIndex(i)))
+                    == Some(colors().added)
+            })
+            .flat_map(|r| {
+                let f = |at: usize| r.get(at..at + 4).and_then(|b| b.try_into().ok()).map_or(f32::NAN, f32::from_le_bytes) as f64;
+                [Vec3::new(f(0), f(4), f(8)), Vec3::new(f(12), f(16), f(20))]
+            })
+            .collect();
+        assert!(!ends.is_empty(), "the preview draws the line");
+        s.execute("curve.line", &params).unwrap();
+        let drawn = solidcraft_engine::view::model_curves(&s);
+        let samples = &drawn.iter().find(|(_, name, ..)| name == "Line1").expect("the finished line is drawn").2;
+        assert!(samples.iter().all(|p| p.x > 49.0), "the finished line is drawn in the moved component: {samples:?}");
+        for p in &ends {
+            let near = samples.windows(2).any(|w| matches!(w, [a, b] if p.dist_to_segment(*a, *b) < 1e-4));
+            assert!(near, "preview point {p:?} is off the drawn line {samples:?}");
+        }
+    }
+
     #[test]
     fn a_hole_shows_its_cut_faces_red() {
         let mut s = solidcraft_engine::Session::default();
@@ -3744,7 +3808,7 @@ mod tests {
         let green = *looks.get("Plate").expect("the plate has its look");
         assert!(green[1] > green[0] && green[1] > green[2] && green[3] == 255, "{green:?}");
         assert!(!looks.contains_key("Text"), "{looks:?}");
-        let b = build_as(&p.before, &p.after, colors(), None, &looks);
+        let b = build_as(&p.before, &p.after, colors(), None, &looks, None);
         assert!(count(&b.scene, &b.scene.tris, crate::gpu::TRI_SIZE, green) > 0, "the plate in its colour");
         assert!(count(&b.scene, &b.scene.tris, crate::gpu::TRI_SIZE, colors().new_body) > 0, "the text in the New Body colour");
         let b = compute(&s, &cmds, colors()).unwrap();
