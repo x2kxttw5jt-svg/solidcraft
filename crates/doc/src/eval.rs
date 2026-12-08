@@ -22614,26 +22614,20 @@ fn source_pattern_transforms(
             }
             let cst = construction_state(doc, st, component)?;
             let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component };
-            let p0 = match seed {
-                Some(p) => p,
-                None => pattern_seed_center(doc, vals, st, component, features, bodies, placements)?,
-            };
-            let r0 = crate::IDENTITY;
+            // A coordinate system (or placement origin) datum gives its whole frame; any other
+            // pick its point, the frame unturned.
             let resolve_loc = |g: &crate::construct::GeoRef| -> Result<(Vec3, crate::Mat)> {
-                if let Ok(p) = crate::construct::point(&ctx, g) {
-                    return Ok((p, crate::IDENTITY));
-                }
-                if let crate::construct::GeoRef::Datum { datum } = g
-                    && let crate::construct::ConstructGeom::Frame { origin, x, y } = crate::construct::resolve_datum(doc, Some(&cst), datum)?
-                {
+                if let crate::construct::GeoRef::Datum { datum } = g {
+                    let (origin, x, y) = crate::construct::datum_frame(&ctx, datum)?;
                     return Ok((origin, crate::construct::frame_matrix(origin, x, y)));
                 }
-                Err(DocError::Invalid("each location must be a point or a coordinate system datum".into()))
+                let p = crate::construct::point(&ctx, g)
+                    .map_err(|_| DocError::Invalid("each location must be a point or a coordinate system datum".into()))?;
+                Ok((p, crate::construct::frame_matrix(p, Vec3::X, Vec3::Y)))
             };
-            for (i, g) in locations.iter().enumerate() {
-                if i == 0 {
-                    continue;
-                }
+            // The copies keep the seed's relation to the first location.
+            let (p0, r0) = resolve_loc(&locations[0])?;
+            for g in &locations[1..] {
                 let (pk, rk) = resolve_loc(g)?;
                 out.push(match orientation {
                     crate::PointPatternOrientation::KeepOriginal => translation(pk - p0),

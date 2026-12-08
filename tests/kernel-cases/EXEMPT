@@ -110,7 +110,9 @@ construct.plane.square_to_line    a plane through a point, square to a line: pla
 construct.point                   builds with the first construct.point.* method that takes the references; that method's own feature (crates/engine/src/construct_tests.rs)
 construct.point.average           the point at the average of two or more points: tested in crates/engine/src/construct_tests.rs
 curve.arc                         model curves in the timeline, not the kernel's sketch solver: crates/engine/src/cmd/curve_tests.rs
+curve.helix                       model curves in the timeline, not the kernel's sketch solver: crates/engine/src/cmd/curve_tests.rs
 curve.line                        model curves in the timeline, not the kernel's sketch solver: crates/engine/src/cmd/curve_tests.rs
+curve.set_color                   model curve colours and line styles, display only: crates/engine/src/cmd/curve_tests.rs
 curve.spline                      model curves in the timeline, not the kernel's sketch solver: crates/engine/src/cmd/curve_tests.rs
 diagnostics.crash_report          crash reports
 diagnostics.crash_reports         crash reports
@@ -622,6 +624,7 @@ sketch.construction_line.vertical 2D sketch only (the sketch solver and engine t
 sketch.copy                       2D sketch only (the sketch solver and engine tests); no kernel operation
 sketch.create3d                   3D sketch lifecycle: a new sketch with 3D Sketch on (engine tests, sketch_3d_frame_tests.rs); no kernel operation
 sketch.crosshairs                 2D sketch only: two fixed construction lines (crates/engine/src/cmd/sketch_infinite_tests.rs); no kernel operation
+sketch.curve_colour               sketch curve colours, display only: crates/engine/src/cmd/sketch_curve_display_tests.rs
 sketch.cut                        2D sketch only (the sketch solver and engine tests); no kernel operation
 sketch.delete                     2D sketch only (the sketch solver and engine tests); no kernel operation
 sketch.detach_point               2D sketch only (crates/engine/src/cmd/sketch_constraints_tests.rs: detach_point_uses_real_curve_arc_length_and_propagates_mirror_symmetry and detach_point_on_circle_centre_respects_distance_and_explicit_offset); no kernel operation
@@ -708,6 +711,7 @@ solid.cell_grid                   crates/engine/src/cmd/cell_grid_tests.rs (volu
 solid.dogbone                     inside-corner reliefs; tested in crates/engine/src/cmd/dogbone_tests.rs (and solidcore's and solidcore-ops' dogbone unit tests)
 solid.finger_joint                finger-joint geometry and command behavior: crates/engine/src/cmd/finger_joint_tests.rs
 solid.loft.handles                read-only query of what the app draws to edit a loft's shape (crates/engine/src/cmd/features_more_tests.rs: the_square_to_circle_loft_shows_four_connectors_on_both_sections); builds no body
+solid.pattern.point_csys          copies a seed to points or coordinate systems, a placement of each copy: pattern_by_points_* (crates/engine/src/construct_tests.rs)
 solid.tab_slot                    kernel cases in solidcore's corpus (booleans/17422-tab-slot-*), engine tests in crates/engine/src/cmd/tab_slot_tests.rs
 solid.transform_face              crates/engine/src/cmd/face_tests.rs and solidcore/crates/solidcore/tests/kernel_cases/shell/transform-face-tilt.json (tilted top, exact corner positions and volume)
 solid.vertex_chamfer              crates/kernel-solidcore/tests/vertex_chamfer.rs (closed-form volumes and areas) and crates/engine/src/cmd/vertex_chamfer_tests.rs

@@ -219,3 +219,30 @@ fn model_curve_line_style_round_trips() {
     run(&mut s, "curve.set_color", json!({"feature": "Styled", "line_style": null, "stroke_weight": null}));
     assert!(matches!(&s.doc.find_feature("Styled").unwrap().kind, FeatureKind::ModelCurve { line_style: None, stroke_weight: None, .. }));
 }
+
+/// A helix about an axis from its base: it starts a radius from the axis and climbs the given
+/// turns of the given pitch; a number is a radius as well as text, and wrong types are refused.
+#[test]
+fn a_helix_climbs_its_turns_at_its_radius() {
+    let mut s = Session::default();
+    run(
+        &mut s,
+        "curve.helix",
+        json!({"base": point([0.0, 0.0, 0.0]), "axis_point": point([0.0, 0.0, 10.0]), "radius": 10, "pitch": "5 mm", "turns": 2, "name": "Coil"}),
+    );
+    let st = s.world_state().unwrap();
+    let c = st.model_curves.iter().find(|c| c.name == "Coil").unwrap();
+    let (first, last) = (c.samples[0], *c.samples.last().unwrap());
+    let from_axis = |p: solidcraft_geom::Vec3| p.x.hypot(p.y);
+    assert!((from_axis(first) - 10.0).abs() < 1e-6 && first.z.abs() < 1e-9, "{first:?}");
+    assert!((from_axis(last) - 10.0).abs() < 1e-6 && (last.z - 10.0).abs() < 1e-6, "{last:?}");
+    let doc = s.doc.clone();
+    for bad in [json!({"radius": [1]}), json!({"clockwise": "yes"}), json!({"pitch": true})] {
+        let mut p = json!({"base": point([0.0, 0.0, 0.0]), "axis_point": point([0.0, 0.0, 10.0]), "radius": 10, "pitch": 5, "turns": 2});
+        for (k, v) in bad.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        fail(&mut s, "curve.helix", p);
+        assert_eq!(s.doc, doc);
+    }
+}

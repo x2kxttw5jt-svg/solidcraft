@@ -1346,7 +1346,7 @@ impl Dialog {
     pub(crate) fn new(kind: Kind, inputs: Vec<SelInput>) -> Dialog {
         let chain_applied = matches!(kind, Kind::Fillet { chain: true, .. });
         let edge_chain_rule_synced = matches!(kind, Kind::Fillet { chain: true, .. })
-            .then(|| "face_edges".to_string())
+            .then(|| "tangent".to_string())
             .or_else(|| matches!(kind, Kind::Fillet { .. }).then(|| "single".to_string()));
         let extra = fillet_open_extra(&kind);
         Dialog {
@@ -2608,7 +2608,7 @@ impl Dialog {
         if items.is_empty() {
             return None;
         }
-        Some(expand_chain_highlight(s, &items, caps, &self.extra))
+        Some(expand_chain_highlight(s, items, caps, &self.extra))
     }
 
     /// Rebuild fillet/chamfer edge highlights after a face or curve rule change.
@@ -3525,7 +3525,7 @@ pub(crate) fn fillet_rule_key(chain: bool, extra: &serde_json::Map<String, serde
     if !chain {
         return "single";
     }
-    extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("face_edges")
+    extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
 }
 
 fn face_chain_rule_enum(rule: &str) -> solidcraft_engine::doc::FaceChainRule {
@@ -3582,7 +3582,7 @@ fn expand_chain_highlight(
     caps: crate::selection::ChainRuleCaps,
     extra: &serde_json::Map<String, serde_json::Value>,
 ) -> Vec<Sel> {
-    let curve_rule = extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("face_edges");
+    let curve_rule = extra.get("edge_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent");
     let face_rule = face_chain_rule_key(extra);
     let curve_on = caps.curve && curve_rule != "single";
     let face_on = caps.face && face_rule != "single";
@@ -5263,7 +5263,8 @@ fn stored_input_reference_key(d: &Dialog, index: usize) -> Option<&'static str> 
             | "construct.plane.three_points"
             | "construct.plane.perpendicular"
             | "construct.plane.square_to_line"
-            | "construct.point.along_path",
+            | "construct.point.along_path"
+            | "construct.coordinate_system",
         keys,
         ..
     } = &d.kind
@@ -6578,11 +6579,11 @@ pub(crate) fn sync_measure_direction_inputs(d: &mut Dialog) {
     let Kind::Measure { direction_kind, .. } = &d.kind else { return };
     let method = *direction_kind;
     let accepts = crate::vector_pick::first_accepts(method);
-    if let Some(inp) = d.inputs.get_mut(1) {
-        if inp.accept != accepts {
-            inp.accept = accepts;
-            inp.items.clear();
-        }
+    if let Some(inp) = d.inputs.get_mut(1)
+        && inp.accept != accepts
+    {
+        inp.accept = accepts;
+        inp.items.clear();
     }
     let second = crate::vector_pick::takes_second(method, sels(d, 1).first());
     if let Some(inp) = d.inputs.get_mut(2)
@@ -8475,7 +8476,7 @@ fn fillet_kind(size: &str, chamfer: bool) -> Kind {
 fn fillet_open_extra(kind: &Kind) -> serde_json::Map<String, serde_json::Value> {
     let mut extra = serde_json::Map::new();
     if matches!(kind, Kind::Fillet { chain: true, .. }) {
-        extra.insert("edge_chain_rule".into(), json!("face_edges"));
+        extra.insert("edge_chain_rule".into(), json!("tangent"));
     }
     extra
 }
@@ -10071,7 +10072,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["tangent_chain"] = json!(false);
                     p["edge_chain_rule"] = json!("single");
                 } else if *chain {
-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("face_edges"));
+                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
                 }
                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 ("solid.chamfer", p)
@@ -10088,7 +10089,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["tangent_chain"] = json!(false);
                     p["edge_chain_rule"] = json!("single");
                 } else if *chain {
-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("face_edges"));
+                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
                 }
                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 if matches!(style, Some("variable" | "spline")) {
@@ -10507,6 +10508,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             if *chain == Some(true) {
                 p.insert("chain".into(), json!(true));
+            }
+            if *command == "curve.helix" {
+                crate::helix_fields::params(&d.extra, &mut p);
             }
             (*command, Value::Object(p))
         }
@@ -12378,6 +12382,8 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
 /// (#14644), which then follow its component's axes.
 pub(crate) fn construct_optional(command: &str, key: &str) -> bool {
     command == "construct.coordinate_system" && matches!(key, "z" | "x" | "y" | "origin" | "reference_feature")
+        // A helix saved with its axis as a reference needs no axis pick.
+        || command == "curve.helix" && key == "axis_point"
 }
 
 /// Is `body` an imported mesh body (no B-rep, so no vertices of its own)?
@@ -12401,6 +12407,12 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
         Sel::Plane { name } => json!({"plane": name}),
         Sel::Axis { name } => json!({"axis": name}),
         Sel::ConstructionPoint { name } => json!({"construct_point": name}),
+        // A coordinate system picked whole: its origin item, which carries its whole frame to
+        // the picks that read one (a frame from an object, Pattern on Points).
+        Sel::Feature { id } => match app.session.doc.feature(*id) {
+            Some(f) if matches!(f.kind, FeatureKind::CoordinateSystem { .. }) => json!({"construct_point": f.name}),
+            _ => return Err("this pick can't be used here".into()),
+        },
         // Picked across sketches as "<sketch id>:<point id>".
         Sel::SketchPoint { id } => match id.split_once(':').and_then(|(sk, p)| Some((sk.parse::<u64>().ok()?, p))) {
             Some((sketch, point)) => json!({"sketch": sketch, "point": point}),
@@ -12605,7 +12617,7 @@ pub(crate) fn axis_reference_pick(s: &Session, axis: &AxisRef, profile_sketch: O
 
 /// A saved construction reference shown as the pick it stands for. Edit Feature keeps the
 /// reference itself until a new pick replaces it, so a fixed point or the origin has a pick too.
-fn saved_pick(s: &Session, reference: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
+pub(crate) fn saved_pick(s: &Session, reference: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
     use solidcraft_engine::doc::construct::GeoRef;
     Some(match reference {
         GeoRef::World { axis } => Sel::Axis { name: axis.clone() },
@@ -14003,6 +14015,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
+        FeatureKind::CoordinateSystem { method, .. } => crate::coordinate_system_dialog::refill(s, method)?,
         FeatureKind::ConstructionPlane { plane: PlaneRef::Offset { base, .. } } => {
             let mut d = start("construct.plane.offset")?;
             d.kind = Kind::simple_restore(&f.kind)?;
@@ -14055,18 +14068,19 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
         // Point along a path reopens with its path and position, like Plane along a path (#17154).
         FeatureKind::ModelCurve { def, .. } => {
             use solidcraft_engine::doc::curve::ModelCurveDef;
-            let d = match def {
+
+            match def {
                 ModelCurveDef::Line { start: start_ref, end: end_ref } => {
                     let mut d = start("curve.line")?;
-                    if let Some(inp) = d.inputs.get_mut(0) {
-                        if let Some(pick) = saved_pick(s, start_ref) {
-                            inp.items = vec![pick];
-                        }
+                    if let Some(inp) = d.inputs.get_mut(0)
+                        && let Some(pick) = saved_pick(s, start_ref)
+                    {
+                        inp.items = vec![pick];
                     }
-                    if let Some(inp) = d.inputs.get_mut(1) {
-                        if let Some(pick) = saved_pick(s, end_ref) {
-                            inp.items = vec![pick];
-                        }
+                    if let Some(inp) = d.inputs.get_mut(1)
+                        && let Some(pick) = saved_pick(s, end_ref)
+                    {
+                        inp.items = vec![pick];
                     }
                     if let Ok(v) = serde_json::to_value(start_ref) {
                         d.extra.insert("start".into(), v);
@@ -14106,17 +14120,27 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     }
                     d
                 }
-                ModelCurveDef::Helix { base, axis_point, radius, pitch, turns, height, clockwise, start_angle, .. } => {
+                ModelCurveDef::Helix { base, axis_ref, axis_point, radius, pitch, turns, height, clockwise, start_angle } => {
                     let mut d = start("curve.helix")?;
                     if let Some(inp) = d.inputs.get_mut(0)
                         && let Some(pick) = saved_pick(s, base)
                     {
                         inp.items = vec![pick];
                     }
+                    if let Ok(v) = serde_json::to_value(base) {
+                        d.extra.insert("base".into(), v);
+                    }
                     if let (Some(ap), Some(inp)) = (axis_point, d.inputs.get_mut(1))
                         && let Some(pick) = saved_pick(s, ap)
                     {
                         inp.items = vec![pick];
+                    }
+                    if let Some(v) = axis_point.as_ref().and_then(|ap| serde_json::to_value(ap).ok()) {
+                        d.extra.insert("axis_point".into(), v);
+                    }
+                    // An axis given as a reference (by a command) is kept as it was.
+                    if let Some(v) = axis_ref.as_ref().and_then(|a| serde_json::to_value(a).ok()) {
+                        d.extra.insert("axis_ref".into(), v);
                     }
                     d.extra.insert("radius".into(), radius.as_str().into());
                     if let Some(p) = pitch {
@@ -14136,8 +14160,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     }
                     d
                 }
-            };
-            d
+            }
         }
         FeatureKind::ConstructionPoint { def: solidcraft_engine::doc::construct::PointDef::AlongPath { path, t, chain } } => {
             let mut d = start("construct.point.along_path")?;

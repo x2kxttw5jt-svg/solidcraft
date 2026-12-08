@@ -344,12 +344,15 @@ fn curve_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session, col
     let line_style = CURVE_LINE_STYLES.get(k.line_style_ix).copied();
     let stroke_weight = stroke_weight_param(k);
     if k.sketch_curves {
-        let refs = crate::sketch_curve_appearance::curve_refs_from_items(items, session);
+        // `sketch.curve_colour` styles the open sketch's curves: a curve of another sketch is
+        // left alone rather than sent under the open sketch's id.
+        let mut refs = crate::sketch_curve_appearance::curve_refs_from_items(items, session);
+        let sketch = session.active_sketch.or_else(|| refs.first().map(|r| r.sketch))?;
+        refs.retain(|r| r.sketch == sketch);
         if refs.is_empty() {
             return None;
         }
         let curves: Vec<&str> = refs.iter().map(|r| r.curve.as_str()).collect();
-        let sketch = refs[0].sketch;
         let mut p = json!({ "curves": curves, "sketch": sketch });
         if let Some(c) = color {
             p["color"] = c;
@@ -477,10 +480,10 @@ pub(crate) fn apply_params(
     if !coordinate_systems.is_empty() {
         p["coordinate_systems"] = json!(coordinate_systems);
     }
-    if !planes.is_empty() || !axes.is_empty() || !points.is_empty() || !coordinate_systems.is_empty() {
-        if let Some(obj) = p.as_object_mut() {
-            obj.remove("pbr");
-        }
+    if (!planes.is_empty() || !axes.is_empty() || !points.is_empty() || !coordinate_systems.is_empty())
+        && let Some(obj) = p.as_object_mut()
+    {
+        obj.remove("pbr");
     }
     p["opacity"] = json!(opacity);
     if let Some(n) = look {

@@ -36,10 +36,6 @@ pub fn tab_name(tab: &str) -> String {
 
 pub const TABS: &[&str] = &["MODEL", "CURVES", "SURFACE", "ASSEMBLE", "INSERT", "INSPECT", "ANNOTATE", "MANAGE", "VIEW"];
 
-/// When `curve.helix` registers, add [`CURVES_HELIX_COMMAND`] to the `CURVES` / `CREATE` section
-/// in [`SECTIONS`] immediately after `curve.arc`.
-pub const CURVES_HELIX_COMMAND: &str = "curve.helix";
-
 pub const DRAWING_TABS: &[&str] = &["DRAWING LAYOUT", "DRAWING ANNOTATE", "DRAWING PARTS", "DRAWING REVIEW"];
 
 pub fn drawing_tab(tab: &str) -> bool {
@@ -625,7 +621,9 @@ pub fn groups(tab: &str, panel: &str) -> &'static [CommandGroup] {
             },
             CommandGroup { label: "ui.construct_frames", ids: &["construct.coordinate_system"] },
         ],
-        ("CURVES", "CREATE") => &[CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline"] }],
+        ("CURVES", "CREATE") => {
+            &[CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline", "curve.helix"] }]
+        }
         ("CURVES", "EDIT") => &[CommandGroup { label: "ui.curves_edit_appearance", ids: &["curve.set_color"] }],
         ("MODEL", "MODIFY") => &[
             CommandGroup { label: "Edges", ids: &["solid.fillet", "solid.chamfer", "solid.vertex_chamfer"] },
@@ -806,17 +804,7 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
-    Section {
-        tab: "CURVES",
-        panel: "CREATE",
-        promoted: 3,
-        ids: &[
-            "curve.line",
-            "curve.arc",
-            "curve.spline",
-            // Helix: insert CURVES_HELIX_COMMAND here when curve.helix lands.
-        ],
-    },
+    Section { tab: "CURVES", panel: "CREATE", promoted: 3, ids: &["curve.line", "curve.arc", "curve.spline", "curve.helix"] },
     Section { tab: "CURVES", panel: "EDIT", promoted: 1, ids: &["curve.set_color"] },
     Section { tab: "CURVES", panel: "ANALYZE", promoted: 2, ids: &["inspect.measure", "inspect.measure_feature"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
@@ -1272,7 +1260,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("sketch.rectangle.two_point", "Rectangle"),
     ("solid.move", "Move / Copy"),
     ("solid.pattern.rectangular", "Pattern"),
-    ("solid.pattern.point_csys", "Pattern by Point / CSYS"),
+    ("solid.pattern.point_csys", "Pattern on Points"),
     ("surface.extrude", "Extrude"),
     ("surface.revolve", "Revolve"),
     ("surface.sweep", "Sweep"),
@@ -1338,7 +1326,7 @@ pub(crate) fn legacy_render_destination(c: &CommandSpec) -> Option<(&'static str
         "assembly.bom" => Some(("INSPECT", "CHECK")),
         "sheet.flat_pattern" => Some(("SHEET METAL", "FLAT")),
         "sheet.manage_rules" => Some(("MANAGE", "RULES")),
-        "curve.line" | "curve.arc" | "curve.spline" | "curve.set_color" => Some(("MODEL", "CONSTRUCT")),
+        "curve.line" | "curve.arc" | "curve.spline" | "curve.helix" | "curve.set_color" => Some(("MODEL", "CONSTRUCT")),
         "inspect.measure" | "inspect.measure_feature" => Some(("INSPECT", "MEASURE")),
         "sheet.convert" | "solid.split_body" => Some(("MODEL", "MODIFY")),
         "parameters.change" => Some(("MANAGE", "PARAMETERS")),
@@ -2607,7 +2595,7 @@ mod tests {
     fn curves_tab_lists_model_curve_tools_without_removing_model_construct() {
         let specs = solidcraft_engine::command_specs();
         let create: Vec<_> = layout("CURVES", "CREATE", &specs).unwrap().0.iter().map(|c| c.id).collect();
-        assert_eq!(create, ["curve.line", "curve.arc", "curve.spline"]);
+        assert_eq!(create, ["curve.line", "curve.arc", "curve.spline", "curve.helix"]);
         for (panel, id) in [("EDIT", "curve.set_color"), ("ANALYZE", "inspect.measure"), ("ANALYZE", "inspect.measure_feature")] {
             assert!(layout("CURVES", panel, &specs).unwrap().0.iter().any(|c| c.id == id), "CURVES/{panel}");
         }

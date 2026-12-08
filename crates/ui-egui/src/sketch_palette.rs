@@ -782,7 +782,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         // curves are drawn in, or what the construction line tool will draw.
         let names: Vec<&str> = LINE_TYPES.iter().zip(row_types).filter(|(_, on)| *on).map(|((_, _, name), _)| app.tr_label(name)).collect();
         crate::ui_kit::caption(ui, "Line Type", &names.join(", "));
-        crate::ui_kit::row(ui, &tr!(app, "ui.sketch_curve_display"), |ui| {
+        crate::ui_kit::row(ui, tr!(app, "ui.sketch_curve_display"), |ui| {
             let labels = [tr!(app, "ui.sketch_curve_display_status"), tr!(app, "ui.sketch_curve_display_custom")];
             let mut selected = usize::from(custom_curve_colours);
             if crate::ui_kit::segmented(ui, &mut selected, &labels, crate::ui_kit::Segments::default()) {
@@ -921,10 +921,10 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
             app.set_status(error, true);
         }
     }
-    if let Some(custom) = curve_display_custom.filter(|&custom| custom != custom_curve_colours) {
-        if let Err(error) = app.run("sketch.options", json!({"custom_curve_colours": custom})) {
-            app.set_status(error, true);
-        }
+    if let Some(custom) = curve_display_custom.filter(|&custom| custom != custom_curve_colours)
+        && let Err(error) = app.run("sketch.options", json!({"custom_curve_colours": custom}))
+    {
+        app.set_status(error, true);
     }
     // With a construction line tool running, the Construction mode box switches the tool's
     // segment between Construction and Normal, as the Line Type icons do.

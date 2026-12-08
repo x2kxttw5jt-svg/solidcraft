@@ -201,10 +201,10 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             });
             ui.add_space(t.space_2);
             chain_between_changed = chain_between_controls(ui, caps, &mut chain_between_on, &mut chain_between_alt, status_hint);
-            if let Some(d) = app.dialog.as_mut() {
-                if crate::chain_between_ui::segments_panel(ui, d, &app.session, caps) {
-                    chain_between_changed = true;
-                }
+            if let Some(d) = app.dialog.as_mut()
+                && crate::chain_between_ui::segments_panel(ui, d, &app.session, caps)
+            {
+                chain_between_changed = true;
             }
         });
     if curve_changed || face_changed || chain_between_changed {
@@ -296,7 +296,7 @@ mod tests {
         h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
         h.frames(3);
         let d = h.app.dialog.as_ref().unwrap();
-        assert!(crate::chain_between_ui::is_on(d) == false);
+        assert!(!crate::chain_between_ui::is_on(d));
         if let Some(d) = h.app.dialog.as_mut() {
             d.extra.insert("chain_between_on".into(), json!(true));
         }
@@ -314,13 +314,13 @@ mod tests {
     }
 
     #[test]
-    fn fillet_opens_with_face_edges_curve_rule() {
+    fn fillet_opens_with_tangent_curve_rule() {
         let mut h = Harness::new();
         h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
         h.frames(2);
         let d = h.app.dialog.as_ref().unwrap();
-        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("face_edges"));
-        assert_eq!(dialogs::fillet_rule_key(true, &d.extra), "face_edges");
+        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("tangent"));
+        assert_eq!(dialogs::fillet_rule_key(true, &d.extra), "tangent");
     }
 
     #[test]
@@ -331,12 +331,13 @@ mod tests {
         h.frames(4);
         let curve = crate::scenario::rect_of("chain:curve-intent").expect("curve rule bar");
         let seg = curve.width() / 7.0;
-        let x = curve.min.x + seg * 3.5;
+        // The fifth segment, away from the starting rule.
+        let x = curve.min.x + seg * 4.5;
         let y = curve.center().y;
         h.step(&json!({"click": [f64::from(x), f64::from(y)]})).unwrap();
         h.frames(2);
         let d = h.app.dialog.as_ref().unwrap();
-        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("tangent"));
+        assert_eq!(d.extra.get("edge_chain_rule").and_then(Value::as_str), Some("face_edges"));
     }
 
     #[test]

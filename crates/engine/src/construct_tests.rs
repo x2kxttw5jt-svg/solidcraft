@@ -2516,8 +2516,8 @@ fn coordinate_system_dynamic_absolute_translate() {
 
 #[test]
 fn pattern_point_csys_command_is_registered() {
-    let spec = crate::cmd::find_command("solid.pattern.point_csys").expect("Pattern by Point / CSYS command");
-    assert_eq!(spec.label, "Pattern by Point / CSYS");
+    let spec = crate::cmd::find_command("solid.pattern.point_csys").expect("Pattern on Points command");
+    assert_eq!(spec.label, "Pattern on Points");
 }
 
 #[test]
@@ -2538,6 +2538,39 @@ fn pattern_by_points_copies_with_translation() {
     assert_eq!(st.bodies.len(), 2, "expected two bodies after pattern-by-point");
 }
 
+/// The copies keep the seed's relation to the first location: a box picked at its corner and
+/// copied to a point 30 mm along X lands with that corner on the point.
+#[test]
+fn pattern_by_points_places_copies_from_the_first_location() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0], "name": "Seed"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({"features": ["Seed"], "locations": [{"point": [0, 0, 0]}, {"point": [30, 0, 0]}], "orientation": "keep_original"}),
+    );
+    let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+    got.sort();
+    assert_eq!(got, vec![[0, 0, 0, 10_000, 10_000, 10_000], [30_000, 0, 0, 40_000, 10_000, 10_000]]);
+}
+
+/// Aligned to a turned coordinate system, a copy turns with it.
+#[test]
+fn pattern_by_points_aligns_to_a_coordinate_system() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 10, "corner": [0, 0, 0], "name": "Seed"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [50, 0, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "There"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({"features": ["Seed"], "locations": [{"point": [0, 0, 0]}, {"construct_point": "There"}], "orientation": "align_to_target_csys"}),
+    );
+    let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+    got.sort();
+    // Turned a quarter about Z at (50, 0, 0): 20 along X becomes 20 along Y, 10 along Y becomes -10 along X.
+    assert_eq!(got, vec![[0, 0, 0, 20_000, 10_000, 10_000], [40_000, 0, 0, 50_000, 20_000, 10_000]]);
+}
+
 #[test]
 fn coordinate_system_offset_from_another_csys() {
     let mut s = part();
@@ -2556,6 +2589,48 @@ fn coordinate_system_offset_from_another_csys() {
     let (o, x, _, _) = frame(&s, "Rotated");
     assert!(near(o, Vec3::new(0.0, 20.0, 0.0)), "{o:?}");
     assert!(near(x, Vec3::Y) || near(x, Vec3::new(0.0, 1.0, 0.0)), "{x:?}");
+}
+
+/// Z and a Y direction: the picked Y stays Y, X is Y × Z.
+#[test]
+fn coordinate_system_z_and_y_axes_keep_y() {
+    let mut s = part();
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"method": "z_axis_y_axis_origin", "origin": [1, 2, 3], "z": [0, 0, 1], "y": [1, 0, 0], "name": "ZY"}),
+    );
+    let (o, x, y, z) = frame(&s, "ZY");
+    assert!(near(o, Vec3::new(1.0, 2.0, 3.0)) && near(y, Vec3::X) && near(z, Vec3::Z) && near(x, -Vec3::Y), "{o:?} {x:?} {y:?} {z:?}");
+}
+
+/// An offset from a turned reference moves along the reference's own axes and turns about them.
+#[test]
+fn coordinate_system_offset_from_a_turned_reference() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [5, 0, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "Turned"}));
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"method": "offset_csys", "reference": "Turned", "translate": ["10 mm", "0", "0"], "rotate": ["0", "0", "90 deg"], "name": "Moved"}),
+    );
+    let (o, x, y, z) = frame(&s, "Moved");
+    assert!(near(o, Vec3::new(5.0, 10.0, 0.0)) && near(x, -Vec3::X) && near(y, -Vec3::Y) && near(z, Vec3::Z), "{o:?} {x:?} {y:?} {z:?}");
+}
+
+/// Object CSYS on another coordinate system takes its whole frame, and a design with methods
+/// reopens to the same frames.
+#[test]
+fn coordinate_system_on_another_and_reopened() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [5, 6, 7], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Side"}));
+    run(&mut s, "construct.coordinate_system", json!({"method": "object_csys", "object": {"construct_point": "Side"}, "name": "Copy"}));
+    let side = frame(&s, "Side");
+    let copy = frame(&s, "Copy");
+    assert!(near(side.0, copy.0) && near(side.1, copy.1) && near(side.2, copy.2), "{side:?} {copy:?}");
+    run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "World"}));
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
+    assert_eq!(opened, *s.doc);
 }
 
 #[test]
@@ -2860,6 +2935,23 @@ fn coordinate_system_appearance_assign_sets_triad_tint_colour() {
         }),
         Some([196, 40, 36])
     );
+    let chain = run(&mut s, "appearance.chain", json!({"target": {"construction": "TintedCsys"}}));
+    assert!(chain.to_string().contains("196"), "the tint shows in the chain: {chain}");
     run(&mut s, "appearance.assign", json!({"coordinate_systems": ["TintedCsys"], "color": null}));
     assert!(matches!(s.doc.feature(id).unwrap().kind, solidcraft_doc::FeatureKind::CoordinateSystem { color: None, .. }));
+    assert!(s.execute("appearance.assign", &json!({"coordinate_systems": ["Nope"], "color": "#c42824"})).is_err());
+}
+
+/// A construction plane's colour follows it through a rename and goes when it is deleted, so a
+/// new plane of the old name starts plain.
+#[test]
+fn a_construction_look_follows_rename_and_goes_on_delete() {
+    let mut s = part();
+    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "Shelf"}));
+    run(&mut s, "appearance.assign", json!({"planes": ["Shelf"], "color": "#c42824"}));
+    run(&mut s, "timeline.rename", json!({"feature": "Shelf", "name": "Ledge"}));
+    assert!(s.doc.appearances.construction.contains_key("Ledge") && !s.doc.appearances.construction.contains_key("Shelf"));
+    run(&mut s, "timeline.delete", json!({"features": ["Ledge"]}));
+    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "Ledge"}));
+    assert!(!s.doc.appearances.construction.contains_key("Ledge"));
 }

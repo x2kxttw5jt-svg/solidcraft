@@ -2043,6 +2043,56 @@ pub struct PatternPathParams {
     pub common: FeatureCommon,
 }
 
+/// How Pattern on Points turns each copy.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PointPatternOrientationParam {
+    /// Each copy keeps the original's turn, only moved.
+    KeepOriginal,
+    /// Each copy turns from the first location's frame to its own location's coordinate system.
+    AlignToTargetCsys,
+}
+
+/// Copy features or bodies to points or coordinate systems: each copy keeps the relation the
+/// original has to the first location. One undo step.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct PatternPointParams {
+    /// Copy name template: {i} is the copy index, {j} the body within a feature copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_name_template: Option<String>,
+    /// First copy index for {i}, default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_name_start: Option<u64>,
+    /// The features to copy, by name. Used when `bodies` is left out or empty.
+    #[serde(default)]
+    pub features: Option<NameList>,
+    /// The bodies to copy, by name.
+    #[serde(default)]
+    pub bodies: Option<NameList>,
+    /// The first location, then one for each copy: points, or coordinate systems (a whole frame).
+    // Optional in the type for the handler's own message; at least two.
+    #[serde(default, deserialize_with = "present")]
+    #[schemars(length(min = 2, max = 1000))]
+    pub locations: Option<Vec<GeoRefParam>>,
+    /// How each copy is turned. Default: keep_original.
+    #[serde(default, deserialize_with = "present")]
+    pub orientation: Option<PointPatternOrientationParam>,
+    /// Join the bodies copied from and their copies where they touch or overlap. Default: false.
+    #[serde(default)]
+    pub join: Option<bool>,
+    /// Entire placements to omit, using public instance numbers (2 is the first copy) or saved placement steps.
+    #[serde(default, deserialize_with = "skipped_pattern_instances", skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "skipped_pattern_instances_schema")]
+    pub skip: Option<Vec<solidcraft_doc::PatternAddress>>,
+    /// Individually omitted copies as [instance, source feature name or ID, zero-based member].
+    #[serde(default, deserialize_with = "skipped_pattern_members", skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "skipped_pattern_members_schema")]
+    pub skip_members: Option<Value>,
+    #[serde(flatten, deserialize_with = "feature_common")]
+    pub common: FeatureCommon,
+}
+
 // ---- Shell and Draft (#12752) ----
 //
 // Both read their faces with `features::face_points` ([`FaceRefs`]), Draft its neutral plane

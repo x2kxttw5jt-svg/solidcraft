@@ -45,6 +45,29 @@ mod tests {
         assert!(text.windows(b"CURVE_STYLE".len()).any(|w| w == b"CURVE_STYLE"));
     }
 
+    /// A model spline goes out as its exact spans and comes back through the same points, so
+    /// another program sees the app's curve and a round trip moves nothing.
+    #[test]
+    fn a_spline_goes_out_exactly_and_comes_back_through_its_points() {
+        let fit = vec![[0.0, 10.0, 0.0], [10.0, 20.0, 3.0], [25.0, 15.0, 0.0], [35.0, 25.0, -2.0], [40.0, 10.0, 0.0]];
+        let shape = crate::spline_wire_shape(&fit).unwrap();
+        let WireShape::Bspline(b) = &shape else { panic!("{shape:?}") };
+        // The B-spline passes through every fit point (at its knots).
+        for (t, p) in b.knots.iter().zip(&fit) {
+            let q = b.point(*t).unwrap();
+            assert!((0..3).all(|i| (q[i] - p[i]).abs() < 1e-9), "{q:?} {p:?}");
+        }
+        let wires = [KernelWire { name: "S".into(), shape, color: None, font: StepCurveFont::Continuous, width_mm: 0.25 }];
+        let text = step_export_products_with_curves(&[], &wires, &header()).unwrap();
+        let imp = step_import(std::str::from_utf8(&text).unwrap()).unwrap();
+        let [c] = imp.wire_curves.as_slice() else { panic!("{:?}", imp.wire_curves.len()) };
+        let WireShape::Spline { fit: back } = &c.shape else { panic!("{:?}", c.shape) };
+        assert_eq!(back.len(), fit.len());
+        for (q, p) in back.iter().zip(&fit) {
+            assert!((0..3).all(|i| (q[i] - p[i]).abs() < 1e-9), "{q:?} {p:?}");
+        }
+    }
+
     #[test]
     fn wire_only_step_imports() {
         let wires = [line_wire(StepCurveFont::Continuous, 0.25, None)];

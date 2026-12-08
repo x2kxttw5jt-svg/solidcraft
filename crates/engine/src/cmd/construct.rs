@@ -60,7 +60,12 @@ pub static COMMANDS: &[CommandSpec] = &[
             "origin: [x,y,z] | \"center\" | \"bottom\" (of the active placement's bodies, kept as that point) | ref (a vertex, a round \
              edge's or face's centre, a point on a face, a construction point); z?, x?: [x,y,z] | ref (an edge, axis, face or plane: \
              its direction or normal; X is laid square to Z; defaults: the component's Z and X); z_flip?, x_flip?: bool; name? → \
-             feature, name, frame {origin, x, y, z}. A frame of the active component as a history step (#14644): nothing before \
+             feature, name, frame {origin, x, y, z}. Or method: inferred {selection: [ref]} | origin_x_point_y_point {origin, \
+             x_point, y_point} | x_axis_y_axis_origin {origin, x_axis, y_axis, x_flip?, y_flip?} | z_axis_x_axis_origin (the form \
+             above) | z_axis_y_axis_origin {origin, z?, y?, z_flip?, y_flip?} | plane_vector {plane, vector, origin?, vector_flip?} | \
+             three_planes {x_plane, y_plane, z_plane} | object_csys {object: a coordinate system or a planar face} | absolute | \
+             offset_csys or dynamic {reference?: a coordinate system's name, translate?: [3 lengths along its axes], rotate?: [3 \
+             angles about its X, then Y, then Z]}. A frame of the active component as a history step (#14644): nothing before \
              it changes and it follows the model it is built on. Its datums: `CS1` (or `CS1/XY`, `/XZ`, `/YZ`) as a sketch plane \
              or plane input, `CS1/X`, `/Y`, `/Z` as an axis, `CS1/O` as a point, and `CS1` as a joint side (its whole frame); \
              saved by id, so renaming it keeps them. Hidden until shown (browser.visibility)",

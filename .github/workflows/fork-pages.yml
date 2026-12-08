@@ -9,7 +9,7 @@ name: Fork web preview (Pages)
 
 on:
   push:
-    branches: [main, "cursor/**"]
+    branches: [main, "cursor/**", "claude/**"]
   workflow_dispatch:
     inputs:
       ref:
@@ -105,6 +105,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_REF: ${{ inputs.ref }}
           PUSH_REF: ${{ github.ref_name }}
+          DEPLOY_EDGE: ${{ inputs.deploy_main_edge }}
         run: |
           set -euo pipefail
           preview_ref=""
@@ -112,8 +113,8 @@ jobs:
           restore_preview=false
           if [ "$EVENT" = workflow_dispatch ]; then
             preview_ref="$INPUT_REF"
-            build_edge=${{ inputs.deploy_main_edge }}
-          elif [ "$EVENT" = push ] && [[ "$PUSH_REF" == cursor/* ]]; then
+            build_edge="$DEPLOY_EDGE"
+          elif [ "$EVENT" = push ] && [[ "$PUSH_REF" == cursor/* || "$PUSH_REF" == claude/* ]]; then
             preview_ref="$PUSH_REF"
             build_edge=true
           elif [ "$EVENT" = push ]; then
@@ -179,9 +180,11 @@ jobs:
           cp -R dist/web/. "$RUNNER_TEMP/site/app-edge/"
       - name: Check out preview ref
         if: steps.meta.outputs.preview_ref != ''
+        env:
+          PREVIEW_REF: ${{ steps.meta.outputs.preview_ref }}
         run: |
           set -euo pipefail
-          git fetch --depth 1 origin "${{ steps.meta.outputs.preview_ref }}"
+          git fetch --depth 1 origin "$PREVIEW_REF"
           git checkout FETCH_HEAD
       - name: Build app-preview
         if: steps.meta.outputs.preview_ref != ''
@@ -189,10 +192,12 @@ jobs:
         run: trunk build --release --public-url ./
       - name: Save app-preview
         if: steps.meta.outputs.preview_ref != ''
+        env:
+          PREVIEW_REF: ${{ steps.meta.outputs.preview_ref }}
         run: |
           mkdir -p "$RUNNER_TEMP/site/app-preview"
           cp -R dist/web/. "$RUNNER_TEMP/site/app-preview/"
-          printf '%s\n' "${{ steps.meta.outputs.preview_ref }}" >"$RUNNER_TEMP/site/app-preview/BUILT_FROM_REF.txt"
+          printf '%s\n' "$PREVIEW_REF" >"$RUNNER_TEMP/site/app-preview/BUILT_FROM_REF.txt"
       - name: Placeholder for app-preview
         if: steps.meta.outputs.preview_ref == ''
         run: |

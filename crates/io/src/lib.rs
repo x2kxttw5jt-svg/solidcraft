@@ -1735,7 +1735,7 @@ fn export_step_bodies(
     let header = step_header(format!("{name}.step"), meta);
     let exported: Vec<_> =
         bodies.iter().map(|b| solidcraft_kernel::ExportBody { name: b.name.clone(), body: &b.body, color: b.body.color() }).collect();
-    let wire_curves = state.zip(doc).map(|(st, d)| step_wire::export_wire_curves(st, d, include_curves, 0)).transpose()?.unwrap_or_default();
+    let wire_curves = state.zip(doc).map(|(st, d)| step_wire::export_wire_curves(st, d, include_curves, None)).transpose()?.unwrap_or_default();
     let Some(names) = names else {
         let bytes = if wire_curves.is_empty() {
             solidcraft_kernel::step_export_bodies(&exported, &header)?.into_bytes()
@@ -2295,7 +2295,7 @@ pub fn step_assembly(doc: &Document, local: &ModelState, name: &str) -> Result<(
     let mut products = vec![ExportProduct {
         name: doc.name.clone(),
         bodies: Vec::new(),
-        wire_curves: step_wire::export_wire_curves(local, doc, include_curves, 0)?,
+        wire_curves: step_wire::export_wire_curves(local, doc, include_curves, Some(0))?,
         children: Vec::new(),
     }];
     for c in &doc.components {
@@ -2303,7 +2303,7 @@ pub fn step_assembly(doc: &Document, local: &ModelState, name: &str) -> Result<(
         products.push(ExportProduct {
             name: c.name.clone(),
             bodies: Vec::new(),
-            wire_curves: step_wire::export_wire_curves(local, doc, include_curves, c.id)?,
+            wire_curves: step_wire::export_wire_curves(local, doc, include_curves, Some(c.id))?,
             children: Vec::new(),
         });
     }

@@ -6,4 +6,3 @@
 //! control line type and width in the viewport; see [`curve-line-style`](curve-line-style.rs). An
 //! older design has none of these, and reads as it did. A build that does not know this
 //! change warns that the file is newer, opens what it can read and keeps the rest.
-

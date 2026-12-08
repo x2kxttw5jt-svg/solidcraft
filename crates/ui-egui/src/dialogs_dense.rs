@@ -827,6 +827,10 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Construct { command: "construct.coordinate_system", .. }) {
         crate::coordinate_system_dialog::render_picks(app, d, host, &app.session);
+    } else if matches!(d.kind, Kind::Construct { command: "curve.helix", .. }) {
+        let range = 0..d.inputs.len();
+        picks_range(host, d, &app.session, range, PickLayout::Group);
+        crate::helix_fields::rows(d, host, &app.session);
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
@@ -1930,7 +1934,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             pattern_skip_group(app, d, host);
         }
         Kind::PointPattern { orientation } => {
-            render(host, [Field::choice("point_csys_orientation", "Orientation", orientation, &["Keep original", "Align to target CSYS"])]);
+            render(host, [Field::choice("point_csys_orientation", "Orientation", orientation, &["Keep original", "Turn to each coordinate system"])]);
             pattern_skip_group(app, d, host);
         }
         Kind::ScaleInk { factor, .. } => {
@@ -2420,7 +2424,7 @@ fn measure_rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) {
     if (*save_param || editing) && !*spacing {
         if editing {
             let param_label = solidcraft_ui_text::tr_label("ui.measure_feature.parameter_name");
-            render(host, [Field::value("measure_param_name", param_label.as_ref(), param_name.as_str())]);
+            render(host, [Field::value("measure_param_name", param_label, param_name.as_str())]);
         } else {
             render(
                 host,
@@ -2695,7 +2699,6 @@ mod tests {
             "center_distance":10,"center_from":[0,0,0],"center_to":[10,0,0],
             "max":16,"max_from":[0,0,0],"max_to":[16,0,0]});
             let draw = |shown: &mut Option<Shown>, result: &Value, events| {
-                let dual = dual;
                 solidcraft_ui_registry::clear_handles();
                 solidcraft_ui_kit::test_support::raw_frame(
                     &h.ctx,

@@ -24,7 +24,7 @@ use crate::schema::features::{
     OffsetPlaneParams, PipeParams, PlaneAtAngleParams, PressPullParams, PressPullResult, RevolveParams, ScaleParams, ShellParams, SphereParams,
     TorusParams, WedgeParams,
 };
-use crate::schema::features::{PatternCircularParams, PatternPathParams, PatternRectangularParams, PatternResult};
+use crate::schema::features::{PatternCircularParams, PatternPathParams, PatternPointParams, PatternRectangularParams, PatternResult};
 use crate::schema::features::{ThreadFeatureResult, ThreadParams};
 use crate::schema::inspect::ModelThread;
 use crate::schema::split::{SplitBodyParams, SplitFaceParams};
@@ -53,6 +53,7 @@ const SPLIT_BODY_CONTRACT: TypedContract<SplitBodyParams> = TypedContract::new()
 const PATTERN_CIRCULAR_CONTRACT: TypedContract<PatternCircularParams> = TypedContract::new();
 const PATTERN_RECTANGULAR_CONTRACT: TypedContract<PatternRectangularParams> = TypedContract::new();
 const PATTERN_PATH_CONTRACT: TypedContract<PatternPathParams> = TypedContract::new();
+const PATTERN_POINT_CONTRACT: TypedContract<PatternPointParams> = TypedContract::new();
 const PRESS_PULL_CONTRACT: TypedContract<PressPullParams> = TypedContract::new();
 const MOVE_CONTRACT: TypedContract<MoveParams> = TypedContract::new();
 const DELETE_FACE_CONTRACT: TypedContract<DeleteFaceParams> = TypedContract::new();
@@ -324,13 +325,14 @@ pub static COMMANDS: &[CommandSpec] = &[
             "join?: bool (join the bodies copied from and their copies where they touch or overlap; copies that touch nothing stay bodies of their own; default false); ",
             "skip?: [instance numbers] omits whole placements; skip_members?: [[instance, feature name or ID, zero-based member]] omits individual openings (features and bodies only; 1 is the original and always stays, 2 is the first copy). Saved placement steps and stable member identities can be sent back unchanged",
         )),
-    CommandSpec::new("solid.pattern.point_csys", "Pattern by Point / CSYS", crate::checked!("solid.pattern.point_csys", pattern_point_csys)).begins_edit()
+    CommandSpec::new("solid.pattern.point_csys", "Pattern on Points", crate::checked!("solid.pattern.point_csys", pattern_point_csys)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("pattern_rect")
+        .contract(&PATTERN_POINT_CONTRACT)
         .output(output_schema_for::<PatternResult>)
         .params(concat!(
             "features: [names] | bodies: [names]; ",
-            "locations: [point or coordinate-system references] (at least two; the original stays at the seed, copies go to the rest); ",
+            "locations: [point or coordinate-system references] (at least two: the first is where the original is taken from, a copy goes to each of the rest, keeping the original's relation to the first); ",
             "orientation?: keep_original (default) | align_to_target_csys (turn each copy to match a target coordinate system); ",
             "skip?: [instance numbers]; skip_members?: [[instance, feature, member]]",
         )),
@@ -7613,10 +7615,16 @@ fn edge_chain_options_param(p: &Value) -> solidcraft_doc::EdgeChainOptions {
     }
 }
 
+/// The most "chain between" pairs one call may give.
+const MAX_CHAIN_BETWEEN: usize = 1000;
+
 fn curve_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::CurveChainBetween>> {
     let Some(arr) = p.get("edge_chain_between").and_then(Value::as_array) else {
         return Ok(Vec::new());
     };
+    if arr.len() > MAX_CHAIN_BETWEEN {
+        return Err(bad(cmd, format!("`edge_chain_between` takes at most {MAX_CHAIN_BETWEEN} pairs")));
+    }
     arr.iter()
         .enumerate()
         .map(|(i, v)| {
@@ -7629,6 +7637,9 @@ fn face_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::
     let Some(arr) = p.get("face_chain_between").and_then(Value::as_array) else {
         return Ok(Vec::new());
     };
+    if arr.len() > MAX_CHAIN_BETWEEN {
+        return Err(bad(cmd, format!("`face_chain_between` takes at most {MAX_CHAIN_BETWEEN} pairs")));
+    }
     arr.iter()
         .enumerate()
         .map(|(i, v)| {

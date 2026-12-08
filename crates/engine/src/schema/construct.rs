@@ -8,7 +8,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::types::{AngleExpr, ConstructionCommon, GeoRefParam, NumberExpr, PlaneCommon, Point3, feature_common, present};
+use super::types::{AngleExpr, ConstructionCommon, GeoRefParam, LengthExpr, NumberExpr, PlaneCommon, Point3, feature_common, present};
 
 /// Add a construction axis along the axis of a cylinder, cone or torus face, or of a circular
 /// edge.
@@ -381,23 +381,109 @@ pub enum FrameDirection {
 /// changes nothing before it. Its origin, X/Y/Z axes and XY/XZ/YZ planes are datums: a sketch
 /// plane (`CS1` or `CS1/XZ`), a joint side (`CS1` is the whole frame), a construction input, or
 /// the frame an export is written in. Hidden until shown in the Browser.
+/// How a coordinate system is defined. Each takes the fields its name lists; without `method`
+/// a call gives `origin` with optional `z` and `x` (the `z_axis_x_axis_origin` method).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoordinateSystemMethod {
+    /// From `selection`: a point for the origin, a line for X, a plane for Z.
+    Inferred,
+    /// `translate` and `rotate` from `reference` (the world without one).
+    Dynamic,
+    /// `translate` and `rotate` from `reference` (the world without one).
+    OffsetCsys,
+    /// `origin`, X toward `x_point`, Y toward `y_point`.
+    OriginXPointYPoint,
+    /// `origin`, `x_axis`, `y_axis` (made square to X), with `x_flip` and `y_flip`.
+    XAxisYAxisOrigin,
+    /// `origin`, `z`, `x` (made square to Z), with `z_flip` and `x_flip`.
+    ZAxisXAxisOrigin,
+    /// `origin`, `z`, `y` (made square to Z), with `z_flip` and `y_flip`.
+    ZAxisYAxisOrigin,
+    /// Z the normal of `plane`, X along `vector` (`vector_flip`), origin `origin` dropped onto the plane.
+    PlaneVector,
+    /// X and Y the normals of `x_plane` and `y_plane`, the origin where all three planes meet.
+    ThreePlanes,
+    /// The frame of `object`: another coordinate system, or a planar face.
+    ObjectCsys,
+    /// The active component's own axes at its origin.
+    Absolute,
+}
+
+/// Add a coordinate system (#14644): a frame of the active component, a history step that
+/// changes nothing before it. Its origin, X/Y/Z axes and XY/XZ/YZ planes are datums: a sketch
+/// plane (`CS1` or `CS1/XZ`), a joint side (`CS1` is the whole frame), a construction input, or
+/// the frame an export is written in. Hidden until shown in the Browser.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct CoordinateSystemParams {
+    /// How it is defined. Default: `origin` with optional `z` and `x`.
+    #[serde(default, deserialize_with = "present")]
+    pub method: Option<CoordinateSystemMethod>,
     /// Where its origin is.
-    pub origin: FrameOrigin,
+    #[serde(default, deserialize_with = "present")]
+    pub origin: Option<FrameOrigin>,
     /// Its Z axis. Default: the active component's Z.
     #[serde(default, deserialize_with = "present")]
     pub z: Option<FrameDirection>,
     /// Its X axis, laid square to Z. Default: the component's X (its Y when Z runs along X).
     #[serde(default, deserialize_with = "present")]
     pub x: Option<FrameDirection>,
+    /// Its Y axis (`z_axis_y_axis_origin`), laid square to Z.
+    #[serde(default, deserialize_with = "present")]
+    pub y: Option<FrameDirection>,
     /// Reverse Z (a face's normal points out of the body; an edge has no side of its own).
     #[serde(default, deserialize_with = "present")]
     pub z_flip: Option<bool>,
     /// Reverse X.
     #[serde(default, deserialize_with = "present")]
     pub x_flip: Option<bool>,
+    /// Reverse Y.
+    #[serde(default, deserialize_with = "present")]
+    pub y_flip: Option<bool>,
+    /// What `inferred` builds the frame from.
+    #[serde(default, deserialize_with = "present")]
+    pub selection: Option<Vec<GeoRefParam>>,
+    /// The point X runs toward (`origin_x_point_y_point`).
+    #[serde(default, deserialize_with = "present")]
+    pub x_point: Option<GeoRefParam>,
+    /// The point Y runs toward (`origin_x_point_y_point`).
+    #[serde(default, deserialize_with = "present")]
+    pub y_point: Option<GeoRefParam>,
+    /// The X axis (`x_axis_y_axis_origin`): a line, an edge or an axis.
+    #[serde(default, deserialize_with = "present")]
+    pub x_axis: Option<GeoRefParam>,
+    /// The Y axis (`x_axis_y_axis_origin`).
+    #[serde(default, deserialize_with = "present")]
+    pub y_axis: Option<GeoRefParam>,
+    /// The plane whose normal is Z (`plane_vector`).
+    #[serde(default, deserialize_with = "present")]
+    pub plane: Option<GeoRefParam>,
+    /// The direction of X (`plane_vector`).
+    #[serde(default, deserialize_with = "present")]
+    pub vector: Option<GeoRefParam>,
+    /// Reverse `vector`.
+    #[serde(default, deserialize_with = "present")]
+    pub vector_flip: Option<bool>,
+    /// The planes of `three_planes`.
+    #[serde(default, deserialize_with = "present")]
+    pub x_plane: Option<GeoRefParam>,
+    #[serde(default, deserialize_with = "present")]
+    pub y_plane: Option<GeoRefParam>,
+    #[serde(default, deserialize_with = "present")]
+    pub z_plane: Option<GeoRefParam>,
+    /// The coordinate system or planar face `object_csys` takes its frame from.
+    #[serde(default, deserialize_with = "present")]
+    pub object: Option<GeoRefParam>,
+    /// The coordinate system an offset is from, by name (`dynamic`, `offset_csys`).
+    #[serde(default, deserialize_with = "present")]
+    pub reference: Option<String>,
+    /// The offset along the reference's X, Y and Z.
+    #[serde(default, deserialize_with = "present")]
+    pub translate: Option<[LengthExpr; 3]>,
+    /// The turns about the reference's X, then Y, then Z.
+    #[serde(default, deserialize_with = "present")]
+    pub rotate: Option<[AngleExpr; 3]>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
 }

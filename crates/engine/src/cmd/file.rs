@@ -884,7 +884,12 @@ fn add_read_step(
     if placed.component != active_before {
         s.execute("component.activate", &json!({"component": placed.component}))?;
     }
-    for curve in &sf.import.wire_curves {
+    // Each curve is a feature: a file of very many is read up to a bound, the rest reported.
+    const MAX_IMPORTED_CURVES: usize = 2000;
+    if sf.import.wire_curves.len() > MAX_IMPORTED_CURVES {
+        sf.warnings.push(format!("the file has {} free curves; the first {MAX_IMPORTED_CURVES} were imported", sf.import.wire_curves.len()));
+    }
+    for curve in sf.import.wire_curves.iter().take(MAX_IMPORTED_CURVES) {
         match solidcraft_io::step_wire::wire_curve_command(curve) {
             Some((cmd, params)) => {
                 if let Err(e) = s.execute(cmd, &params) {
@@ -4510,7 +4515,7 @@ fn export_to_stamped(
         // file the design's properties where the format has a place for them.
         let bytes;
         (bytes, warnings) = solidcraft_io::export_with_parts_noted(
-            &in_frame(s.doc.painted(&*s.world_state()?), frame)?,
+            &in_frame(&s.doc, s.doc.painted(&*s.world_state()?), frame)?,
             bodies,
             parts,
             format,
@@ -4613,11 +4618,20 @@ fn export_frame(s: &Session, p: &Value, cmd: &str) -> Result<Option<solidcraft_d
     solidcraft_doc::mat_inverse(&world).map(Some).ok_or_else(|| bad(cmd, format!("`{name}` is singular")))
 }
 
-/// The bodies as `frame` sees them: each moved by it (the world as it is without one).
-fn in_frame(mut st: solidcraft_doc::ModelState, frame: Option<solidcraft_doc::Mat>) -> Result<solidcraft_doc::ModelState> {
+/// The bodies and model curves as `frame` sees them: each moved by it (the world as it is
+/// without one). A curve stored in a component's frame is carried into the world first.
+fn in_frame(
+    doc: &solidcraft_doc::Document,
+    mut st: solidcraft_doc::ModelState,
+    frame: Option<solidcraft_doc::Mat>,
+) -> Result<solidcraft_doc::ModelState> {
     if let Some(m) = frame {
         for b in &mut st.bodies {
             b.body = solidcraft_kernel::transform_matrix(&b.body, m)?;
+        }
+        for c in &mut st.model_curves {
+            c.shape = c.shape.in_frame(doc, c.component, 0)?.mapped(|q| Ok(solidcraft_doc::apply_point(&m, q)))?;
+            c.component = 0;
         }
     }
     Ok(st)
@@ -4638,6 +4652,10 @@ fn assembly_in_frame(s: &Session, m: &solidcraft_doc::Mat) -> Result<(solidcraft
             b.body = solidcraft_kernel::transform_matrix(&b.body, solidcraft_doc::mat_mul(m, &offset))?;
             doc.body_offsets.remove(&b.name);
         }
+    }
+    // The design's own curves move with its own bodies; a component's move with its placement.
+    for c in st.model_curves.iter_mut().filter(|c| c.component == 0) {
+        c.shape = c.shape.mapped(|q| Ok(solidcraft_doc::apply_point(m, q)))?;
     }
     Ok((doc, st))
 }
@@ -5027,7 +5045,7 @@ fn export_sdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 fn export_obj(s: &Session, path: &str, bodies: &[String], quality: solidcraft_io::MeshQuality, frame: Option<solidcraft_doc::Mat>) -> Result<Value> {
     let mtl_path = std::path::Path::new(path).with_extension("mtl");
     let mtl_name = mtl_path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| String::from("model.mtl"));
-    let files = solidcraft_io::export_obj(&in_frame(s.doc.painted(&*s.world_state()?), frame)?, bodies, &mtl_name, quality)?;
+    let files = solidcraft_io::export_obj(&in_frame(&s.doc, s.doc.painted(&*s.world_state()?), frame)?, bodies, &mtl_name, quality)?;
     let mut targets: Vec<(String, &[u8])> = Vec::new();
     if !files.mtl.is_empty() {
         targets.push((mtl_path.to_string_lossy().to_string(), files.mtl.as_bytes()));

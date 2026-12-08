@@ -94,7 +94,8 @@ impl FeatureKind {
 
 impl crate::Document {
     /// Rename feature `old` to `new` where the design names it outside the features' own
-    /// references (`remap_refs`): sketch projections of a construction plane (#4353). The
+    /// references (`remap_refs`): sketch projections of a construction plane (#4353), and a
+    /// construction item's look. The
     /// features are the rename command's to change; feature references inside features are keyed
     /// by id since #1134 and follow a rename on their own.
     pub fn rename_feature_keys(&mut self, old: &str, new: &str) {
@@ -111,6 +112,10 @@ impl crate::Document {
                     }
                 }
             }
+        }
+        // A construction item's look is kept by its name, so it goes with the item.
+        if let Some(look) = self.appearances.construction.remove(old) {
+            self.appearances.construction.insert(new.to_string(), look);
         }
     }
 }

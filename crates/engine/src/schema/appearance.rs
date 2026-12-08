@@ -45,6 +45,10 @@ pub struct AppearanceAssignParams {
     /// Construction or origin points, by name.
     #[serde(default)]
     pub points: Option<StringList>,
+    /// Coordinate systems, by name: the colour tints the triad (a coordinate system keeps no
+    /// opacity of its own).
+    #[serde(default)]
+    pub coordinate_systems: Option<StringList>,
     /// Optional plane edge colour when `planes` is set: `"#rrggbb"` or `[r, g, b]`.
     #[serde(default)]
     pub edge_color: Option<ColorParam>,

@@ -40,10 +40,10 @@ pub(crate) fn work_plane(app: &SolveApp) -> Plane {
     if let Ok(Some(p)) = solidcraft_engine::view::open_sketch_plane(&app.session) {
         return p;
     }
-    if let Some(Sel::Plane { name }) = app.session.selection.iter().find(|s| matches!(s, Sel::Plane { .. })) {
-        if let Some(p) = plane_by_name(&app.session, name) {
-            return p;
-        }
+    if let Some(Sel::Plane { name }) = app.session.selection.iter().find(|s| matches!(s, Sel::Plane { .. }))
+        && let Some(p) = plane_by_name(&app.session, name)
+    {
+        return p;
     }
     let back = app.cam.back();
     if back.z.abs() > 1.0 - 1e-6 {

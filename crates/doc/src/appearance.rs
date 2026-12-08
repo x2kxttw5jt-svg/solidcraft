@@ -439,7 +439,13 @@ impl Document {
                 Ok(AppearanceChain { face: None, body: None, component: self.appearances.components.get(&id).cloned(), material })
             }
             AppearanceTarget::Construction(name) => Ok(AppearanceChain {
-                face: self.appearances.construction.get(name).map(construction_primary_look),
+                // A coordinate system keeps its tint on the feature itself.
+                face: self.appearances.construction.get(name).map(construction_primary_look).or_else(|| {
+                    self.find_feature(name).and_then(|f| match &f.kind {
+                        crate::FeatureKind::CoordinateSystem { color: Some(c), .. } => Some(Look::custom(*c, 1.0)),
+                        _ => None,
+                    })
+                }),
                 body: None,
                 component: None,
                 material: None,

@@ -369,6 +369,21 @@ pub fn resolve_datum_in(doc: &Document, st: Option<&ModelState>, d: &DatumRef, c
     Ok(resolve_datum(doc, st, d)?.placed(&inverse))
 }
 
+/// The whole frame a datum is an item of, as `ctx`'s component sees it: a coordinate system's
+/// origin and X and Y axes, or a placement origin's. Read from the frame's own O, X and Y items,
+/// so it follows the frame exactly as they do.
+pub(crate) fn datum_frame(ctx: &Ctx, datum: &DatumRef) -> Result<(Vec3, Vec3, Vec3)> {
+    let item = |item: DatumItem| resolve_datum_in(ctx.doc, Some(ctx.st), &DatumRef { item, ..datum.clone() }, ctx.component);
+    let axis = |i: DatumItem| match item(i)? {
+        ConstructGeom::Axis { dir, .. } => Ok(dir),
+        _ => Err(bad("the datum's frame has no axis".to_string())),
+    };
+    let ConstructGeom::Point(origin) = item(DatumItem::O)? else {
+        return Err(bad("the datum's frame has no origin".to_string()));
+    };
+    Ok((origin, axis(DatumItem::X)?, axis(DatumItem::Y)?))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Construct {
     pub feature: u64,

@@ -97,9 +97,13 @@ impl HelixGeometry {
     }
 }
 
+/// The most samples of one helix: `SAMPLES_PER_TURN` for each of the kernel's most turns, so a
+/// long helix is never drawn with fewer per turn than a short one.
+const MAX_SAMPLES: usize = SAMPLES_PER_TURN * (solidcraft_kernel::MAX_HELIX_TURNS as usize + 1);
+
 fn sample_count(turns: f64) -> usize {
     let t = turns.max(0.0);
-    (MIN_SAMPLES.max((t * SAMPLES_PER_TURN as f64).ceil() as usize)).min(4096)
+    (MIN_SAMPLES.max((t * SAMPLES_PER_TURN as f64).ceil() as usize)).min(MAX_SAMPLES)
 }
 
 /// Reads pitch / turns / height expressions; exactly two must be present.

@@ -7,7 +7,7 @@ use crate::selection::SelInput;
 use crate::tool_form::Field;
 use serde_json::{Value, json};
 
-/// Types in PR A (core). Dynamic and Offset CSYS come in a stacked follow-up.
+/// The ways a coordinate system can be defined, in the Type row's order.
 pub const TYPES: &[&str] = &[
     "Inferred",
     "Dynamic",
@@ -61,7 +61,7 @@ fn picks_for(method: usize) -> Option<(&'static str, &'static str, Vec<(&'static
     const FACES: u32 = crate::selection::FACES | PLANE;
     let rows = match method {
         INFERRED => vec![("Selection", POINT | LINE | FACES, "selection", true)],
-        DYNAMIC | OFFSET_CSYS => vec![("Reference CSYS (optional)", crate::selection::FEATURES, "reference_feature", false)],
+        DYNAMIC | OFFSET_CSYS => vec![("Reference coordinate system (optional)", crate::selection::FEATURES, "reference_feature", false)],
         ORIGIN_X_Y_POINTS => {
             vec![("Origin", POINT | FACES, "origin", false), ("X point", POINT, "x_point", false), ("Y point", POINT, "y_point", false)]
         }
@@ -87,6 +87,53 @@ fn picks_for(method: usize) -> Option<(&'static str, &'static str, Vec<(&'static
         _ => return None,
     };
     Some(("construct.coordinate_system", "cmd.construct.coordinate_system", rows))
+}
+
+/// A saved coordinate system back into its dialog: its type, its picks (each keeping its saved
+/// reference until a new pick replaces it), its flips and its offset.
+pub fn refill(s: &solidcraft_engine::Session, method: &solidcraft_engine::doc::csys::CsysMethod) -> Option<Dialog> {
+    use solidcraft_engine::doc::construct::GeoRef;
+    let saved = serde_json::to_value(method).ok()?;
+    let tag = saved.get("method").and_then(Value::as_str)?;
+    let id = (0..TYPES.len()).find(|&i| method_snake(i) == tag)?;
+    let mut d = start(id);
+    let keys = match &d.kind {
+        Kind::Construct { keys, .. } => keys.clone(),
+        _ => return None,
+    };
+    for (i, key) in keys.iter().enumerate() {
+        let field = if *key == "reference_feature" { "reference" } else { key };
+        let Some(v) = saved.get(field) else { continue };
+        let Some(input) = d.inputs.get_mut(i) else { continue };
+        if *key == "reference_feature" {
+            input.items =
+                v.as_str().and_then(|name| s.doc.find_feature(name)).map(|f| solidcraft_engine::Sel::Feature { id: f.id }).into_iter().collect();
+            continue;
+        }
+        if input.multi {
+            let refs: Vec<GeoRef> = serde_json::from_value(v.clone()).unwrap_or_default();
+            input.items = refs.iter().map(|g| crate::dialogs::point_pick(s, g)).collect();
+            continue;
+        }
+        if let Ok(g) = serde_json::from_value::<GeoRef>(v.clone()) {
+            input.items = crate::dialogs::saved_pick(s, &g).into_iter().collect();
+            d.extra.insert((*key).to_string(), v.clone());
+        }
+    }
+    for key in ["z_flip", "x_flip", "y_flip", "vector_flip"] {
+        if let Some(v) = saved.get(key) {
+            d.extra.insert(key.into(), v.clone());
+        }
+    }
+    let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+    for (field, names) in [("translate", ["tx", "ty", "tz"]), ("rotate", ["rx", "ry", "rz"])] {
+        if let Some(values) = saved.get(field).and_then(Value::as_array) {
+            for (name, v) in names.iter().zip(values) {
+                d.extra.insert((*name).into(), json!(text(v)));
+            }
+        }
+    }
+    Some(d)
 }
 
 pub fn start(method: usize) -> Dialog {
@@ -119,7 +166,7 @@ fn rebuild(d: &mut Dialog, method: usize) {
     d.active = 0;
 }
 
-pub fn type_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
+pub fn type_row(_app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
     if !matches!(&d.kind, Kind::Construct { command: "construct.coordinate_system", .. }) {
         return;
     }
@@ -130,14 +177,13 @@ pub fn type_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
         d.extra.insert("csys_type".into(), json!(ty));
         rebuild(d, ty);
         d.error = None;
-        let _ = app;
     }
-    if ty == Z_X_ORIGIN {
-        if let Kind::Construct { keys, .. } = &mut d.kind {
-            for (i, key) in keys.iter().enumerate() {
-                if matches!(*key, "z" | "x") && d.inputs.get_mut(i).is_some() {
-                    d.inputs[i].tip = Some("ui.csys_optional_axis_tip");
-                }
+    if ty == Z_X_ORIGIN
+        && let Kind::Construct { keys, .. } = &mut d.kind
+    {
+        for (i, key) in keys.iter().enumerate() {
+            if matches!(*key, "z" | "x") && d.inputs.get_mut(i).is_some() {
+                d.inputs[i].tip = Some("ui.csys_optional_axis_tip");
             }
         }
     }

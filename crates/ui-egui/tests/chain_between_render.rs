@@ -1,6 +1,5 @@
 //! Review PNG: Chain Between toggle on the fillet rule bar.
-#[path = "support/raster.rs"]
-mod raster;
+use crate::raster;
 
 use egui::vec2;
 use serde_json::json;

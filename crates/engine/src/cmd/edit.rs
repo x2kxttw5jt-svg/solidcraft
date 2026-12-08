@@ -722,10 +722,17 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     super::joints::delete_joints(s.doc_mut(), &joints);
+    let names_before: Vec<(u64, String)> = s.doc.features.iter().map(|f| (f.id, f.name.clone())).collect();
     let mut gone = Vec::new();
     for id in ids {
         if s.doc.feature(id).is_some() {
             gone.extend(s.doc_mut().delete_feature(id)?);
+        }
+    }
+    // A deleted construction item's look goes with it, so a later item of its name starts plain.
+    for (_, name) in names_before.iter().filter(|(id, _)| gone.contains(id)) {
+        if s.doc.find_feature(name).is_none() {
+            s.doc_mut().appearances.construction.remove(name);
         }
     }
     let gone_ids: std::collections::BTreeSet<u64> = gone.iter().copied().collect();

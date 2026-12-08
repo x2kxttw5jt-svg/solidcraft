@@ -32,8 +32,10 @@ fn zero_point_expr() -> PointExpr {
 
 /// How a coordinate system is defined. Serialized with `"method"`; older designs without it
 /// load as [`Self::ZAxisXAxisOrigin`] with `origin` / `z` / `x` fields only.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, solidcraft_derive::Walk)]
-#[serde(tag = "method", rename_all = "snake_case")]
+// `remote = "Self"` makes the derived (de)serializers inherent functions, so the trait impls at
+// the end of this file can add the legacy form without calling themselves.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, solidcraft_derive::Walk)]
+#[serde(remote = "Self", tag = "method", rename_all = "snake_case")]
 pub enum CsysMethod {
     /// Inferred: derive origin and axes from whatever geometry is selected (default for new CSYS).
     Inferred {
@@ -215,8 +217,9 @@ pub(crate) fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec
             let o = construct::point(ctx, origin)?;
             let zv = axis_or_dir(ctx, z, z_dir, *z_flip, "Z", Vec3::Z)?;
             let yv = axis_or_dir(ctx, y, y_dir, *y_flip, "Y", Vec3::Y)?;
-            let (xv, yv) = z_frame(zv, square_to(zv, yv, "Y")?, "Y")?;
-            Ok((o, xv, yv))
+            // The frame with its first axis along Y gives (Y, Z × Y); Z × Y is -X.
+            let (yv, neg_x) = z_frame(zv, square_to(zv, yv, "Y")?, "Y")?;
+            Ok((o, -neg_x, yv))
         }
         CsysMethod::PlaneVector { plane, vector, origin, vector_flip } => plane_vector(ctx, plane, vector, origin.as_ref(), *vector_flip),
         CsysMethod::ThreePlanes { x_plane, y_plane, z_plane } => three_planes(ctx, x_plane, y_plane, z_plane),
@@ -229,7 +232,30 @@ fn offset_from_reference(ctx: &Ctx, reference: &Option<crate::FeatureName>, offs
     let (o, x, y) = resolve_reference_frame(ctx, reference.as_ref())?;
     let t = eval_lengths(ctx, &offset.translate)?;
     let r = eval_angles(ctx, &offset.rotate)?;
-    mat_to_frame(&apply_reference_offset(&construct::frame_matrix(o, x, y), t, r))
+    offset_frame((o, x, y), t, r)
+}
+
+/// The frame `t` (mm, along the reference's axes) from the reference origin, its axes the
+/// reference's turned `r` (degrees, right-handed) about the reference's X, then Y, then Z.
+fn offset_frame((o, x, y): (Vec3, Vec3, Vec3), t: Vec3, r: Vec3) -> Result<(Vec3, Vec3, Vec3)> {
+    // The kernel's frame about Y with X second has X × Y, the reference Z, first.
+    let [z, _] = solidcraft_kernel::affine::frame_axes(arr(y), arr(x)).map_err(|_| invalid("the reference axes are parallel"))?;
+    let z = Vec3::from(z);
+    let mut turn = crate::IDENTITY;
+    for (axis, deg) in [([1.0, 0.0, 0.0], r.x), ([0.0, 1.0, 0.0], r.y), ([0.0, 0.0, 1.0], r.z)] {
+        if deg != 0.0 {
+            let step = solidcraft_kernel::affine::rotation([0.0; 3], axis, deg.to_radians()).map_err(|_| invalid("the rotation is not a number"))?;
+            turn = solidcraft_kernel::affine::then(&turn, &step).map_err(|_| invalid("the rotation is not a number"))?;
+        }
+    }
+    // Local directions under the turn, then carried into the reference frame.
+    let to_world = |l: [f64; 3]| x * l[0] + y * l[1] + z * l[2];
+    let lx = solidcraft_kernel::affine::apply_point(&turn, [1.0, 0.0, 0.0]);
+    let ly = solidcraft_kernel::affine::apply_point(&turn, [0.0, 1.0, 0.0]);
+    let origin = o + to_world(arr(t));
+    let xv = unit(to_world(lx)).ok_or_else(|| invalid("the X axis has no length"))?;
+    let yv = unit(to_world(ly)).ok_or_else(|| invalid("the Y axis has no length"))?;
+    Ok((origin, xv, yv))
 }
 
 fn resolve_reference_frame(ctx: &Ctx, reference: Option<&crate::FeatureName>) -> Result<(Vec3, Vec3, Vec3)> {
@@ -270,34 +296,6 @@ fn mat_to_frame(m: &crate::Mat) -> Result<(Vec3, Vec3, Vec3)> {
     let x = unit(x).ok_or_else(|| invalid("the X axis has no length"))?;
     let y = unit(y).ok_or_else(|| invalid("the Y axis has no length"))?;
     Ok((o, x, y))
-}
-
-/// Apply `t` (mm) and `r` (degrees about reference X, Y, Z) in the reference frame, on the right of `base`.
-fn apply_reference_offset(base: &crate::Mat, t: Vec3, r: Vec3) -> crate::Mat {
-    let x = Vec3::new(base[0][0], base[0][1], base[0][2]);
-    let y = Vec3::new(base[1][0], base[1][1], base[1][2]);
-    let z = Vec3::new(base[2][0], base[2][1], base[2][2]);
-    let mut local = crate::IDENTITY;
-    for (axis, deg) in [(x, r.x), (y, r.y), (z, r.z)] {
-        if deg.abs() > 1e-12
-            && let Some(turn) = rotate_4x4(axis, deg.to_radians())
-        {
-            local = crate::mat_mul(&local, &turn);
-        }
-    }
-    local = crate::mat_mul(&local, &translate_4x4(t));
-    crate::mat_mul(base, &local)
-}
-
-fn translate_4x4(t: Vec3) -> crate::Mat {
-    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [t.x, t.y, t.z, 1.0]]
-}
-
-/// The turn by `ang` radians about `axis` through the origin, as [`crate::mat_mul`] composes it
-/// here: the kernel's turn by `-ang`, whose rows are the turn's own transposed (the order this
-/// offset has always applied its turns in). `None` for an axis of no length.
-fn rotate_4x4(axis: Vec3, ang: f64) -> Option<crate::Mat> {
-    solidcraft_kernel::affine::rotation([0.0; 3], arr(axis), -ang).ok()
 }
 
 fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
@@ -359,7 +357,11 @@ fn three_planes(ctx: &Ctx, xa: &GeoRef, ya: &GeoRef, za: &GeoRef) -> Result<(Vec
     let xv = plane_normal(ctx, xa, "first plane")?;
     // The second normal square to the first: unit and square, so the third axis is sound.
     let yv = square_to(xv, plane_normal(ctx, ya, "second plane")?, "second plane")?;
-    Ok((o, xv, yv))
+    // Z is X × Y; when the third normal points the other way, Y turns over so Z follows it.
+    let zn = plane_normal(ctx, za, "third plane")?;
+    let [z, _] = solidcraft_kernel::affine::frame_axes(arr(yv), arr(xv)).map_err(|_| invalid("the first two planes are parallel"))?;
+    let along = solidcraft_kernel::direction_cosine(z, arr(zn)).unwrap_or(1.0);
+    Ok((o, xv, if along < 0.0 { -yv } else { yv }))
 }
 
 fn plane_normal(ctx: &Ctx, g: &GeoRef, label: &str) -> Result<Vec3> {
@@ -375,10 +377,7 @@ fn axis_or_dir(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, w
 
 fn object_csys(ctx: &Ctx, object: &GeoRef) -> Result<(Vec3, Vec3, Vec3)> {
     if let GeoRef::Datum { datum } = object {
-        if let construct::ConstructGeom::Frame { origin, x, y } = construct::resolve_datum(ctx.doc, Some(ctx.st), datum)? {
-            return Ok((origin, x, y));
-        }
-        return Err(invalid("the datum is not a coordinate system"));
+        return construct::datum_frame(ctx, datum);
     }
     if let Ok(pl) = construct::plane(ctx, object) {
         let zv = unit(pl.normal()).ok_or_else(|| invalid("face has no normal"))?;
@@ -449,11 +448,17 @@ fn invalid(msg: &str) -> DocError {
     DocError::Invalid(msg.into())
 }
 
+impl serde::Serialize for CsysMethod {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        CsysMethod::serialize(self, serializer)
+    }
+}
+
 impl<'de> serde::Deserialize<'de> for CsysMethod {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let v = serde_json::Value::deserialize(deserializer)?;
         if v.get("method").is_some() {
-            return serde_json::from_value(v).map_err(serde::de::Error::custom);
+            return CsysMethod::deserialize(v).map_err(serde::de::Error::custom);
         }
         if v.get("origin").is_some() {
             let legacy: LegacyCoordinateSystem = serde_json::from_value(v).map_err(serde::de::Error::custom)?;
@@ -483,5 +488,51 @@ struct LegacyCoordinateSystem {
 impl From<LegacyCoordinateSystem> for CsysMethod {
     fn from(l: LegacyCoordinateSystem) -> Self {
         CsysMethod::ZAxisXAxisOrigin { origin: l.origin, z: l.z, z_dir: l.z_dir, z_flip: l.z_flip, x: l.x, x_dir: l.x_dir, x_flip: l.x_flip }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Vec3, b: Vec3) -> bool {
+        (a - b).length() < 1e-9
+    }
+
+    /// A saved method reads back as itself, and a design without `method` reads as the old shape.
+    #[test]
+    fn a_saved_method_reads_back() {
+        let methods = [
+            CsysMethod::Absolute,
+            CsysMethod::default(),
+            CsysMethod::OffsetCsys {
+                reference: Some("Base".into()),
+                offset: CsysOffsetValues { translate: crate::point_expr(Vec3::new(1.0, 2.0, 3.0)), rotate: zero_point_expr() },
+            },
+        ];
+        for m in methods {
+            let text = serde_json::to_string(&m).unwrap();
+            assert!(text.contains("\"method\""), "{text}");
+            let back: CsysMethod = serde_json::from_str(&text).unwrap();
+            assert_eq!(back, m);
+        }
+        let origin = serde_json::to_value(GeoRef::Point { p: Vec3::new(1.0, 2.0, 3.0) }).unwrap();
+        let legacy: CsysMethod = serde_json::from_value(serde_json::json!({ "origin": origin })).unwrap();
+        assert!(matches!(legacy, CsysMethod::ZAxisXAxisOrigin { .. }), "{legacy:?}");
+    }
+
+    /// The offset moves along the reference's axes and turns right-handed about them, a turned
+    /// reference included.
+    #[test]
+    fn an_offset_moves_then_turns_in_the_reference() {
+        let world = (Vec3::ZERO, Vec3::X, Vec3::Y);
+        let (o, x, y) = offset_frame(world, Vec3::new(0.0, 20.0, 0.0), Vec3::new(0.0, 0.0, 90.0)).unwrap();
+        assert!(close(o, Vec3::new(0.0, 20.0, 0.0)) && close(x, Vec3::Y) && close(y, -Vec3::X), "{o:?} {x:?} {y:?}");
+        let (_, x, y) = offset_frame(world, Vec3::ZERO, Vec3::new(90.0, 0.0, 0.0)).unwrap();
+        assert!(close(x, Vec3::X) && close(y, Vec3::Z), "{x:?} {y:?}");
+        // A reference at (5, 0, 0) with X along world Y: 10 along its X is 10 along world Y.
+        let turned = (Vec3::new(5.0, 0.0, 0.0), Vec3::Y, -Vec3::X);
+        let (o, x, y) = offset_frame(turned, Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 90.0)).unwrap();
+        assert!(close(o, Vec3::new(5.0, 10.0, 0.0)) && close(x, -Vec3::X) && close(y, -Vec3::Y), "{o:?} {x:?} {y:?}");
     }
 }

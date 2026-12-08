@@ -138,6 +138,7 @@ pub fn read_wire_entries(ex: &Exchange, item: u64, units: Units) -> R<Vec<WireCu
         let mut out = Vec::new();
         for c in curves {
             let id = c.as_ref_id().ok_or("curve set element")?;
+            // A curve that can't be read is left out; the set's other curves still come in.
             if let Ok(Some(w)) = read_single(&mut reader, ex, id) {
                 out.push(WireCurveEntry { entity_id: id, curve: w });
             }
@@ -329,6 +330,14 @@ fn angle_delta(a: f64, b: f64) -> f64 {
 }
 
 fn bspline_to_spline(b: &BSplineCurve) -> Option<WireShape> {
+    // Cubic spans end to end (every inner knot of multiplicity three, as `bezier_spans_bspline`
+    // writes a spline): the points at the knots are the spline's own fit points, so the curve
+    // comes back as it was written.
+    let inner = b.multiplicities.get(1..b.multiplicities.len().saturating_sub(1)).unwrap_or_default();
+    if b.degree == 3 && b.weights.is_none() && (3..=MAX_POLYLINE_POINTS).contains(&b.knots.len()) && inner.iter().all(|m| *m == 3) {
+        let fit = b.knots.iter().map(|t| b.point(*t)).collect::<Option<Vec<_>>>()?;
+        return Some(WireShape::Spline { fit });
+    }
     let (lo, hi) = b.domain()?;
     let n = b.points.len().clamp(3, 64);
     let mut fit = Vec::with_capacity(n);
@@ -487,6 +496,36 @@ fn spline_to_bspline(fit: &[P3]) -> R<BSplineCurve> {
     Ok(BSplineCurve {
         degree,
         points: fit.to_vec(),
+        weights: None,
+        knots,
+        multiplicities,
+        form: CurveForm::Unspecified,
+        closed: Logical::False,
+        self_intersect: Logical::Unknown,
+        knot_spec: KnotSpec::Unspecified,
+    })
+}
+
+/// Cubic Bezier spans laid end to end as one B-spline that is exactly those spans: each joint
+/// between two spans a knot of multiplicity three, the spans one knot step each.
+pub fn bezier_spans_bspline(spans: &[[P3; 4]]) -> R<BSplineCurve> {
+    let Some(first) = spans.first() else {
+        return Err("a spline needs at least one span".into());
+    };
+    if !spans.iter().flatten().flatten().all(|c| c.is_finite()) {
+        return Err("a spline's spans must be finite".into());
+    }
+    let mut points = first.to_vec();
+    for span in &spans[1..] {
+        points.extend_from_slice(&span[1..]);
+    }
+    let knots = (0..=spans.len()).map(|i| i as f64).collect();
+    let mut multiplicities = vec![4];
+    multiplicities.extend(std::iter::repeat_n(3, spans.len() - 1));
+    multiplicities.push(4);
+    Ok(BSplineCurve {
+        degree: 3,
+        points,
         weights: None,
         knots,
         multiplicities,

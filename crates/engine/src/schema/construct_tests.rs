@@ -20,7 +20,36 @@ fn schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<AxisTwoPointsParams>(), &["a", "b", "name", "participants"]);
     assert_keys(input_schema_for::<AxisEdgeParams>(), &["edge", "name", "participants"]);
     assert_keys(input_schema_for::<PointVertexParams>(), &["name", "participants", "point"]);
-    assert_keys(input_schema_for::<CoordinateSystemParams>(), &["name", "origin", "participants", "x", "x_flip", "z", "z_flip"]);
+    assert_keys(
+        input_schema_for::<CoordinateSystemParams>(),
+        &[
+            "method",
+            "name",
+            "object",
+            "origin",
+            "participants",
+            "plane",
+            "reference",
+            "rotate",
+            "selection",
+            "translate",
+            "vector",
+            "vector_flip",
+            "x",
+            "x_axis",
+            "x_flip",
+            "x_plane",
+            "x_point",
+            "y",
+            "y_axis",
+            "y_flip",
+            "y_plane",
+            "y_point",
+            "z",
+            "z_flip",
+            "z_plane",
+        ],
+    );
     assert_keys(input_schema_for::<PointTwoEdgesParams>(), &["a", "b", "name", "participants"]);
     assert_keys(input_schema_for::<PointThreePlanesParams>(), &["a", "b", "c", "name", "participants"]);
     assert_keys(input_schema_for::<PointCenterParams>(), &["name", "of", "participants"]);

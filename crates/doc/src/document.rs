@@ -5359,7 +5359,7 @@ pub enum PatternKind {
     },
 }
 
-/// Whether patterned instances keep their orientation or take each target CSYS.
+/// Whether patterned instances keep their orientation or turn to each target coordinate system.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(rename_all = "snake_case")]
 pub enum PointPatternOrientation {
@@ -6808,7 +6808,7 @@ pub struct Document {
     pub certify_geometry: bool,
     /// Largest allowed deviation when a model helix is written to STEP as a fitted B-spline (mm).
     /// When absent, [`crate::curve_helix::DEFAULT_HELIX_STEP_FIT_MM`] is used.
-    #[serde(default, skip_serializing_if = "is_default_helix_step_fit")]
+    #[serde(default = "default_helix_step_fit", skip_serializing_if = "is_default_helix_step_fit")]
     pub helix_step_fit_tolerance_mm: f64,
     /// The kernel route the design was last saved on, when it was not all solidcore
     /// ([`crate::kernel_stamp`], `format/pending/design-kernel-route.rs`): left out otherwise, so
@@ -7280,6 +7280,10 @@ fn default_format() -> String {
 }
 fn default_units() -> String {
     "mm".into()
+}
+
+fn default_helix_step_fit() -> f64 {
+    crate::curve_helix::DEFAULT_HELIX_STEP_FIT_MM
 }
 
 fn is_default_helix_step_fit(t: &f64) -> bool {

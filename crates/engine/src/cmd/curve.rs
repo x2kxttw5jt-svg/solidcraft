@@ -14,7 +14,7 @@ use super::construct::geo;
 use super::features::add_feature;
 use crate::cmd::inspect::color_param;
 use crate::params::bad;
-use crate::schema::curve::{ArcParams, CurveColorResult, HelixParams, LineParams, SplineParams};
+use crate::schema::curve::{ArcParams, CurveColorParams, CurveColorResult, HelixParams, LineParams, SplineParams};
 use crate::schema::features::FeatureResult;
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Session};
@@ -23,6 +23,7 @@ const LINE_CONTRACT: TypedContract<LineParams> = TypedContract::new();
 const SPLINE_CONTRACT: TypedContract<SplineParams> = TypedContract::new();
 const ARC_CONTRACT: TypedContract<ArcParams> = TypedContract::new();
 const HELIX_CONTRACT: TypedContract<HelixParams> = TypedContract::new();
+const SET_COLOR_CONTRACT: TypedContract<CurveColorParams> = TypedContract::new();
 
 const POINT: &str = "vertex, construction point, sketch point or {point: [x, y, z]}";
 
@@ -60,6 +61,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("curve.set_color", "Curve Color", crate::checked!("curve.set_color", set_color))
         .at("SOLID", "CONSTRUCT")
         .icon("construction")
+        .contract(&SET_COLOR_CONTRACT)
         .output(output_schema_for::<CurveColorResult>)
         .params("feature?: name or id; features?: [names or ids] (one model curve or several); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to reset to the default model-curve colour; line_style?: solid|dashed|dotted|center|phantom|hidden or null to reset; stroke_weight?: thin|normal|thick, a pixel width, or null to reset."),
 ];
@@ -150,27 +152,32 @@ fn helix(s: &mut Session, p: &Value) -> Result<Value> {
     if axis_ref.is_none() && axis_point.is_none() {
         return Err(bad(cmd, "`axis_ref` or `axis_point` is required"));
     }
-    let radius = p.get("radius").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`radius` is required (a length expression)"))?;
-    let pitch = optional_expr(p.get("pitch"));
-    let turns = optional_expr(p.get("turns"));
-    let height = optional_expr(p.get("height"));
+    let radius = optional_expr(p.get("radius"), cmd, "radius")?.ok_or_else(|| bad(cmd, "`radius` is required (a length expression)"))?;
+    let pitch = optional_expr(p.get("pitch"), cmd, "pitch")?;
+    let turns = optional_expr(p.get("turns"), cmd, "turns")?;
+    let height = optional_expr(p.get("height"), cmd, "height")?;
     let count = [pitch.as_ref(), turns.as_ref(), height.as_ref()].iter().filter(|v| v.is_some()).count();
     if count != 2 {
         return Err(bad(cmd, "exactly two of `pitch`, `turns` and `height` are required"));
     }
-    let clockwise = p.get("clockwise").and_then(Value::as_bool).unwrap_or(false);
-    let start_angle = optional_expr(p.get("start_angle"));
-    let def = ModelCurveDef::Helix { base, axis_ref, axis_point, radius: Expr::new(radius), pitch, turns, height, clockwise, start_angle };
+    let clockwise = match p.get("clockwise") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad(cmd, "`clockwise` must be true or false")),
+    };
+    let start_angle = optional_expr(p.get("start_angle"), cmd, "start_angle")?;
+    let def = ModelCurveDef::Helix { base, axis_ref, axis_point, radius, pitch, turns, height, clockwise, start_angle };
     add_feature(s, p, merge_color_on_create(p, cmd, def)?)
 }
 
-fn optional_expr(v: Option<&Value>) -> Option<Expr> {
-    v.and_then(|v| match v {
-        Value::Null => None,
-        Value::String(s) => Some(Expr::new(s.clone())),
-        Value::Number(n) => Some(Expr::new(n.to_string())),
-        _ => None,
-    })
+/// An expression given as text or a number; absent or null is none, anything else refused.
+fn optional_expr(v: Option<&Value>, cmd: &str, key: &str) -> Result<Option<Expr>> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(Expr::new(s.clone()))),
+        Some(Value::Number(n)) => Ok(Some(Expr::new(n.to_string()))),
+        Some(_) => Err(bad(cmd, format!("`{key}` must be an expression or a number"))),
+    }
 }
 
 fn model_curve_feature_ids(s: &Session, cmd: &str, p: &Value) -> Result<Vec<u64>> {

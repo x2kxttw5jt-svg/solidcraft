@@ -64,8 +64,12 @@ impl ModelCurveDef {
             ModelCurveDef::Line { start, end } => vec![start, end],
             ModelCurveDef::Spline { points } => points.iter().collect(),
             ModelCurveDef::Arc { start, through, end } => vec![start, through, end],
-            ModelCurveDef::Helix { base, axis_point, .. } => {
+            ModelCurveDef::Helix { base, axis_ref, axis_point, .. } => {
                 let mut v = vec![base];
+                // An axis on a model edge or face is a reference too, for naming and repair.
+                if let Some(crate::AxisRef::Model { geo }) = axis_ref {
+                    v.push(geo);
+                }
                 if let Some(p) = axis_point {
                     v.push(p);
                 }
@@ -79,8 +83,11 @@ impl ModelCurveDef {
             ModelCurveDef::Line { start, end } => vec![start, end],
             ModelCurveDef::Spline { points } => points.iter_mut().collect(),
             ModelCurveDef::Arc { start, through, end } => vec![start, through, end],
-            ModelCurveDef::Helix { base, axis_point, .. } => {
+            ModelCurveDef::Helix { base, axis_ref, axis_point, .. } => {
                 let mut v = vec![base];
+                if let Some(crate::AxisRef::Model { geo }) = axis_ref {
+                    v.push(geo);
+                }
                 if let Some(p) = axis_point {
                     v.push(p);
                 }
@@ -155,32 +162,28 @@ pub enum CurveShape {
 impl CurveShape {
     /// The shape in `to`'s frame. `from` is the frame the points are stored in.
     pub fn in_frame(&self, doc: &Document, from: u64, to: u64) -> Result<CurveShape> {
-        let p = |q| point_in_frame(doc, from, to, q);
+        self.mapped(|q| point_in_frame(doc, from, to, q))
+    }
+
+    /// The shape with each of its points carried by `p` (a rigid placement): a helix's axis and
+    /// start direction carried as the points their tips are.
+    pub fn mapped(&self, p: impl Fn(Vec3) -> Result<Vec3>) -> Result<CurveShape> {
         Ok(match self {
             CurveShape::Line { a, b } => CurveShape::Line { a: p(*a)?, b: p(*b)? },
-            CurveShape::Spline { fit } => CurveShape::Spline { fit: fit.iter().copied().map(p).collect::<Result<_>>()? },
+            CurveShape::Spline { fit } => CurveShape::Spline { fit: fit.iter().copied().map(&p).collect::<Result<_>>()? },
             CurveShape::Arc { a, b, c } => CurveShape::Arc { a: p(*a)?, b: p(*b)?, c: p(*c)? },
             CurveShape::Helix { geom } => {
                 let axis_origin = p(geom.axis_origin)?;
-                let axis_tip = p(Vec3::new(geom.axis_origin.x + geom.axis.x, geom.axis_origin.y + geom.axis.y, geom.axis_origin.z + geom.axis.z))?;
-                let x_tip = p(Vec3::new(geom.axis_origin.x + geom.x_ref.x, geom.axis_origin.y + geom.x_ref.y, geom.axis_origin.z + geom.x_ref.z))?;
-                let sub = |a: Vec3, b: Vec3| Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z);
-                let norm = |v: Vec3| {
-                    let l = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-                    if l > 1e-12 { Ok(Vec3::new(v.x / l, v.y / l, v.z / l)) } else { Err(DocError::Invalid("helix axis".into())) }
+                let direction = |v: Vec3, what: &str| {
+                    crate::unit_direction(p(geom.axis_origin + v)? - axis_origin)
+                        .ok_or_else(|| DocError::Invalid(format!("the helix {what} has no length")))
                 };
-                let axis = norm(sub(axis_tip, axis_origin))?;
-                let x_ref = norm(sub(x_tip, axis_origin))?;
                 CurveShape::Helix {
                     geom: HelixGeometry {
                         axis_origin,
-                        axis,
-                        x_ref,
-                        radius: geom.radius,
-                        pitch: geom.pitch,
-                        turns: geom.turns,
-                        height: geom.height,
-                        clockwise: geom.clockwise,
+                        axis: direction(geom.axis, "axis")?,
+                        x_ref: direction(geom.x_ref, "start direction")?,
+                        ..geom.clone()
                     },
                 }
             }

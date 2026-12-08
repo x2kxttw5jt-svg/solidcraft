@@ -1,10 +1,10 @@
-//! Contracts for `curve.line`, `curve.spline` and `curve.arc`: model curves that belong to no
-//! sketch. Their reply is a [`super::features::FeatureResult`].
+//! Contracts for `curve.line`, `curve.spline`, `curve.arc`, `curve.helix` and `curve.set_color`:
+//! model curves that belong to no sketch. Their reply is a [`super::features::FeatureResult`].
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::types::{ConstructionCommon, GeoRefParam, feature_common};
+use super::types::{AngleExpr, ConstructionCommon, GeoRefParam, LengthExpr, NumberExpr, feature_common};
 
 /// Add a straight model line from one point to another.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -17,6 +17,12 @@ pub struct LineParams {
     pub end: GeoRefParam,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
+    /// The line type: solid, dashed, dotted, center, phantom or hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// The line weight: thin, normal, thick, or a width in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
 }
@@ -32,32 +38,53 @@ pub struct SplineParams {
     pub points: Vec<GeoRefParam>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
+    /// The line type: solid, dashed, dotted, center, phantom or hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// The line weight: thin, normal, thick, or a width in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
 }
 
-/// Add a helix model curve.
+/// Add a helix model curve about an axis: its radius and two of pitch, turns and height.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct HelixParams {
+    /// A point on the axis where the helix starts climbing.
     pub base: GeoRefParam,
+    /// The axis as Revolve and Coil take one; else `axis_point` gives its direction from `base`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis_ref: Option<serde_json::Value>,
+    /// A second point on the axis, the way the helix climbs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis_point: Option<GeoRefParam>,
-    pub radius: String,
+    /// The distance from the axis.
+    pub radius: LengthExpr,
+    /// The climb in one turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pitch: Option<String>,
+    pub pitch: Option<LengthExpr>,
+    /// How many turns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turns: Option<String>,
+    pub turns: Option<NumberExpr>,
+    /// The whole climb along the axis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub height: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub clockwise: bool,
+    pub height: Option<LengthExpr>,
+    /// Turn left-handed about the axis. Default: false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_angle: Option<String>,
+    pub clockwise: Option<bool>,
+    /// Where around the axis it starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_angle: Option<AngleExpr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
+    /// The line type: solid, dashed, dotted, center, phantom or hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// The line weight: thin, normal, thick, or a width in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
 }
@@ -74,8 +101,37 @@ pub struct ArcParams {
     pub end: GeoRefParam,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
+    /// The line type: solid, dashed, dotted, center, phantom or hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// The line weight: thin, normal, thick, or a width in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
+}
+
+/// Set or clear model curves' colour, line type and weight. A key left out keeps what each
+/// curve has; `null` resets it.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct CurveColorParams {
+    /// One model curve, by name or id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<serde_json::Value>,
+    /// Several model curves, by name or id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 10000))]
+    pub features: Option<Vec<serde_json::Value>>,
+    /// `"#rrggbb"` or `[r, g, b]` (0–255), or null for the default model-curve colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
+    /// solid, dashed, dotted, center, phantom or hidden, or null to reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// thin, normal, thick, a width in pixels, or null to reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
 }
 
 /// What `curve.set_color` returns.
