@@ -805,7 +805,7 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
-    Section { tab: "CURVES", panel: "CREATE", promoted: 4, ids: &["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"] },
+    Section { tab: "CURVES", panel: "CREATE", promoted: 5, ids: &["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"] },
     Section { tab: "CURVES", panel: "EDIT", promoted: 1, ids: &["curve.set_color"] },
     Section { tab: "CURVES", panel: "ANALYZE", promoted: 2, ids: &["inspect.measure", "inspect.measure_feature"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at

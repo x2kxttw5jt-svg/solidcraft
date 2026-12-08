@@ -92,7 +92,10 @@ fn dash_phase_of(segs: &[cad_values::Seg2], plane: &Plane, piece: &[Vec3]) -> f6
 /// projected 500-point rim into them on every frame the view moved took most of the frame).
 /// A sketch the design does not hold as it is (one drawn at a typed value) is cut here.
 pub fn stroke_pattern_drawn(app: &SolveApp, id: u64, sketch: &Sketch, index: usize, plane: &Plane, piece: &[Vec3]) -> (u8, f64) {
-    let mode = sketch.curves.get(index).map_or(0, |curve| if curve.centerline { 2 } else { u8::from(curve.construction) });
+    // A line type set on the curve (Appearance) wins over its construction or centreline look.
+    let mode = sketch.curves.get(index).map_or(0, |curve| {
+        curve.line_style.map(|style| style.segment_mode()).unwrap_or(if curve.centerline { 2 } else { u8::from(curve.construction) })
+    });
     let state = crate::open_meshing::session_world(&app.session);
     let held = state.sketch(id).is_some_and(|ss| std::ptr::eq(&ss.sketch, sketch));
     let cached = held.then(|| app.viewport.display.lock().ok().and_then(|mut cache| cache.pieces(&state, id, index))).flatten();

@@ -1297,6 +1297,11 @@ impl Refused {
     }
 }
 
+/// The coordinate system feature of this name, if there is one.
+pub(crate) fn coordinate_system_named(s: &Session, name: &str) -> Option<u64> {
+    s.doc.features.iter().find(|f| f.name == name && matches!(f.kind, solidcraft_engine::doc::FeatureKind::CoordinateSystem { .. })).map(|f| f.id)
+}
+
 /// Can a selection go into an input that accepts `a`? (Planar-ness is checked when picking.)
 pub(crate) fn fits(a: Accept, s: &Sel) -> bool {
     match s {
@@ -2731,6 +2736,14 @@ impl Dialog {
             && inp.accept != crate::dialogs_move::PLACEMENT_POINTS
         {
             return None;
+        }
+        // A coordinate system is hit, in the view and from its Browser row, as a plane of its
+        // name: an input that takes features takes it as the feature.
+        if inp.accept & selection::FEATURES != 0
+            && let Hit::Plane { name, .. } = h
+            && let Some(id) = coordinate_system_named(s, name)
+        {
+            return Some(Sel::Feature { id });
         }
         // Features are also picked on the canvas: a face stands for the feature that made it.
         if inp.accept == selection::FEATURES {
@@ -7275,6 +7288,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             // `apply_commands` go to `d.error`. OK stays enabled when the preview fails.
             !has_ok || (built.unwrap_or_else(|| apply_commands(app, &d).is_ok()))
         }
+        // Pattern on Points draws no preview yet: OK waits for objects and two locations.
+        Kind::PointPattern { .. } => !has_ok || built.unwrap_or_else(|| apply_commands(app, &d).is_ok()),
         _ => !has_ok || !d.previews() || (built.unwrap_or_else(|| apply_commands(app, &d).is_ok()) && app.preview.error.is_none()),
     };
     let (ok_label, close_label) = action_labels(&d);
@@ -10528,6 +10543,16 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             if *command == "curve.helix" {
                 crate::helix_fields::params(&d.extra, &mut p);
+                // An edge or axis picked for the direction is the helix's axis, as a revolve's.
+                let axis = match sels(d, 1).first() {
+                    Some(Sel::Axis { name }) => Some(json!(name)),
+                    Some(Sel::Edge { point, .. }) => Some(json!({"edge": pt(*point)})),
+                    _ => None,
+                };
+                if let Some(axis) = axis.filter(|_| d.extra.get("axis_point").is_none()) {
+                    p.remove("axis_point");
+                    p.insert("axis_ref".into(), axis);
+                }
             }
             (*command, Value::Object(p))
         }
@@ -12388,7 +12413,10 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         "curve.arc" => {
             ("curve.arc", "3D ARC", &[("Start", POINT, "start", false), ("Through", POINT, "through", false), ("End", POINT, "end", false)])
         }
-        "curve.helix" => ("curve.helix", "3D HELIX", &[("Base on axis", POINT, "base", false), ("Axis direction", POINT, "axis_point", false)]),
+        // The axis direction is a second point on the axis, or the axis itself: an edge or axis.
+        "curve.helix" => {
+            ("curve.helix", "3D HELIX", &[("Base on axis", POINT, "base", false), ("Axis direction", POINT | LINE, "axis_point", false)])
+        }
         "construct.point.two_edges" => {
             ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }

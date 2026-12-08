@@ -305,6 +305,10 @@ fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
     let mut origin = None;
     let mut x = None;
     let mut z = None;
+    // With no point picked, the origin is on the picked plane (its origin), else at the start
+    // of the picked line.
+    let mut plane_origin = None;
+    let mut line_start = None;
     for g in selection {
         if origin.is_none() && construct::point(ctx, g).is_ok() {
             origin = Some(construct::point(ctx, g)?);
@@ -314,15 +318,18 @@ fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
             && let Ok(d) = construct::line(ctx, g)
         {
             x = Some(unit(d.1 - d.0).ok_or_else(|| DocError::Invalid("inferred X axis has no length".into()))?);
+            line_start = Some(d.0);
             continue;
         }
         if z.is_none()
             && let Ok(p) = construct::plane(ctx, g)
         {
             z = Some(unit(p.normal()).ok_or_else(|| DocError::Invalid("inferred plane has no normal".into()))?);
+            plane_origin = Some(p.origin);
         }
     }
-    let o = origin.ok_or_else(|| DocError::Invalid("inferred coordinate system needs a point for the origin".into()))?;
+    let o =
+        origin.or(plane_origin).or(line_start).ok_or_else(|| DocError::Invalid("inferred coordinate system needs a point for the origin".into()))?;
     let zv = z.unwrap_or(Vec3::Z);
     let xv = x.map(|v| square_to(zv, v, "X")).transpose()?.unwrap_or_else(|| square_fallback(zv));
     let (xv, yv) = z_frame(zv, xv, "X")?;

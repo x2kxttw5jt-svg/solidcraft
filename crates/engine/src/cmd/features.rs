@@ -705,6 +705,10 @@ fn auto_operation_in(s: &Session, p: &Value, st: &solidcraft_doc::ModelState, fr
         started_on = Some(name);
         (point, normal)
     } else {
+        if super::extrude_edges::edge_profile_is_sheet(s, p) {
+            // A sheet from open edges joins, cuts and intersects nothing yet.
+            return Some("new");
+        }
         if super::extrude_edges::has_profile_edges(p) {
             started_on = str_(p, "profile_body").map(str::to_string);
         } else if p.get("face").is_none()
@@ -5322,7 +5326,12 @@ fn point_csys_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
     if arr.len() < 2 {
         return Err(bad(cmd, "pick at least two locations"));
     }
-    let locations: Result<Vec<_>> = arr.iter().map(|v| super::construct::geo(s, Some(v), cmd, "locations")).collect();
+    // A bare name stands for the construction point or coordinate system of that name.
+    let named = |v: &Value| match v {
+        Value::String(name) => serde_json::json!({ "construct_point": name }),
+        other => other.clone(),
+    };
+    let locations: Result<Vec<_>> = arr.iter().map(|v| super::construct::geo(s, Some(&named(v)), cmd, "locations")).collect();
     let locations = locations?;
     let orientation = match p.get("orientation").and_then(Value::as_str) {
         None | Some("keep_original") => PointPatternOrientation::KeepOriginal,

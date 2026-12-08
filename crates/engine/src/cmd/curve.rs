@@ -149,9 +149,20 @@ fn arc(s: &mut Session, p: &Value) -> Result<Value> {
 fn helix(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "curve.helix";
     let base = geo(s, p.get("base"), cmd, "base")?;
+    // The axis as a revolve's is given (X, Y, Z, a construction axis by name, {origin, dir},
+    // {edge|face: [x,y,z]}…), or as saved. A helix has no sketch, so sketch lines and axes are
+    // refused.
     let axis_ref = match p.get("axis_ref") {
         None => None,
-        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| bad(cmd, "`axis_ref` is not a valid axis reference"))?),
+        Some(v) => match serde_json::from_value::<solidcraft_doc::AxisRef>(v.clone()) {
+            Ok(saved) => Some(saved),
+            Err(_) => match super::features::axis_param(s, 0, &serde_json::json!({ "axis": v }), cmd)? {
+                solidcraft_doc::AxisRef::SketchLine { .. } | solidcraft_doc::AxisRef::SketchAxis { .. } => {
+                    return Err(bad(cmd, "`axis_ref` must be X, Y, Z, a construction axis, {origin, dir} or {edge|face: [x,y,z]}"));
+                }
+                axis => Some(axis),
+            },
+        },
     };
     let axis_point = match p.get("axis_point") {
         None => None,

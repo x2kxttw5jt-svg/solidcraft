@@ -97,7 +97,7 @@ impl CurveStrokeWeight {
         match self {
             Self::Thin => 0.7,
             Self::Normal => 1.0,
-            Self::Thick => 1.6,
+            Self::Thick => 2.5,
             Self::Pixels(px) if px.is_finite() && px > 0.0 => (px / 2.0).clamp(0.25, 4.0),
             Self::Pixels(_) => 1.0,
         }
@@ -109,7 +109,7 @@ impl CurveStrokeWeight {
         match self {
             Self::Thin => base * 0.7,
             Self::Normal => base,
-            Self::Thick => base * 1.6,
+            Self::Thick => base * 2.5,
             Self::Pixels(px) if px.is_finite() && px > 0.0 => px,
             Self::Pixels(_) => base,
         }

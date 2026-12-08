@@ -1569,9 +1569,15 @@ fn build_scene(
         let m = s.shown_component_transform(f.component);
         let points: Vec<Vec3> =
             if solidcraft_doc::is_identity(&m) { c.samples.clone() } else { c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect() };
-        let color = model_curve_rgb(c.color, construction_default);
-        let mode = c.line_style.map(|s| s.segment_mode()).unwrap_or(0);
-        let width = f64::from(c.stroke_weight.unwrap_or_default().model_pixels(false));
+        // The look is read from the design, as a sketch's colour is: `curve.set_color` rebuilds
+        // nothing, so the solved copy may still hold the look it had before.
+        let (own_color, own_style, own_weight) = match &f.kind {
+            solidcraft_doc::FeatureKind::ModelCurve { color, line_style, stroke_weight, .. } => (*color, *line_style, *stroke_weight),
+            _ => (c.color, c.line_style, c.stroke_weight),
+        };
+        let color = model_curve_rgb(own_color, construction_default);
+        let mode = own_style.map(|s| s.segment_mode()).unwrap_or(0);
+        let width = f64::from(own_weight.unwrap_or_default().model_pixels(false));
         let unit = 1.0;
         let parts = if mode == 0 {
             points.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()

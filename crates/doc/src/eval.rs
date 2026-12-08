@@ -17924,9 +17924,24 @@ fn feature_tools_with_constructor(
                 };
                 let chains = surface::sheet_chains(&ss, None, &curves)?;
                 let off = extent.start_offset.as_deref().map(|e| val(vals, e, Kind::Length)).transpose()?.unwrap_or(0.0);
-                let d = val(vals, &extent.distance, Kind::Length)?;
-                let (a, b) = extent_sides(vals, extent, d, extent.direction, None, 1.0)?;
-                let body = kernel::extrude_sheet(&ss.plane, &chains, a + off, b + off)?;
+                // Along a chosen direction, as a solid extrude runs: the distances are lengths
+                // along it, so the sheet's height along the normal is that times the direction's
+                // component on the normal, and the walls lean along it.
+                let n = ss.plane.normal();
+                let along = extent.along.as_ref().map(|spec| resolve_extrude_along(doc, vals, st, f.component, spec, n)).transpose()?;
+                let c = along.as_ref().map(|run| run.c).unwrap_or(1.0);
+                let d = val(vals, &extent.distance, Kind::Length)? * c;
+                let (a, b) = extent_sides(vals, extent, d, extent.direction, None, c)?;
+                let body = match along.as_ref().filter(|run| !run.aligned) {
+                    None => kernel::extrude_sheet(&ss.plane, &chains, a + off, b + off)?,
+                    Some(run) => {
+                        let flat = kernel::extrude_sheet(&Plane::XY, &chains, a + off, b + off)?;
+                        let z = run.u * (1.0 / run.c);
+                        let o = ss.plane.origin - (z - n) * off;
+                        let (x, y) = (ss.plane.x, ss.plane.y);
+                        kernel::transform_matrix(&flat, [[x.x, x.y, x.z, 0.0], [y.x, y.y, y.z, 0.0], [z.x, z.y, z.z, 0.0], [o.x, o.y, o.z, 1.0]])?
+                    }
+                };
                 let traced = crate::lineage::ChainRoles { sketch: &ss, chains: &chains }.tool(body);
                 return Ok(vec![traced]);
             }

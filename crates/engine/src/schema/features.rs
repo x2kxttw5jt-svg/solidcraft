@@ -2195,7 +2195,8 @@ pub struct PatternPointParams {
     /// The bodies to copy, by name.
     #[serde(default)]
     pub bodies: Option<NameList>,
-    /// The first location, then one for each copy: points, or coordinate systems (a whole frame).
+    /// The first location, then one for each copy: points, or coordinate systems (a whole frame);
+    /// a bare name is the construction point or coordinate system of that name.
     // Optional in the type for the handler's own message; at least two.
     #[serde(default, deserialize_with = "present")]
     #[schemars(length(min = 2, max = 1000))]

@@ -4849,14 +4849,14 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             let (mode, phase) = owners
                 .get(k)
                 .map_or((u8::from(cons), 0.0), |&curve| crate::sketch_display::stroke_pattern_drawn(app, sid, &ss.sketch, curve, &ss.plane, &pts));
-            let segs = sketch_segments(&pts, mode, unit, phase);
+            let width =
+                owners.get(k).map_or(if cons { 1.2 } else { 2.0 }, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
+            let segs = sketch_segments(&pts, mode, unit * dash_scale(width), phase);
             let haloed = (app.preferences.sketch_halo && !active && !faded && col != colors::SKETCH_PROJECTED && col != colors::SKETCH_LOST)
                 || (app.preferences.dimension_rim && !faded && col == colors::SKETCH_FIXED);
             let colour = if conflicting { c4(tk.sketch_conflict) } else { sketch_color(&tk, col) };
             // Lost projections and constraint conflicts keep their diagnostic colour while another sketch is edited.
             let colour = if faded && !conflicting && col != colors::SKETCH_LOST { faded_colour(colour) } else { colour };
-            let width =
-                owners.get(k).map_or(if cons { 1.2 } else { 2.0 }, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
             strokes.push((segs, sc.color(colour), width, haloed));
         }
         // Active sketches retain their existing through-body display. Inactive sketches
@@ -5289,6 +5289,13 @@ fn shadow_ellipse(sc: &mut GpuScene, dark: u32, at: impl Fn(f64, f64) -> [f32; 3
 /// Sketch line types share the same world-space dash phase in the scene and overlays. `phase`
 /// is where the pattern stands at the first point ([`crate::sketch_display::dash_phase`]), so a
 /// line cut to the view keeps its dashes in place while the view pans.
+/// How much longer a line type's dashes and gaps are drawn for a stroke `width` pixels wide:
+/// a wide stroke's round ends would otherwise close the gaps, so the pattern grows with the
+/// width past the normal 2 px.
+pub(crate) fn dash_scale(width: f32) -> f64 {
+    f64::from(width / 2.0).max(1.0)
+}
+
 pub(crate) fn sketch_segments(pts: &[Vec3], mode: u8, unit: f64, phase: f64) -> Vec<(Vec3, Vec3)> {
     solidcraft_engine::render::stroke_segments(pts, mode, unit, phase)
 }
@@ -6742,6 +6749,18 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         }
         if dd < 6.0 && best.wants((dd, prefer_free)) {
             best.offer((dd, prefer_free), Hit::ModelCurve { name });
+        }
+    }
+    // Coordinate systems, as the model scene draws them: a triad picked anywhere on its three
+    // arms stands for the coordinate system, as its Browser row does (a plane of its name).
+    let triad = origin_axis_size_at(app, Vec3::ZERO) * 1.2;
+    for (_, name, o, x, y, z) in
+        solidcraft_engine::view::construction_frames(shown_session.get()).into_iter().filter(|f| app.session.construction_visible(&f.1))
+    {
+        let Some(so) = proj.to_screen(o) else { continue };
+        let dd = [x, y, z].into_iter().filter_map(|d| proj.to_screen(o + d * triad)).map(|e| seg_dist(pos, so, e)).fold(so.distance(pos), f32::min);
+        if dd < 6.0 && best.wants((dd, prefer_free)) {
+            best.offer((dd, prefer_free), Hit::Plane { name, point: o });
         }
     }
     // The nearest sketch or construction point: a woken point further off yields to it.
@@ -9872,7 +9891,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let segments = if mode == 0 {
                 samples.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()
             } else {
-                crate::viewport::sketch_segments(&samples, mode, unit, 0.0)
+                crate::viewport::sketch_segments(&samples, mode, unit * dash_scale(w), 0.0)
             };
             for (a, b) in segments {
                 reference_line(&mut sc, a.to_f32(), b.to_f32(), col, w, true);
@@ -9892,7 +9911,11 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         // Coordinate systems (#14644): a small triad in the axis colours, or a user tint on the
         // whole triad while X/Y/Z stay visually distinct, drawn over the model as construction
         // points are, thicker when picked.
-        for (id, name, o, x, y, z) in solidcraft_engine::view::construction_frames(&app.session) {
+        // Only the shown ones: a new coordinate system is hidden until its eye shows it, as the
+        // Browser says.
+        for (id, name, o, x, y, z) in
+            solidcraft_engine::view::construction_frames(&app.session).into_iter().filter(|f| app.session.construction_visible(&f.1))
+        {
             let on = sel.iter().any(|s| matches!(s, Sel::Plane { name: n } if *n == name));
             let (len, w) = (size * 1.2, if on { 3.5 } else { 2.5 });
             let tint = app

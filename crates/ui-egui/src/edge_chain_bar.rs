@@ -45,7 +45,7 @@ const CURVE_SEGMENTS: [(&str, &str, &str, bool); 7] = [
     ("connected", "chain", "ui.curve_rule_connected_tip", true),
     ("tangent", "weld_tangent_chain", "ui.curve_rule_tangent_tip", true),
     ("face_edges", "select_faces_edges", "ui.curve_rule_face_edges_tip", true),
-    ("feature_curves", "feature", "ui.curve_rule_feature_tip", true),
+    ("feature_curves", "select_features", "ui.curve_rule_feature_tip", true),
     ("sheet_boundary", "sheet", "ui.curve_rule_sheet_boundary_deferred_tip", false),
 ];
 
@@ -53,8 +53,8 @@ const FACE_SEGMENTS: [(&str, &str, &str); 5] = [
     ("single", "select", "ui.face_rule_single_tip"),
     ("adjacent", "corner_join", "ui.face_rule_adjacent_tip"),
     ("tangent", "weld_tangent_chain", "ui.face_rule_tangent_tip"),
-    ("feature", "feature", "ui.face_rule_feature_tip"),
-    ("body", "solid", "ui.face_rule_body_tip"),
+    ("feature", "select_features", "ui.face_rule_feature_tip"),
+    ("body", "select_bodies", "ui.face_rule_body_tip"),
 ];
 
 fn curve_segment_index(extra: &Map<String, Value>, edge_key: &str, path_key: &str, chain_on: bool) -> usize {
@@ -150,10 +150,9 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let anchor = ribbon_anchor(app, content);
     let free = content;
     let ctx = ui.ctx().clone();
-    let (input, mut curve_segment, mut face_segment, mut chain_between_on, mut chain_between_alt, status_hint, dual) = {
+    let (input, mut curve_segment, mut face_segment, mut chain_between_on, mut chain_between_alt, status_hint) = {
         let Some(d) = app.dialog.as_ref() else { return };
         let input = d.active;
-        let dual = caps.curve && caps.face;
         (
             input,
             curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", curve_chain_on(d, input)),
@@ -161,7 +160,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             crate::chain_between_ui::is_on(d),
             crate::chain_between_ui::alt_path(d),
             crate::chain_between_ui::status_hint(d),
-            dual,
         )
     };
     let scenario_curve = "chain:curve-intent";
@@ -169,34 +167,52 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     if app.dialog.is_none() {
         return;
     }
-    let curve_segments: Vec<ui_kit::IconSegment> =
-        CURVE_SEGMENTS.iter().map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
-    let curve_states: Vec<bool> = CURVE_SEGMENTS.iter().map(|(_, _, _, on)| !on).collect();
+    // Only the rules that work are offered (the deferred ones come last, so the indices match
+    // CURVE_SEGMENTS), and the picked rule is the one lit.
+    let curve_segments: Vec<ui_kit::IconSegment> = CURVE_SEGMENTS
+        .iter()
+        .filter(|(.., on)| *on)
+        .map(|(key, icon, tip, _)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() })
+        .collect();
     let face_segments: Vec<ui_kit::IconSegment> =
         FACE_SEGMENTS.iter().map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
-    let face_states = vec![false; face_segments.len()];
-    let mut curve_changed = false;
-    let mut face_changed = false;
+    // Each rule's buttons are as wide as their icons need, not the whole bar, so the curve and
+    // face rules sit side by side inside the window.
+    let segment_w = t.control_height * 1.5;
+    let (mut curve_changed, mut curve_rect) = (false, None);
+    let (mut face_changed, mut face_rect) = (false, None);
     let mut chain_between_changed = false;
     let card =
         Container::navigation_card_order(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, egui::Order::Foreground, |ui| {
-            let max_w = if dual { free.width().min(t.form_card_width * 5.2) } else { free.width().min(t.form_card_width * 2.8) };
-            ui.set_max_width(max_w.max(0.0));
+            ui.set_max_width((free.width() - t.space_8 * 2.0).max(0.0));
+            // Each rule in its own id scope: two `vertical`s of one parent share an id in egui,
+            // so their segments would share widget ids and the second would take the clicks.
+            let group = |ui: &mut egui::Ui, salt: &str, title: &str, selected: &mut usize, segments: &[ui_kit::IconSegment]| {
+                ui.push_id(salt, |ui| {
+                    ui.vertical(|ui| {
+                        ui.label(solidcraft_ui_text::tr(title));
+                        let w = (segment_w * segments.len() as f32).min(ui.available_width());
+                        let bar = ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
+                            ui.set_width(w);
+                            ui_kit::segmented_icons(ui, selected, segments, &[])
+                        });
+                        (bar.inner, bar.response.rect)
+                    })
+                    .inner
+                })
+                .inner
+            };
             ui.horizontal(|ui| {
                 if caps.curve {
-                    ui.vertical(|ui| {
-                        ui.label(solidcraft_ui_text::tr("ui.curve_rule_title"));
-                        ui_kit::row(ui, "", |ui| curve_changed = ui_kit::segmented_icons(ui, &mut curve_segment, &curve_segments, &curve_states));
-                    });
+                    let (changed, rect) = group(ui, "curve_rule", "ui.curve_rule_title", &mut curve_segment, &curve_segments);
+                    (curve_changed, curve_rect) = (changed, Some(rect));
                 }
                 if caps.face {
                     if caps.curve {
                         ui.add_space(t.space_4);
                     }
-                    ui.vertical(|ui| {
-                        ui.label(solidcraft_ui_text::tr("ui.face_rule_title"));
-                        ui_kit::row(ui, "", |ui| face_changed = ui_kit::segmented_icons(ui, &mut face_segment, &face_segments, &face_states));
-                    });
+                    let (changed, rect) = group(ui, "face_rule", "ui.face_rule_title", &mut face_segment, &face_segments);
+                    (face_changed, face_rect) = (changed, Some(rect));
                 }
             });
             ui.add_space(t.space_2);
@@ -228,15 +244,12 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         }
     }
     let rect = card.response.rect;
-    if caps.curve {
-        let curve_rect = if dual { Rect::from_min_max(rect.min, egui::pos2(rect.min.x + rect.width() * 0.55, rect.max.y)) } else { rect };
-        crate::shell::register_panel(app, scenario_curve, Some(curve_rect));
-        crate::scenario::publish_rect(scenario_curve, curve_rect);
-    }
-    if caps.face {
-        let face_rect = if dual { Rect::from_min_max(egui::pos2(rect.min.x + rect.width() * 0.45, rect.min.y), rect.max) } else { rect };
-        crate::shell::register_panel(app, scenario_face, Some(face_rect));
-        crate::scenario::publish_rect(scenario_face, face_rect);
+    // Each rule's own buttons, as drawn.
+    for (scenario, bar) in [(scenario_curve, curve_rect), (scenario_face, face_rect)] {
+        if let Some(bar) = bar {
+            crate::shell::register_panel(app, scenario, Some(bar));
+            crate::scenario::publish_rect(scenario, bar);
+        }
     }
     let shield = rect.expand(t.space_2);
     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
@@ -330,7 +343,8 @@ mod tests {
         h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
         h.frames(4);
         let curve = crate::scenario::rect_of("chain:curve-intent").expect("curve rule bar");
-        let seg = curve.width() / 7.0;
+        // The rules offered: CURVE_SEGMENTS less the deferred ones.
+        let seg = curve.width() / CURVE_SEGMENTS.iter().filter(|(.., on)| *on).count() as f32;
         // The fifth segment, away from the starting rule.
         let x = curve.min.x + seg * 4.5;
         let y = curve.center().y;

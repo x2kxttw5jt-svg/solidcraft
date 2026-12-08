@@ -33,6 +33,22 @@ pub(super) fn has_profile_edges(p: &Value) -> bool {
     p.get("profile_body").is_some_and(|b| !b.is_null()) || p.get("profile_edges").is_some_and(|e| !e.is_null())
 }
 
+/// Whether an extrude from model edges makes a sheet: `surface` asked for, or an open chain
+/// with no thin wall asked for ([`edge_profile_extrude`]). A sheet is New Body only.
+pub(crate) fn edge_profile_is_sheet(s: &Session, p: &Value) -> bool {
+    if !has_profile_edges(p) || p.get("thin").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    if p.get("surface").and_then(Value::as_bool) == Some(true) {
+        return true;
+    }
+    let (Some(body), Ok(picks)) = (str_(p, "profile_body"), profile_edge_points(p, "solid.extrude")) else { return false };
+    let st = s.model.state();
+    let Some(mb) = st.body(body) else { return false };
+    let points: Vec<Vec3> = picks.iter().map(|p| p.0).collect();
+    solidcraft_kernel::chain(&mb.body, &points).is_ok_and(|chain| !solidcraft_kernel::chain_closes(&mb.body, &chain))
+}
+
 /// Where an extrude from model edges starts and which way is positive, for previews and `operation: auto`.
 pub(crate) fn extrude_base_from_edges(s: &Session, p: &Value) -> Option<(Vec3, Vec3)> {
     const STEP_MM: f64 = 0.1;
