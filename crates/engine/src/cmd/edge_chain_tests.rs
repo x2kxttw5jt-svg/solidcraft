@@ -88,6 +88,21 @@ fn fillet_edge_chain_rule_face_edges_expands_box_top_loop_on_rebuild() {
     assert_eq!(*edge_chain_rule, Some(solidcraft_doc::EdgeChainRule::FaceEdges));
 }
 
+/// Feature curves rounds every edge the picked edge's feature made, not just the one picked: the
+/// Fillet dialog listed all twelve box edges but the rebuild rounded one (live test, Dec 2026).
+#[test]
+fn fillet_edge_chain_rule_feature_curves_rounds_every_edge_of_the_feature() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "B"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[10.0, 0.0, 10.0]], "edge_chain_rule": "feature_curves", "radius": 2, "body": "B"}));
+    let id = s.doc.features.last().unwrap().id;
+    assert!(s.model.result(id).unwrap().error.is_none());
+    let state = s.model.state();
+    let body = &state.body("B").unwrap().body;
+    // 6 planes + 12 edge rounds + 8 corner patches; one round alone gives 7 faces.
+    assert!(body.face_count() > 7 + 11, "all twelve edges rounded: {} faces", body.face_count());
+}
+
 #[test]
 fn fillet_edge_chain_rule_connected_expands_on_rebuild() {
     let mut s = Session::default();

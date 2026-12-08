@@ -13908,7 +13908,8 @@ fn blend_propagates_tangent_chain(kind: &FeatureKind) -> bool {
     }
 }
 
-fn expand_blend_edge_picks(body: &Body, seeds: &[Vec3], kind: &FeatureKind) -> Result<Vec<Vec3>> {
+fn expand_blend_edge_picks(mb: &ModelBody, seeds: &[Vec3], kind: &FeatureKind) -> Result<Vec<Vec3>> {
+    let body = &mb.body;
     let (rule, options) = blend_edge_chain_rule(kind);
     let mut pts = match rule {
         crate::EdgeChainRule::Single => seeds.to_vec(),
@@ -13916,6 +13917,11 @@ fn expand_blend_edge_picks(body: &Body, seeds: &[Vec3], kind: &FeatureKind) -> R
         // given the picks alone, as before chain rules.
         crate::EdgeChainRule::Tangent if !blend_propagates_tangent_chain(kind) => seeds.to_vec(),
         crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(DocError::from)?,
+        // Feature curves need the edges' names (which feature made each), not just the shape.
+        crate::EdgeChainRule::FeatureCurves => {
+            let indices = crate::expand_edge_chain_on_model(mb, seeds, rule, options, false).map_err(DocError::Invalid)?;
+            kernel::edge_middles(body, &indices).map_err(DocError::from)?
+        }
         _ => crate::expand_edge_positions(body, seeds, rule, options, false).map_err(DocError::Invalid)?,
     };
     let between: &[crate::CurveChainBetween] = match kind {
@@ -29315,7 +29321,7 @@ fn eval_feature_kind(
                     .iter()
                     .all(|closed| *closed);
                 let beyond = if chain { Ok(Vec::new()) } else { chain_beyond_picks(&mb.body, picked_edges) };
-                let edges = expand_blend_edge_picks(&mb.body, picked_edges, &f.kind)?;
+                let edges = expand_blend_edge_picks(mb, picked_edges, &f.kind)?;
                 let mut note = None;
                 let propagated = edges.len() > picked;
                 // This body's edges' own radii, found by their resolved points.

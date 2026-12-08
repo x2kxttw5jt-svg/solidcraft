@@ -10543,13 +10543,21 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             if *command == "curve.helix" {
                 crate::helix_fields::params(&d.extra, &mut p);
-                // An edge or axis picked for the direction is the helix's axis, as a revolve's.
-                let axis = match sels(d, 1).first() {
+                // An edge or axis picked for the direction is the helix's axis, as a revolve's,
+                // unless it is still the point an edited helix was saved with.
+                let pick = sels(d, 1).first();
+                let saved = d
+                    .extra
+                    .get("axis_point")
+                    .and_then(|v| serde_json::from_value::<solidcraft_engine::doc::construct::GeoRef>(v.clone()).ok())
+                    .and_then(|r| saved_pick(&app.session, &r));
+                let unchanged = pick.zip(saved.as_ref()).is_some_and(|(a, b)| selection::same_item(a, b));
+                let axis = match pick {
                     Some(Sel::Axis { name }) => Some(json!(name)),
                     Some(Sel::Edge { point, .. }) => Some(json!({"edge": pt(*point)})),
                     _ => None,
                 };
-                if let Some(axis) = axis.filter(|_| d.extra.get("axis_point").is_none()) {
+                if let Some(axis) = axis.filter(|_| !unchanged) {
                     p.remove("axis_point");
                     p.insert("axis_ref".into(), axis);
                 }

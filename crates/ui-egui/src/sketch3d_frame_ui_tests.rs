@@ -1205,57 +1205,47 @@ fn a_3d_line_and_an_axis_selected_for_tangent_start_the_tool() {
     assert!(state.sketch(sketch).unwrap().sketch.wire_constraints.is_empty());
 }
 
-/// The Curves tab's 3D Line draws a curve straight in the model: it opens a 3D sketch that stands
-/// for its curves, snaps like 3D Line in any 3D sketch, and finishes when the tool is put down. The
-/// Browser lists it in the Curves folder, not Sketches; the History shows it as a curve.
+/// The Curves tab's 3D Line opens the standalone 3D Line dialog, not a sketch: two vertices and
+/// OK make a standalone curve, listed in the Curves folder, with one OK and no Sketch tab.
 #[test]
-fn curves_tab_line_opens_a_curve_snaps_and_finishes_when_the_tool_ends() {
+fn curves_tab_line_opens_the_standalone_dialog_and_makes_a_curve() {
     let mut h = crate::scenario::Harness::new();
     h.app.run("solid.box", json!({"corner":[10,0,5],"length":10,"width":10,"height":5,"body_name":"Snap"})).unwrap();
     h.app.session.visibility.origin_hidden = Some(true);
     h.call("ui.view", json!({"view":"home"}));
     h.call("ui.view", json!({"view":"fit"}));
     h.frames(3);
+    let features = h.app.session.doc.features.len();
     h.app.start("curve.line");
     h.frames(2);
-    let sketch = h.app.session.active_sketch.expect("the Curves tab's 3D Line opens a curve");
-    assert!(h.app.dialog.is_none(), "no dialog: the 3D sketch tool draws");
-    assert!(h.app.tool.as_ref().is_some_and(|t| t.cmd == "sketch.line3d"), "{:?}", h.app.status);
-    assert!(h.app.session.doc.sketch(sketch).unwrap().view.curve, "a 3D sketch that stands for its curves");
-    // The box's top vertices snap, as in any 3D sketch.
+    assert!(h.app.session.active_sketch.is_none(), "no sketch opens");
+    assert!(h.app.dialog.as_ref().is_some_and(|d| d.command() == Some("curve.line")), "{:?}", h.app.status);
     for p in &OFF_PLANE[..2] {
         h.step(&json!({"click": {"world": p}})).unwrap();
     }
-    h.step(&json!({"key": "Escape"})).unwrap();
-    h.step(&json!({"key": "Escape"})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:OK"}})).unwrap();
     h.frames(2);
-    assert!(h.app.tool.is_none());
-    assert!(h.app.session.active_sketch.is_none(), "putting the tool down finishes the curve");
-    let feature = h.app.session.doc.feature(sketch).expect("the curve is kept");
-    assert_eq!(feature.kind.sketch_folder(), Some("curves"));
-    assert_eq!(crate::timeline::icon_of(&feature.kind), "spline", "History shows it as a curve");
-    let wires = &h.app.session.doc.sketch(sketch).unwrap().wires;
-    assert_eq!(wires.len(), 1);
-    assert!(
-        wires[0].fit[0].dist(Vec3::new(10.0, 0.0, 10.0)) < 1e-6 && wires[0].fit[1].dist(Vec3::new(20.0, 10.0, 10.0)) < 1e-6,
-        "{:?}",
-        wires[0].fit
-    );
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog.as_ref().and_then(|d| d.error.clone()));
+    assert!(h.app.session.active_sketch.is_none());
+    assert_eq!(h.app.session.doc.features.len(), features + 1, "one standalone curve");
+    let f = h.app.session.doc.features.last().unwrap();
+    assert!(matches!(f.kind, solidcraft_engine::doc::FeatureKind::ModelCurve { .. }), "{:?}", f.kind);
 }
 
-/// A Curves tab tool put down with nothing drawn leaves no empty curve behind.
+/// Cancel on the Curves tab's 3D Spline dialog leaves nothing behind.
 #[test]
-fn curves_tab_tool_put_down_empty_leaves_no_curve() {
+fn curves_tab_spline_cancelled_leaves_no_curve() {
     let mut h = crate::scenario::Harness::new();
     h.frames(2);
     let features = h.app.session.doc.features.len();
     h.app.start("curve.spline");
     h.frames(2);
-    assert!(h.app.tool.as_ref().is_some_and(|t| t.cmd == "sketch.spline3d"));
+    assert!(h.app.dialog.as_ref().is_some_and(|d| d.command() == Some("curve.spline")));
     h.step(&json!({"key": "Escape"})).unwrap();
     h.frames(2);
+    assert!(h.app.dialog.is_none());
     assert!(h.app.session.active_sketch.is_none());
-    assert_eq!(h.app.session.doc.features.len(), features, "an empty curve is not kept");
+    assert_eq!(h.app.session.doc.features.len(), features, "nothing kept");
 }
 
 /// In a curve, the 3D Arc set to start tangent takes a curve's end with its first click and the
@@ -1266,7 +1256,7 @@ fn curve_arc_with_a_tangent_start_continues_the_curve_clicked() {
     h.app.session.visibility.origin_hidden = Some(true);
     h.call("ui.view", json!({"view":"top"}));
     h.frames(2);
-    h.app.start("curve.line");
+    h.app.run("sketch.create3d", json!({"curve": true})).unwrap();
     h.frames(2);
     let sketch = h.app.session.active_sketch.expect("a curve opens");
     let line = h.app.run("sketch.line3d", json!({"points": [[0, 0, 0], [10, 0, 0]]})).unwrap()["curves"][0].as_str().unwrap().to_string();

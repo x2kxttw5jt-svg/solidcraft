@@ -1,11 +1,10 @@
-//! Curves drawn straight in the model: the Curves tab's 3D Line, 3D Arc and 3D Spline open a 3D
-//! sketch that stands for its curves (`SketchView::curve`), run the 3D sketch tool in it (its
-//! snaps, preview and handles), and finish it when the tool is put down. The Browser lists it in
-//! the Curves folder; a double-click opens it again to edit its curves.
+//! Curves kept as 3D sketches that stand for their curves (`SketchView::curve`). The Curves tab's
+//! 3D Line, 3D Arc and 3D Spline open the standalone curve dialogs; only in an open 3D sketch (a
+//! curve opened from the Browser to edit it) do they run the 3D sketch tools there. The Browser
+//! lists such a sketch in the Curves folder; a double-click opens it again to edit its curves.
 
 use crate::SolveApp;
 use crate::i18n::LocaleNames as _;
-use serde_json::json;
 
 /// The 3D sketch tool a Curves tab button runs.
 pub(crate) fn tool_for(id: &str) -> Option<&'static str> {
@@ -15,38 +14,6 @@ pub(crate) fn tool_for(id: &str) -> Option<&'static str> {
         "curve.spline" => Some("sketch.spline3d"),
         _ => None,
     }
-}
-
-/// Start `tool` for a Curves tab button. In an open 3D sketch it draws there; with no sketch open
-/// a new curve opens for it first, and an empty one goes again when it finishes.
-pub(crate) fn start(app: &mut SolveApp, tool: &str) {
-    if app.session.active_sketch.is_none() {
-        if let Err(error) = app.run("sketch.create3d", json!({ "curve": true })) {
-            app.set_status(error, true);
-            app.restore_command_tab();
-            return;
-        }
-        app.session.mark_sketch_entered_by_person();
-        if let Some(sketch) = app.session.active_sketch {
-            app.curve_sketches.insert(app.session.uid, sketch);
-        }
-    }
-    app.start(tool);
-}
-
-/// Each frame: a curve a Curves tab button opened finishes once its tool is down and no dialog is
-/// open, so the curve is drawn without staying in a sketch.
-pub(crate) fn close_when_done(app: &mut SolveApp) {
-    let Some(&sketch) = app.curve_sketches.get(&app.session.uid) else { return };
-    if app.session.active_sketch != Some(sketch) {
-        app.curve_sketches.remove(&app.session.uid);
-        return;
-    }
-    if app.tool.is_some() || app.dialog.is_some() {
-        return;
-    }
-    app.curve_sketches.remove(&app.session.uid);
-    app.finish_sketch();
 }
 
 /// The tools the Curve panel offers while a curve is open.
