@@ -1931,6 +1931,16 @@ fn build_scene(
             }
         }
     }
+    // Model curves the previewed feature makes or moves (a 3D line, arc, spline, helix or
+    // intersection curve), drawn along their sampled polylines.
+    for curve in &after.model_curves {
+        if before.model_curves.iter().any(|old| old == curve) {
+            continue;
+        }
+        for w in curve.samples.windows(2) {
+            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, true);
+        }
+    }
     for a in &after.bodies {
         let am = a.mesh();
         let old_body = before.body(&a.name);
