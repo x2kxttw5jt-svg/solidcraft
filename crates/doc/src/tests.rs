@@ -5838,6 +5838,7 @@ fn capture_position_invalidates_construction_axis_point_move_rotate_about_and_sk
                 translate: ["0".into(), "0".into(), "0".into()],
                 rotate_axis: Some(Dir(Vec3::Z)),
                 rotate_about: Some(crate::construct::GeoRef::Face { at: Vec3::new(15.0, 0.0, 5.0), name: Some(cyl_face_name) }),
+                frames: None,
                 origin: Some(crate::point_expr(Vec3::new(10.0, 0.0, 0.0))),
                 angle: Some("90 deg".into()),
                 copy: false,

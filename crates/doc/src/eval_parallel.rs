@@ -302,7 +302,7 @@ fn relative_chain_candidate(kind: &FeatureKind) -> bool {
             | FeatureKind::Fillet { .. }
             | FeatureKind::Chamfer { .. }
             | FeatureKind::Combine { .. }
-            | FeatureKind::Move { rotate_about: None, .. }
+            | FeatureKind::Move { rotate_about: None, frames: None, .. }
             | FeatureKind::Pattern { .. }
             | FeatureKind::SurfaceBoundary { .. }
     )

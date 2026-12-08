@@ -4066,3 +4066,44 @@ fn clearing_move_fields_defaults_to_zero_without_error() {
     assert_eq!(p["angle"], json!("0 deg"));
     assert_eq!(ang(&app, "").unwrap(), 0.0);
 }
+
+/// Coordinate System to Coordinate System: two picks with nothing to type. The move saves the two
+/// coordinate systems, the body keeps its place relative to the first, relative to the second,
+/// and the move reopens on its picks.
+#[test]
+fn coordinate_system_to_coordinate_system_saves_both_and_reopens() {
+    let mut s = Session::default();
+    s.execute("solid.box", &json!({"length": 1, "width": 1, "height": 1, "corner": [11, 1, 0], "body_name": "Peg"})).unwrap();
+    for (name, origin, x) in [("From", [10, 0, 0], [1, 0, 0]), ("To", [0, 50, 0], [0, 1, 0])] {
+        s.execute("construct.coordinate_system", &json!({"origin": origin, "z": [0, 0, 1], "x": x, "name": name})).unwrap();
+    }
+    let id = |s: &Session, name: &str| s.doc.find_feature(name).unwrap().id;
+    let (from, to) = (id(&s, "From"), id(&s, "To"));
+    let mut app = SolveApp::new(s, Services::default());
+    app.start("solid.move");
+    let mut d = app.dialog.clone().unwrap();
+    d.kind = kind(FRAME_TO_FRAME, &app.session.doc);
+    d.inputs = inputs(FRAME_TO_FRAME);
+    assert!(d.primary().is_none(), "two picks with nothing to type");
+    d.inputs[0].items = vec![Sel::Body { name: "Peg".into() }];
+    d.inputs[1].items = vec![Sel::Feature { id: from }];
+    d.inputs[2].items = vec![Sel::Feature { id: to }];
+    let cmds = crate::dialogs::apply_commands(&app, &d).unwrap();
+    let (_, p) = cmds.iter().find(|(id, _)| id == "solid.move").unwrap();
+    assert_eq!((p.get("from_csys"), p.get("to_csys")), (Some(&json!("From")), Some(&json!("To"))), "{p}");
+    assert!(p.get("translate").is_none() && p.get("angle").is_none(), "{p}");
+    for (id, p) in cmds {
+        app.run(&id, p).unwrap();
+    }
+    let measured = app.session.execute("inspect.measure", &json!({})).unwrap();
+    let center: Vec<f64> = measured["bodies"][0]["center_of_mass"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    // Local (1.5, 1.5) of To, whose X is the world's Y and Y the world's -X.
+    for (got, expected) in center.into_iter().zip([-1.5, 51.5, 0.5]) {
+        assert!((got - expected).abs() < 1e-6, "{got}, expected {expected}");
+    }
+    let moved = app.session.doc.features.iter().rev().find(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Move { .. })).unwrap().id;
+    let d = crate::dialogs::for_feature(&app, moved, None).unwrap();
+    assert!(matches!(d.kind, Kind::Move { mode: FRAME_TO_FRAME, .. }));
+    assert_eq!(d.inputs[1].items, vec![Sel::Feature { id: from }]);
+    assert_eq!(d.inputs[2].items, vec![Sel::Feature { id: to }]);
+}

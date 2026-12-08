@@ -2348,10 +2348,11 @@ impl Dialog {
             }
             // A move's main value follows its type: a distance for the ones that translate
             // (along the axis dragged or tabbed to last, X at first; #4776), the angle for
-            // Rotate. Point to Point is two picks with nothing to type.
+            // Rotate. Point to Point and Coordinate System to Coordinate System are two picks with
+            // nothing to type.
             Kind::Move { mode, x, y, z, rx, ry, rz, angle } => match *mode {
                 crate::dialogs_move::ROTATE => ("Angle", ValueKind::Angle, angle),
-                crate::dialogs_move::POINT_TO_POINT => return None,
+                crate::dialogs_move::POINT_TO_POINT | crate::dialogs_move::FRAME_TO_FRAME => return None,
                 _ => match move_field {
                     1 => ("Y", ValueKind::Length, y),
                     2 => ("Z", ValueKind::Length, z),
@@ -3095,8 +3096,14 @@ impl Dialog {
         // Move by points or about an axis: once a body is in, go on to the empty From, Point or
         // Axis (#6170), so the next click picks it instead of another body. Free Move's Pivot is
         // optional and stays unvisited.
-        if let Kind::Move { mode: crate::dialogs_move::ROTATE | crate::dialogs_move::POINT_TO_POINT | crate::dialogs_move::POINT_TO_POSITION, .. } =
-            self.kind
+        if let Kind::Move {
+            mode:
+                crate::dialogs_move::ROTATE
+                | crate::dialogs_move::POINT_TO_POINT
+                | crate::dialogs_move::POINT_TO_POSITION
+                | crate::dialogs_move::FRAME_TO_FRAME,
+            ..
+        } = self.kind
             && self.active == 0
             && self.inputs.first().is_some_and(|i| !i.items.is_empty())
             && self.inputs.get(1).is_some_and(|i| i.items.is_empty())

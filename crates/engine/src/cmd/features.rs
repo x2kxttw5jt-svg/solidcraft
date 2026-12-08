@@ -4014,6 +4014,10 @@ fn move_bodies(s: &mut Session, p: &Value) -> Result<Value> {
     if p.get("copy").is_some_and(|v| !v.is_boolean()) {
         return Err(bad(cmd, "copy must be a boolean"));
     }
+    // Coordinate system to coordinate system: one Move feature that finds both again on replay.
+    if move_frames(s, p, cmd)?.is_some() {
+        return move_body_feature(s, p);
+    }
     if let Some(paths) = copied_components(p)? {
         return copy_components(s, p, paths);
     }
@@ -4231,6 +4235,24 @@ fn move_turn_about(s: &Session, p: &Value, cmd: &str) -> Result<Option<solidcraf
     Ok(Some(geo))
 }
 
+/// The coordinate systems of a coordinate-system-to-coordinate-system Move (`from_csys` and
+/// `to_csys`), which take the place of the translation and turn.
+fn move_frames(s: &Session, p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::MoveFrames>> {
+    let given = |k: &str| p.get(k).filter(|v| !v.is_null());
+    let (from, to) = match (given("from_csys"), given("to_csys")) {
+        (None, None) => return Ok(None),
+        (Some(from), Some(to)) => (from, to),
+        _ => return Err(bad(cmd, "`from_csys` and `to_csys` go together")),
+    };
+    if ["translate", "axis", "angle", "origin", "about", "matrix", "occurrences"].into_iter().any(|k| given(k).is_some()) {
+        return Err(bad(cmd, "`from_csys` and `to_csys` take the place of translate, axis, angle, origin, about, matrix and occurrences"));
+    }
+    Ok(Some(solidcraft_doc::MoveFrames {
+        from: super::construct::move_frame_ref(s, from, cmd, "from_csys")?,
+        to: super::construct::move_frame_ref(s, to, cmd, "to_csys")?,
+    }))
+}
+
 fn move_body_feature(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "solid.move";
     let bodies = string_list(cmd, p, "bodies")?;
@@ -4271,6 +4293,7 @@ fn move_body_feature(s: &mut Session, p: &Value) -> Result<Value> {
             origin,
             rotate_axis: p.get("axis").and_then(direction3).map(Dir),
             rotate_about,
+            frames: move_frames(s, p, cmd)?,
             angle: expr(p, "angle"),
             copy,
             copy_frames,

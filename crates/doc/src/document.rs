@@ -4082,6 +4082,11 @@ pub enum FeatureKind {
         /// and are used when it is not found. Older moves have none and turn about those.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rotate_about: Option<GeoRef>,
+        /// Coordinate system to coordinate system: the bodies keep where they are relative to
+        /// `from`, relative to `to` instead. Both are found again on each evaluation, so the move
+        /// follows them. With it, the translation, turn and angle are zero.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frames: Option<MoveFrames>,
         /// Rotation pivot in the body's authoring frame. Older moves turn about the origin.
         #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_point_expr")]
         #[walk(placement)]
@@ -4197,6 +4202,14 @@ pub enum FeatureKind {
 
 fn zero_translate() -> [Expr; 3] {
     ["0".into(), "0".into(), "0".into()]
+}
+
+/// The two frames of a coordinate-system-to-coordinate-system Move: each a coordinate system
+/// datum (or a placement's origin datum), or the design's origin.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct MoveFrames {
+    pub from: GeoRef,
+    pub to: GeoRef,
 }
 
 /// One occurrence's captured position change inside [`FeatureKind::CapturePosition`].

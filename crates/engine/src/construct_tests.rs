@@ -2571,6 +2571,62 @@ fn pattern_by_points_aligns_to_a_coordinate_system() {
     assert_eq!(got, vec![[0, 0, 0, 20_000, 10_000, 10_000], [40_000, 0, 0, 50_000, 20_000, 10_000]]);
 }
 
+/// A body 1 along X and 1 along Y from one coordinate system lands 1 along X and 1 along Y
+/// of the next, turned with it.
+#[test]
+fn pattern_by_points_keeps_the_offset_from_each_coordinate_system() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [11, 1, 0], "name": "Seed"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [10, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "From"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 50, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "To"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({"features": ["Seed"], "locations": [{"construct_point": "From"}, {"construct_point": "To"}], "orientation": "align_to_target_csys"}),
+    );
+    let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+    got.sort();
+    // To's X is the world's Y and its Y the world's -X: local (1..2, 1..2) is world x -2..-1, y 51..52.
+    assert_eq!(got, vec![[-2_000, 51_000, 0, -1_000, 52_000, 1_000], [11_000, 1_000, 0, 12_000, 2_000, 1_000]]);
+}
+
+/// Move from one coordinate system to another: the body keeps its place relative to the first,
+/// relative to the second, and follows the second when it changes.
+#[test]
+fn move_from_one_coordinate_system_to_another() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [11, 1, 0], "body_name": "Peg"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [10, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "From"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 50, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "To"}));
+    let doc = s.doc.clone();
+    for bad in [
+        json!({"bodies": ["Peg"], "from_csys": "From"}),
+        json!({"bodies": ["Peg"], "from_csys": "From", "to_csys": "Nowhere"}),
+        json!({"bodies": ["Peg"], "from_csys": "From", "to_csys": "To", "translate": [1, 0, 0]}),
+        json!({"bodies": ["Peg"], "from_csys": 3, "to_csys": "To"}),
+    ] {
+        assert!(s.execute("solid.move", &bad).is_err(), "{bad}");
+        assert_eq!(s.doc, doc);
+    }
+    run(&mut s, "solid.move", json!({"bodies": ["Peg"], "from_csys": "From", "to_csys": "To", "name": "Place"}));
+    // To's X is the world's Y and its Y the world's -X: local (1..2, 1..2) is world x -2..-1, y 51..52.
+    assert_eq!(boxes(&s), vec![("Peg".to_string(), [-2_000, 51_000, 0, -1_000, 52_000, 1_000])]);
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": "To", "command": "construct.coordinate_system", "params": {"origin": [0, 60, 0], "z": [0, 0, 1], "x": [0, 1, 0]}}),
+    );
+    assert_eq!(boxes(&s), vec![("Peg".to_string(), [-2_000, 61_000, 0, -1_000, 62_000, 1_000])]);
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
+    assert_eq!(opened, *s.doc);
+    // From the design's origin: the body's place in the world becomes its place in To.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [1, 0, 0], "body_name": "Peg"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 5], "z": [0, 0, 1], "x": [0, 1, 0], "name": "Up"}));
+    run(&mut s, "solid.move", json!({"bodies": ["Peg"], "from_csys": "origin", "to_csys": "Up"}));
+    assert_eq!(boxes(&s), vec![("Peg".to_string(), [-1_000, 1_000, 5_000, 0, 2_000, 6_000])]);
+}
+
 #[test]
 fn coordinate_system_offset_from_another_csys() {
     let mut s = part();

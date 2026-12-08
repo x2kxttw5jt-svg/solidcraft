@@ -432,6 +432,19 @@ pub(crate) fn datum_param(s: &Session, text: &str, default: DatumItem, path: Opt
     Some(DatumRef::frame(path, f.id, item))
 }
 
+/// A coordinate system Move goes from or to (`solid.move` `from_csys` and `to_csys`): a
+/// coordinate system by name or datum key, a placement's origin datum, or `origin`, the design's.
+pub(crate) fn move_frame_ref(s: &Session, v: &Value, cmd: &str, what: &str) -> Result<GeoRef> {
+    let name = v.as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| bad(cmd, format!("`{what}` must name a coordinate system")))?;
+    if let Some(datum) = datum_param(s, name, DatumItem::O, None).filter(|d| d.item == DatumItem::O) {
+        return Ok(GeoRef::Datum { datum });
+    }
+    if name.eq_ignore_ascii_case("origin") {
+        return Ok(GeoRef::Origin);
+    }
+    Err(bad(cmd, format!("`{what}`: no coordinate system `{name}`")))
+}
+
 /// [`datum_param`] for a coordinate system only: origin datums keep their own resolution order.
 fn frame_datum_param(s: &Session, text: &str, default: DatumItem) -> Option<DatumRef> {
     datum_param(s, text, default, None).filter(|d| matches!(d.source, solidcraft_doc::construct::DatumSource::Frame(_)))

@@ -46,6 +46,39 @@ pub fn compose_turn(first: [f64; 3], radians: f64, world: [f64; 3], turn: f64) -
     }
 }
 
+/// The axis and angle (radians, 0…π) of a rigid `matrix`'s turn. Near a half turn the largest
+/// diagonal gives the axis without dividing by sin(angle), which is then nearly zero; no turn
+/// gives +Z.
+pub fn axis_angle(matrix: &Matrix) -> ([f64; 3], f64) {
+    let m = matrix;
+    let skew = [m[1][2] - m[2][1], m[2][0] - m[0][2], m[0][1] - m[1][0]];
+    let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let cosine = ((m[0][0] + m[1][1] + m[2][2] - 1.0) * 0.5).clamp(-1.0, 1.0);
+    let angle = (len(skew) * 0.5).atan2(cosine);
+    if cosine > -0.999_999 {
+        let l = len(skew);
+        return (if l > 0.0 { [skew[0] / l, skew[1] / l, skew[2] / l] } else { [0.0, 0.0, 1.0] }, angle);
+    }
+    let i = if m[0][0] >= m[1][1] && m[0][0] >= m[2][2] {
+        0
+    } else if m[1][1] >= m[2][2] {
+        1
+    } else {
+        2
+    };
+    let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+    let mut a = [0.0; 3];
+    a[i] = ((m[i][i] - cosine) / (1.0 - cosine)).max(0.0).sqrt();
+    if a[i] > 0.0 {
+        a[j] = (m[i][j] + m[j][i]) / (2.0 * (1.0 - cosine) * a[i]);
+        a[k] = (m[i][k] + m[k][i]) / (2.0 * (1.0 - cosine) * a[i]);
+    }
+    let l = len(a);
+    let axis = if l > 0.0 && l.is_finite() { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 0.0, 1.0] };
+    let same = axis[0] * skew[0] + axis[1] * skew[1] + axis[2] * skew[2] >= 0.0;
+    (if same { axis } else { [-axis[0], -axis[1], -axis[2]] }, angle)
+}
+
 /// The move by `by`.
 pub fn translation(by: [f64; 3]) -> Result<Matrix, AffineRefused> {
     cad_geom::affine::translation(by).map_err(|r| AffineRefused(r.to_string()))

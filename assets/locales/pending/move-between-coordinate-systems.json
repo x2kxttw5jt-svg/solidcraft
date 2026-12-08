@@ -1,0 +1,22 @@
+{
+  "de": {
+    "Coordinate System to Coordinate System": "Koordinatensystem zu Koordinatensystem",
+    "select the coordinate system to move from first": "zuerst das Ausgangs-Koordinatensystem wählen",
+    "select the coordinate system to move to first": "zuerst das Ziel-Koordinatensystem wählen"
+  },
+  "en": {
+    "Coordinate System to Coordinate System": "Coordinate System to Coordinate System",
+    "select the coordinate system to move from first": "select the coordinate system to move from first",
+    "select the coordinate system to move to first": "select the coordinate system to move to first"
+  },
+  "es": {
+    "Coordinate System to Coordinate System": "Sistema de coordenadas a sistema de coordenadas",
+    "select the coordinate system to move from first": "selecciona primero el sistema de coordenadas de origen",
+    "select the coordinate system to move to first": "selecciona primero el sistema de coordenadas de destino"
+  },
+  "fr": {
+    "Coordinate System to Coordinate System": "Repère à repère",
+    "select the coordinate system to move from first": "sélectionnez d'abord le repère de départ",
+    "select the coordinate system to move to first": "sélectionnez d'abord le repère d'arrivée"
+  }
+}

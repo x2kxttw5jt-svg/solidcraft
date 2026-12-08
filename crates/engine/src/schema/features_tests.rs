@@ -28,12 +28,14 @@ fn schemas_and_the_key_check_agree() {
             "body_names",
             "carry",
             "copy",
+            "from_csys",
             "leave",
             "matrix",
             "name",
             "occurrences",
             "origin",
             "participants",
+            "to_csys",
             "tolerance",
             "translate",
         ],
@@ -218,14 +220,17 @@ fn schemas_and_the_key_check_agree() {
             "body_names",
             "component_name",
             "diameter",
+            "follow_fillet",
             "name",
             "new_component",
             "operation",
             "participants",
             "path",
             "path_body",
+            "path_chain_rule",
             "path_edges",
             "path_sketch",
+            "stop_at_intersection",
             "targets",
             "wall",
         ],
@@ -253,11 +258,14 @@ fn schemas_and_the_key_check_agree() {
             "corner",
             "distance",
             "distance2",
+            "edge_chain_between",
+            "edge_chain_rule",
             "edge_radii",
             "edges",
             "faces",
             "fit",
             "flip",
+            "follow_fillet",
             "knots",
             "mid",
             "name",
@@ -268,6 +276,7 @@ fn schemas_and_the_key_check_agree() {
             "setbacks",
             "smooth",
             "start",
+            "stop_at_intersection",
             "tangent_chain",
             "turn",
             "type",
@@ -275,7 +284,23 @@ fn schemas_and_the_key_check_agree() {
     );
     assert_keys(
         input_schema_for::<ChamferParams>(),
-        &["angle", "body", "body_name", "body_names", "distance", "distance2", "edges", "flip", "name", "participants", "tangent_chain"],
+        &[
+            "angle",
+            "body",
+            "body_name",
+            "body_names",
+            "distance",
+            "distance2",
+            "edge_chain_between",
+            "edge_chain_rule",
+            "edges",
+            "flip",
+            "follow_fillet",
+            "name",
+            "participants",
+            "stop_at_intersection",
+            "tangent_chain",
+        ],
     );
 }
 
@@ -637,17 +662,20 @@ fn sweep_schemas_and_the_key_check_agree() {
         "face",
         "face_body",
         "fixed",
+        "follow_fillet",
         "name",
         "new_component",
         "operation",
         "participants",
         "path",
         "path_body",
+        "path_chain_rule",
         "path_curves",
         "path_edges",
         "path_sketch",
         "profiles",
         "sketch",
+        "stop_at_intersection",
         "targets",
         "touching",
         "whole_curves",
@@ -1129,6 +1157,10 @@ fn fillet_replies_match_its_output_schema() {
     run(json!({"edges": [{"body": "B", "index": 0}], "radius": 0.5, "tangent_chain": false}));
     run(json!({"edges": [[20, 0, 10], [20, 30, 10]], "radius": 1, "edge_radii": [1, "2 mm"], "tangent_chain": false}));
     run(json!({"edges": [[20, 0, 10]], "radius": 1, "type": "curvature"}));
+    // The rule bar's keys: a rule, its options and a chain between two picks on the top loop.
+    run(json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "face_edges", "stop_at_intersection": false, "follow_fillet": false}));
+    run(json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "single",
+        "edge_chain_between": [{"start": [20, 0, 10], "end": [40, 15, 10], "rule": "face_edges", "side": {"alt_path": true}}]}));
     // Variable and spline radii: solidcore fails a variable round on a box edge at this pin (status
     // 1001, as `variable_radius_on_a_box_edge`), so their forms are checked against the contract.
     for p in [
@@ -1684,12 +1716,14 @@ fn pattern_schemas_and_the_key_check_agree() {
             "distance",
             "features",
             "flip",
+            "follow_fillet",
             "name",
             "occurrences",
             "orientation",
             "participants",
             "path",
             "path_body",
+            "path_chain_rule",
             "path_edges",
             "path_sketch",
             "sketch",
@@ -1698,6 +1732,7 @@ fn pattern_schemas_and_the_key_check_agree() {
             "spacing",
             "start",
             "start_fraction",
+            "stop_at_intersection",
         ],
     );
 }
@@ -2033,9 +2068,24 @@ fn with_key(base: &Value, key: &str, value: Value) -> Value {
 fn the_shell_and_draft_schemas_and_the_key_check_agree() {
     assert_keys(
         input_schema_for::<ShellParams>(),
-        &["body", "body_name", "body_names", "direction", "faces", "name", "participants", "tangent_chain", "thickness"],
+        &[
+            "body",
+            "body_name",
+            "body_names",
+            "direction",
+            "face_chain_between",
+            "face_chain_rule",
+            "faces",
+            "name",
+            "participants",
+            "tangent_chain",
+            "thickness",
+        ],
     );
-    assert_keys(input_schema_for::<DraftParams>(), &["angle", "body", "body_name", "body_names", "faces", "name", "neutral", "participants", "pull"]);
+    assert_keys(
+        input_schema_for::<DraftParams>(),
+        &["angle", "body", "body_name", "body_names", "face_chain_between", "face_chain_rule", "faces", "name", "neutral", "participants", "pull"],
+    );
 }
 
 /// #12752: calls to Shell and Draft that fail today get the same message in strict. The faces

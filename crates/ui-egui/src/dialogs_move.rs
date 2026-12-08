@@ -1,4 +1,5 @@
-//! Move/Copy: the move types (Free Move, Translate, Rotate, Point to Point, Point to Position),
+//! Move/Copy: the move types (Free Move, Translate, Rotate, Point to Point, Point to Position,
+//! Coordinate System to Coordinate System),
 //! their rows and inputs, the triad on the canvas and the solid.move they make. Nothing
 //! moves until a value is typed or the triad is dragged. Switching the type keeps the move made
 //! so far, and the next type moves the bodies on from where it left them: one solid.move holds
@@ -25,14 +26,19 @@ use solidcraft_engine::geom::prelude::*;
 use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind};
 use crate::gizmo::{self, Change, Drag};
-use crate::selection::{AXIS_PICKS, BODIES, CONSTRUCTION_POINTS, EDGES, EXTERNAL_POINTS, FACES, ORIGIN, SNAP_POINTS, SelInput, VERTICES};
+use crate::selection::{AXIS_PICKS, BODIES, CONSTRUCTION_POINTS, EDGES, EXTERNAL_POINTS, FACES, FEATURES, ORIGIN, SNAP_POINTS, SelInput, VERTICES};
 
-pub const TYPES: [&str; 5] = ["Free Move", "Translate", "Rotate", "Point to Point", "Point to Position"];
+pub const TYPES: [&str; 6] = ["Free Move", "Translate", "Rotate", "Point to Point", "Point to Position", "Coordinate System to Coordinate System"];
 pub const FREE: usize = 0;
 pub const TRANSLATE: usize = 1;
 pub const ROTATE: usize = 2;
 pub const POINT_TO_POINT: usize = 3;
 pub const POINT_TO_POSITION: usize = 4;
+/// The bodies keep where they are relative to one coordinate system, relative to another: the
+/// Move saves both and follows them when they change.
+pub const FRAME_TO_FRAME: usize = 5;
+/// What From and To take for [`FRAME_TO_FRAME`]: a coordinate system, or the origin.
+const FRAMES: crate::selection::Accept = FEATURES | ORIGIN;
 const POINTS: crate::selection::Accept = VERTICES | FACES | EDGES | ORIGIN | SNAP_POINTS;
 /// The From, To and Point inputs also take sketch points (2D and 3D) and construction points (#14473).
 pub(crate) const PLACEMENT_POINTS: crate::selection::Accept = POINTS | crate::selection::POINTS | EXTERNAL_POINTS | CONSTRUCTION_POINTS;
@@ -61,6 +67,10 @@ pub fn inputs(mode: usize) -> Vec<SelInput> {
             v.push(SelInput::new("To", PLACEMENT_POINTS, true).places());
         }
         POINT_TO_POSITION => v.push(SelInput::new("Point", PLACEMENT_POINTS, false)),
+        FRAME_TO_FRAME => {
+            v.push(SelInput::new("From", FRAMES, false));
+            v.push(SelInput::new("To", FRAMES, false));
+        }
         _ => {}
     }
     v
@@ -898,7 +908,7 @@ pub fn commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, Stri
     }
     let moves_bodies = p.get("bodies").and_then(Value::as_array).is_some_and(|b| !b.is_empty()) || p.get("occurrences").is_some();
     if moves_bodies || places.is_empty() {
-        out.push(("solid.move".to_string(), p));
+        out.push(("solid.move".to_string(), by_frames(p)));
     }
     Ok(out)
 }
@@ -1299,7 +1309,13 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
         (Step::Needs(e), None) => return Err(e),
         (Step::Made(p), Some(c)) => {
             let made = transform(app, &p)?;
-            with_transform(p, &mat_mul(&made, &c))
+            // After other types the whole chain is one turn and shift: no coordinate systems.
+            let mut p = with_transform(p, &mat_mul(&made, &c));
+            if let Some(o) = p.as_object_mut() {
+                o.remove("from_csys");
+                o.remove("to_csys");
+            }
+            p
         }
         (Step::Needs(_), Some(c)) => with_transform(targets_json(app, d), &c),
     };
@@ -1519,6 +1535,21 @@ fn step(app: &SolveApp, d: &Dialog) -> Result<Step, String> {
             };
             p["translate"] = point_delta(to - from);
         }
+        FRAME_TO_FRAME => {
+            let pick = |i: usize, what: &str| {
+                items(d, i).first().and_then(|s| picked_frame(app, s)).ok_or(format!("select the coordinate system to move {what} first"))
+            };
+            let ((from, f0), (to, f1)) = match (pick(1, "from"), pick(2, "to")) {
+                (Ok(from), Ok(to)) => (from, to),
+                (Err(e), _) | (_, Err(e)) => return Ok(Step::Needs(e)),
+            };
+            let back = mat_inverse(&f0).ok_or("the coordinate system has no frame")?;
+            // The turn and shift for the preview and for later types; the move saves the two
+            // coordinate systems themselves ([`by_frames`]).
+            p = with_transform(p, &mat_mul(&f1, &back));
+            p["from_csys"] = json!(from);
+            p["to_csys"] = json!(to);
+        }
         _ => {
             let from = match need_point(1, "the point to move") {
                 Ok(from) => from,
@@ -1529,6 +1560,46 @@ fn step(app: &SolveApp, d: &Dialog) -> Result<Step, String> {
         }
     }
     Ok(Step::Made(p))
+}
+
+/// A coordinate system picked for From or To, as `from_csys` and `to_csys` name it, and its
+/// frame in the world: a coordinate system feature, or the design's origin.
+fn picked_frame(app: &SolveApp, s: &Sel) -> Option<(String, Mat)> {
+    match s {
+        Sel::Feature { id } => {
+            let (_, name, o, x, y, _) = solidcraft_engine::view::construction_frames(&app.session).into_iter().find(|f| f.0 == *id)?;
+            Some((name, solidcraft_engine::doc::construct::frame_matrix(o, x, y)))
+        }
+        Sel::Vertex { body, point } if body.is_empty() && point.len() <= 1e-9 => Some(("origin".into(), solidcraft_engine::doc::IDENTITY)),
+        _ => None,
+    }
+}
+
+/// A saved From or To of a move between coordinate systems as the pick it was: a coordinate
+/// system of the design, or the origin.
+fn frame_sel(g: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
+    use solidcraft_engine::doc::construct::{DatumItem, DatumSource, GeoRef};
+    match g {
+        GeoRef::Datum { datum } if datum.path.is_empty() && datum.item == DatumItem::O => match datum.source {
+            DatumSource::Frame(id) => Some(Sel::Feature { id }),
+            DatumSource::Origin => None,
+        },
+        GeoRef::Origin => Some(Sel::Vertex { body: String::new(), point: Vec3::ZERO }),
+        _ => None,
+    }
+}
+
+/// The solid.move of a Coordinate System to Coordinate System move made alone: the two
+/// coordinate systems in place of the turn and shift they make, so the move follows them.
+fn by_frames(mut p: Value) -> Value {
+    if p.get("from_csys").is_some()
+        && let Some(o) = p.as_object_mut()
+    {
+        for k in ["translate", "axis", "angle", "origin", "about"] {
+            o.remove(k);
+        }
+    }
+    p
 }
 
 /// An axis line: origin axes and sketch lines, a straight or circular body edge, or a cylinder,
@@ -1810,7 +1881,8 @@ pub fn for_feature(
     feature: &solidcraft_engine::doc::FeatureKind,
     frame: &solidcraft_engine::doc::Mat,
 ) {
-    let solidcraft_engine::doc::FeatureKind::Move { bodies, translate, rotate_axis, rotate_about, origin, angle, copy, carry, leave, .. } = feature
+    let solidcraft_engine::doc::FeatureKind::Move { bodies, translate, rotate_axis, rotate_about, frames, origin, angle, copy, carry, leave, .. } =
+        feature
     else {
         return;
     };
@@ -1886,10 +1958,21 @@ pub fn for_feature(
             d.extra.insert("origin".into(), json!(origin));
         }
     }
+    // A move between coordinate systems reopens on its two picks.
+    let picks = frames.as_ref().and_then(|f| Some([frame_sel(&f.from)?, frame_sel(&f.to)?]));
+    let (mode, k) = match picks {
+        Some(_) => (FRAME_TO_FRAME, kind(FRAME_TO_FRAME, doc)),
+        None => (mode, k),
+    };
     d.kind = k;
     d.inputs = inputs(mode);
     if let Some(inp) = d.inputs.first_mut() {
         inp.items = bodies.iter().map(|n| Sel::Body { name: n.to_string() }).collect();
+    }
+    for (i, pick) in picks.into_iter().flatten().enumerate() {
+        if let Some(inp) = d.inputs.get_mut(i + 1) {
+            inp.items = vec![pick];
+        }
     }
     if *copy {
         d.extra.insert("copy".into(), json!(true));

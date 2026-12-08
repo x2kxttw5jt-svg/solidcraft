@@ -5763,6 +5763,8 @@ impl Feature {
             }
             // A turn about an edge or round face of the model reads that geometry too (#17974).
             FeatureKind::Move { rotate_about: Some(_), .. } => None,
+            // So does one between coordinate systems, which may be built on the model.
+            FeatureKind::Move { frames: Some(_), .. } => None,
             FeatureKind::Move { bodies: moved, .. } => bodies(named(&crate::plain::<String, _>(moved))?),
             FeatureKind::Scale { bodies: scaled, about: None | Some(crate::ScaleAbout::Centre), .. } => {
                 bodies(named(&crate::plain::<String, _>(scaled))?)
@@ -10976,9 +10978,12 @@ pub(crate) fn move_motion(
     f: &Feature,
     warning: &mut Option<String>,
 ) -> Result<(Vec3, Vec3, Vec3, f64)> {
-    let FeatureKind::Move { translate, rotate_axis, rotate_about, origin, angle, .. } = &f.kind else {
+    let FeatureKind::Move { translate, rotate_axis, rotate_about, frames, origin, angle, .. } = &f.kind else {
         return Err(DocError::Invalid("not a move".into()));
     };
+    if let Some(frames) = frames {
+        return move_between_frames(doc, vals, st, f.component, frames);
+    }
     let t = Vec3::new(val(vals, &translate[0], Kind::Length)?, val(vals, &translate[1], Kind::Length)?, val(vals, &translate[2], Kind::Length)?);
     let angle = match angle {
         Some(a) => val(vals, a, Kind::Angle)?,
@@ -10991,6 +10996,32 @@ pub(crate) fn move_motion(
         None => (origin, axis),
     };
     Ok((t, origin, axis, angle))
+}
+
+/// A coordinate-system-to-coordinate-system Move as a turn about the origin and a translation:
+/// what is at a spot relative to `from` goes to that spot relative to `to`, as both are now.
+fn move_between_frames(
+    doc: &Document,
+    vals: &BTreeMap<String, Value>,
+    st: &ModelState,
+    component: u64,
+    frames: &crate::MoveFrames,
+) -> Result<(Vec3, Vec3, Vec3, f64)> {
+    let cst = construction_state(doc, st, component)?;
+    let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component };
+    let frame = |g: &crate::construct::GeoRef, what: &str| -> Result<(Vec3, crate::Mat)> {
+        let (o, x, y) = match g {
+            crate::construct::GeoRef::Datum { datum } => crate::construct::datum_frame(&ctx, datum)?,
+            crate::construct::GeoRef::Origin => (Vec3::ZERO, Vec3::X, Vec3::Y),
+            _ => return Err(DocError::Invalid(format!("the {what} of the move must be a coordinate system"))),
+        };
+        Ok((o, crate::construct::frame_matrix(o, x, y)))
+    };
+    let (p0, r0) = frame(&frames.from, "From")?;
+    let (pk, rk) = frame(&frames.to, "To")?;
+    let m = frame_to_frame(p0, &r0, pk, &rk);
+    let (axis, angle) = solidcraft_kernel::affine::axis_angle(&m);
+    Ok((Vec3::new(m[3][0], m[3][1], m[3][2]), Vec3::ZERO, Vec3::from(axis), angle))
 }
 
 /// A point given as length expressions.
@@ -31609,6 +31640,7 @@ mod world_placement_cache_tests {
                             translate: [translate.x.to_string().into(), translate.y.to_string().into(), translate.z.to_string().into()],
                             rotate_axis: Some(axis.into()),
                             rotate_about: None,
+                            frames: None,
                             origin: origin.map(crate::point_expr),
                             angle: Some(text.into()),
                             copy: false,

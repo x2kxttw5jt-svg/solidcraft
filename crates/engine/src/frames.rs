@@ -1309,7 +1309,7 @@ fn to_local_unchecked(s: &Session, id: &str, params: &Value) -> crate::Result<Op
 /// cannot be placed is the error.
 pub(crate) fn split_move(s: &Session, params: &Value) -> crate::Result<Option<Vec<Value>>> {
     let outermost_move = DEPTH.with(std::cell::Cell::get) == 1 && OUTER_MOVE.with(std::cell::Cell::get);
-    if !outermost_move || !placed(s) || placements_moved(s, params).is_some() {
+    if !outermost_move || !placed(s) || params.get("from_csys").is_some() || placements_moved(s, params).is_some() {
         return Ok(None);
     }
     // A matrix can turn about the world origin, so normalize it before grouping frames.

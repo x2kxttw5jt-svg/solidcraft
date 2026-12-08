@@ -710,6 +710,8 @@ pub struct PipeParams {
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub all_bodies_touched: Option<bool>,
+    #[serde(flatten)]
+    pub path_chain: PathChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -768,6 +770,8 @@ pub struct SweepParams {
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "StringList")]
     pub path_curves: Option<StringList>,
+    #[serde(flatten)]
+    pub path_chain: PathChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub shape: SweepShape,
     /// How the sweep combines with existing bodies. Default: new.
@@ -1193,6 +1197,123 @@ pub struct MirrorParams {
     pub common: FeatureCommon,
 }
 
+/// How each picked edge grows into a chain (the dialogs' rule bar), read by the edge-taking
+/// features. Where both are given, `edge_chain_rule` wins over `tangent_chain`.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeChainRuleParam {
+    Single,
+    Connected,
+    Adjacent,
+    Tangent,
+    FaceEdges,
+    FeatureCurves,
+    SheetBoundary,
+    RegionBoundary,
+}
+
+/// How each picked face grows into a set of faces.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FaceChainRuleParam {
+    Single,
+    Tangent,
+    Adjacent,
+    Feature,
+    Body,
+}
+
+/// Which of two equally short routes a chain between two picks takes on a closed loop.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct ChainBetweenSideParam {
+    /// Take the other route. Default: false.
+    #[serde(default)]
+    pub alt_path: Option<bool>,
+}
+
+/// Refinements of an edge chain rule.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct EdgeChainOptionsParam {
+    /// With `connected`: stop where more than two edges of the walk meet.
+    #[serde(default)]
+    pub stop_at_intersection: Option<bool>,
+    /// With `tangent`: walk through smooth seams and rounds too.
+    #[serde(default)]
+    pub follow_fillet: Option<bool>,
+}
+
+/// The shortest chain of edges between two picked points, under a rule.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct EdgeChainBetweenParam {
+    /// A point on the first edge.
+    pub start: Point3,
+    /// A point on the last edge.
+    pub end: Point3,
+    pub rule: EdgeChainRuleParam,
+    #[serde(default)]
+    pub options: Option<EdgeChainOptionsParam>,
+    #[serde(default)]
+    pub side: Option<ChainBetweenSideParam>,
+}
+
+/// The shortest run of faces between two picked points, under a rule.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct FaceChainBetweenParam {
+    /// A point on the first face.
+    pub start: Point3,
+    /// A point on the last face.
+    pub end: Point3,
+    pub rule: FaceChainRuleParam,
+    #[serde(default)]
+    pub side: Option<ChainBetweenSideParam>,
+}
+
+/// The edge chain keys of fillet and chamfer.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct EdgeChainKeys {
+    #[serde(default)]
+    pub edge_chain_rule: Option<EdgeChainRuleParam>,
+    /// With `connected`: stop where more than two edges of the walk meet. Default: false.
+    #[serde(default)]
+    pub stop_at_intersection: Option<bool>,
+    /// With `tangent`: walk through smooth seams and rounds too. Default: false.
+    #[serde(default)]
+    pub follow_fillet: Option<bool>,
+    /// Chains between pairs of picks, added to the picked edges (at most 1000).
+    #[serde(default)]
+    #[schemars(length(max = 1000))]
+    pub edge_chain_between: Option<Vec<EdgeChainBetweenParam>>,
+}
+
+/// The face chain keys of shell and draft.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct FaceChainKeys {
+    #[serde(default)]
+    pub face_chain_rule: Option<FaceChainRuleParam>,
+    /// Runs of faces between pairs of picks, added to the picked faces (at most 1000).
+    #[serde(default)]
+    #[schemars(length(max = 1000))]
+    pub face_chain_between: Option<Vec<FaceChainBetweenParam>>,
+}
+
+/// The path chain keys of sweep, pipe and path pattern: how each picked path edge grows into
+/// the path.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct PathChainKeys {
+    #[serde(default)]
+    pub path_chain_rule: Option<EdgeChainRuleParam>,
+    /// With `connected`: stop where more than two edges of the walk meet. Default: false.
+    #[serde(default)]
+    pub stop_at_intersection: Option<bool>,
+    /// With `tangent`: walk through smooth seams and rounds too. Default: false.
+    #[serde(default)]
+    pub follow_fillet: Option<bool>,
+}
+
 /// Faces or edges, and the size the fillet's `type` needs ([`fillet_size`]).
 fn fillet_selection(schema: &mut Schema) {
     fillet_size(schema);
@@ -1270,6 +1391,8 @@ pub struct FilletParams {
     pub setbacks: Option<Vec<SetbackParam>>,
     #[serde(default)]
     pub turn: Option<FilletTurnParam>,
+    #[serde(flatten)]
+    pub edge_chain: EdgeChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -1377,6 +1500,8 @@ pub struct ChamferParams {
     /// edges.
     #[serde(default)]
     pub tangent_chain: Option<bool>,
+    #[serde(flatten)]
+    pub edge_chain: EdgeChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -1570,6 +1695,15 @@ pub struct MoveParams {
     #[serde(default)]
     #[schemars(with = "Option<super::component::MatrixTolerance>")]
     pub tolerance: Option<f64>,
+    /// Coordinate system to coordinate system: the bodies keep where they are relative to this
+    /// coordinate system (a name, a datum key or `origin`), relative to `to_csys` instead. Takes
+    /// the place of translate, origin, axis, about, angle and matrix; the move follows both
+    /// coordinate systems when they change.
+    #[serde(default)]
+    pub from_csys: Option<String>,
+    /// The coordinate system the bodies go to, with `from_csys`.
+    #[serde(default)]
+    pub to_csys: Option<String>,
     /// Keep the source bodies and transform new copies; default false.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
@@ -2039,6 +2173,8 @@ pub struct PatternPathParams {
     #[serde(default, deserialize_with = "skipped_pattern_members", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "skipped_pattern_members_schema")]
     pub skip_members: Option<Value>,
+    #[serde(flatten)]
+    pub path_chain: PathChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -2176,6 +2312,8 @@ pub struct ShellParams {
     /// True: each face picked opens its whole chain of smoothly joined faces too. Default: false.
     #[serde(default)]
     pub tangent_chain: Option<bool>,
+    #[serde(flatten)]
+    pub face_chain: FaceChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -2214,6 +2352,8 @@ pub struct DraftParams {
     /// The body the faces are on, by name. Default: the body at each face.
     #[serde(default)]
     pub body: Option<String>,
+    #[serde(flatten)]
+    pub face_chain: FaceChainKeys,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }

@@ -233,9 +233,8 @@ fn a_helix_climbs_its_turns_at_its_radius() {
     let st = s.world_state().unwrap();
     let c = st.model_curves.iter().find(|c| c.name == "Coil").unwrap();
     let (first, last) = (c.samples[0], *c.samples.last().unwrap());
-    let from_axis = |p: solidcraft_geom::Vec3| p.x.hypot(p.y);
-    assert!((from_axis(first) - 10.0).abs() < 1e-6 && first.z.abs() < 1e-9, "{first:?}");
-    assert!((from_axis(last) - 10.0).abs() < 1e-6 && (last.z - 10.0).abs() < 1e-6, "{last:?}");
+    assert!((first.x.hypot(first.y) - 10.0).abs() < 1e-6 && first.z.abs() < 1e-9, "{first:?}");
+    assert!((last.x.hypot(last.y) - 10.0).abs() < 1e-6 && (last.z - 10.0).abs() < 1e-6, "{last:?}");
     let doc = s.doc.clone();
     for bad in [json!({"radius": [1]}), json!({"clockwise": "yes"}), json!({"pitch": true})] {
         let mut p = json!({"base": point([0.0, 0.0, 0.0]), "axis_point": point([0.0, 0.0, 10.0]), "radius": 10, "pitch": 5, "turns": 2});

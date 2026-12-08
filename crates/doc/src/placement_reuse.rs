@@ -700,9 +700,22 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                 local_replayed_features(doc, f, before, after, features)
             }
         }
-        FeatureKind::Move { bodies, translate: _, rotate_axis: _, rotate_about, origin: _, angle: _, copy: _, copy_frames: _, carry, leave } => {
+        FeatureKind::Move {
+            bodies,
+            translate: _,
+            rotate_axis: _,
+            rotate_about,
+            frames,
+            origin: _,
+            angle: _,
+            copy: _,
+            copy_frames: _,
+            carry,
+            leave,
+        } => {
             no_attachments(f)
                 && rotate_about.is_none()
+                && frames.is_none()
                 && carry.is_empty()
                 && leave.is_empty()
                 && !bodies.is_empty()
