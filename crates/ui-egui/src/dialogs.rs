@@ -471,6 +471,10 @@ crate::dialog_descriptor::dialog_descriptors! {
             /// Delete picked faces, optionally healing the gap left behind.
             DeleteFaces { heal: bool },
             ReplaceFace,
+            /// Intersection Curve: where the entities meet the tools, joined or kept `separate`.
+            IntersectionCurve {
+                separate: bool,
+            },
             /// Boundary Fill: the cells the tool bodies make (a point inside, a description, filled
             /// or not), found again when the tools change.
             BoundaryFill {
@@ -1651,6 +1655,10 @@ impl Dialog {
                 Kind::PathPlane { t: "0.5".into(), sketch: None, chain: false, lie_along: false },
                 vec![SelInput::new("Path", CURVES | EDGES, false)],
             ),
+            "curve.intersection" => Dialog::new(
+                Kind::IntersectionCurve { separate: false },
+                vec![SelInput::new(INTERSECTION_ENTITIES, INTERSECTION_PICKS, true), SelInput::new(INTERSECTION_TOOLS, INTERSECTION_PICKS, true)],
+            ),
             "solid.split_body" => Dialog::new(
                 Kind::Split { sheet: 0 },
                 vec![SelInput::new("Body to split", BODIES, false), SelInput::new("Splitting tool", PLANES | FACES | AXES | CURVES, false)],
@@ -2270,6 +2278,7 @@ impl Dialog {
                 | Kind::Draft { .. }
                 | Kind::Mirror
                 | Kind::Split { .. }
+                | Kind::IntersectionCurve { .. }
                 | Kind::Rib { .. }
                 | Kind::Emboss { .. }
                 | Kind::ReplaceFace
@@ -4598,6 +4607,7 @@ fn title(k: &Kind) -> &'static str {
         Kind::PathPattern { .. } => "PATTERN ON PATH",
         Kind::PointPattern { .. } => "PATTERN BY POINT / CSYS",
         Kind::Split { .. } => "SPLIT BODY",
+        Kind::IntersectionCurve { .. } => "cmd.curve.intersection",
         Kind::Thread { .. } => "THREAD",
         Kind::Section { .. } => "SECTION ANALYSIS",
         Kind::PatternRect { .. } => "RECTANGULAR PATTERN",
@@ -10752,6 +10762,33 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             ("solid.bounding_solid", p)
         }
+        Kind::IntersectionCurve { separate } => {
+            let mut p = serde_json::Map::new();
+            for (i, (refs_key, bodies_key, what)) in [(0, ("entities", "entity_bodies", "entities")), (1, ("tools", "tool_bodies", "tools"))] {
+                let picked = sels(d, i);
+                if picked.is_empty() {
+                    return Err(format!("pick the {what}"));
+                }
+                let mut refs = Vec::new();
+                let mut bodies = Vec::new();
+                for sel in picked {
+                    match sel {
+                        Sel::Body { name } => bodies.push(json!(name)),
+                        sel => refs.push(construct_ref(app, sel)?),
+                    }
+                }
+                if !refs.is_empty() {
+                    p.insert(refs_key.into(), Value::Array(refs));
+                }
+                if !bodies.is_empty() {
+                    p.insert(bodies_key.into(), Value::Array(bodies));
+                }
+            }
+            if *separate {
+                p.insert("separate".into(), json!(true));
+            }
+            ("curve.intersection", Value::Object(p))
+        }
         Kind::Split { sheet } => {
             need(0, "the body to split")?;
             need(1, "the splitting plane")?;
@@ -12303,6 +12340,12 @@ fn emboss_face_sel(s: &Session, component: u64, face: &solidcraft_engine::doc::E
     crate::open_meshing::session_world(s).body(&world_name)?;
     Some(Sel::Face { body: world_name, index, point })
 }
+
+/// The Intersection Curve dialog's two lists, and what each takes: faces, bodies, planes,
+/// sketch curves and edges.
+pub(crate) const INTERSECTION_ENTITIES: &str = "Entities";
+pub(crate) const INTERSECTION_TOOLS: &str = "Tools";
+const INTERSECTION_PICKS: Accept = FACES | BODIES | PLANES | EDGES | CURVES;
 
 /// The construct tools that take only picks (#2474, #2494): their command, dialog title and
 /// inputs as (label, what it accepts, parameter, whether it takes any number of picks). Offset
@@ -14125,6 +14168,20 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     if let Ok(v) = serde_json::to_value(end) {
                         d.extra.insert("end".into(), v);
                     }
+                    d
+                }
+                ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, separate } => {
+                    let mut d = start("curve.intersection")?;
+                    for (i, (refs, bodies)) in [(entities, entity_bodies), (tools, tool_bodies)].into_iter().enumerate() {
+                        if let Some(inp) = d.inputs.get_mut(i) {
+                            inp.items = bodies
+                                .iter()
+                                .map(|b| Sel::Body { name: b.to_string() })
+                                .chain(refs.iter().filter_map(|g| saved_pick(s, g)))
+                                .collect();
+                        }
+                    }
+                    d.kind = Kind::IntersectionCurve { separate: *separate };
                     d
                 }
                 ModelCurveDef::Helix { base, axis_ref, axis_point, radius, pitch, turns, height, clockwise, start_angle } => {

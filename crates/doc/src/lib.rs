@@ -36,6 +36,7 @@ pub mod csv;
 pub mod csys;
 pub mod curve;
 pub mod curve_helix;
+pub mod curve_intersection;
 pub mod display_opacity;
 pub mod display_quality;
 pub mod display_units;

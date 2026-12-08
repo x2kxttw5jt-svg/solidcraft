@@ -7,6 +7,7 @@
 
 use solidcore_record::Vec3;
 use solidcore_record::brep::Curve;
+use solidcraft_geom::prelude::*;
 
 use crate::body::{Body, MeshTolerance};
 use crate::{KernelError, Result};
@@ -67,6 +68,35 @@ pub fn meeting_edges(a: &Body, a_face: Option<&[usize]>, b: &Body, b_face: Optio
             return Err(failed("history", format!("edge {i} is not in the imprinted body")));
         };
         out.push(MeetingEdge { curve: e.parameters().clone(), interval: e.interval, points: points.clone() });
+    }
+    Ok(out)
+}
+
+/// Where `curve` over `interval` meets faces `faces` of `body` (every face when `None`): the
+/// points the kernel finds where the curve crosses or touches each face, trimmed to the face and
+/// to the asked piece of the curve (solidcore-ops' `curve_face_points`), each kept once. Empty
+/// where they do not meet; a part of the curve lying on a face gives no point.
+pub fn curve_face_points(body: &Body, faces: Option<&[usize]>, curve: &Curve, interval: [f64; 2]) -> Result<Vec<Vec3>> {
+    let form = body.ops_body_result("a curve meeting a face", || KernelError::Invalid("a mesh body has no exact faces to meet".into()))?;
+    let (ops, order) = (&form.0, &form.1);
+    let count = body.record().faces.len();
+    let all: Vec<usize> = (0..count).collect();
+    let faces = faces.unwrap_or(&all);
+    if let Some(f) = faces.iter().find(|f| **f >= count) {
+        return Err(KernelError::Invalid(format!("the body has no face {f}")));
+    }
+    let tol = body.tolerance().max(1e-9);
+    let mut out: Vec<Vec3> = Vec::new();
+    for &face in faces {
+        let found = solidcore_ops::curve_face::curve_face_points(ops, order, face, curve, interval, tol)
+            .map_err(|e| crate::body::ops_failure("a curve meeting a face", e))?;
+        for p in found {
+            let p = Vec3::new(p[0], p[1], p[2]);
+            // A crossing on an edge two faces share is found on both.
+            if !out.iter().any(|q| q.dist(p) <= 10.0 * tol) {
+                out.push(p);
+            }
+        }
     }
     Ok(out)
 }

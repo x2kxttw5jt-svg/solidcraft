@@ -78,10 +78,12 @@ fn smooth_patch(body: &crate::kernel::Body, face: usize) -> Vec<usize> {
     patch.into_iter().collect()
 }
 
-/// One side of an intersection curve: a body (or a face patch of it), or a curve of another sketch.
-enum Side<'a> {
+/// One side of an intersection curve: a body (or some of its faces), a curve of another sketch,
+/// or a whole plane.
+pub(crate) enum Side<'a> {
     Part(&'a crate::ModelBody, Option<Vec<usize>>),
     Curve { plane: Plane, segs: Vec<Seg2>, pts: Vec<Vec3> },
+    Plane(Plane),
 }
 
 fn side_of<'a>(st: &'a ModelState, src: &LinkSource) -> Option<Side<'a>> {
@@ -118,10 +120,39 @@ fn span_over(plane: &Plane, n: Vec3, lo: Vec3, hi: Vec3) -> (f64, f64) {
 /// display tolerance. A sketch curve stands in for its extrusion along its sketch's normal, both
 /// ways and as far as the other side reaches: a sheet made here for this alone and never added to
 /// the model (#11048).
-pub(crate) fn meeting(st: &ModelState, a: &LinkSource, b: &LinkSource) -> crate::Result<Vec<(Vec<Vec3>, Vec<WireCurve>)>> {
+pub(crate) fn link_meeting(st: &ModelState, a: &LinkSource, b: &LinkSource) -> crate::Result<Vec<(Vec<Vec3>, Vec<WireCurve>)>> {
     let lost = |s: &LinkSource| crate::DocError::Unknown(format!("{} no longer exists", s.describe()));
     let (sa, sb) = (side_of(st, a).ok_or_else(|| lost(a))?, side_of(st, b).ok_or_else(|| lost(b))?);
-    let unit = |p: &Plane, s: &LinkSource| p.normal().normalized().ok_or_else(|| lost(s));
+    meeting(sa, sb, [&a.describe(), &b.describe()])
+}
+
+/// Where sides `sa` and `sb` (named `names` in messages) meet, as [`link_meeting`] has it. A plane
+/// stands in for a flat sheet of it over the other side's bounds; two planes are refused.
+pub(crate) fn meeting<'a>(sa: Side<'a>, sb: Side<'a>, names: [&str; 2]) -> crate::Result<Vec<(Vec<Vec3>, Vec<WireCurve>)>> {
+    let lost = |s: &&str| crate::DocError::Unknown(format!("{s} no longer exists"));
+    let (a, b) = (&names[0], &names[1]);
+    // A plane as a line on a plane square to it, swept both ways across the other side's bounds.
+    let flat = |s: Side<'a>, other: &Side<'a>, name: &&str| -> crate::Result<Side<'a>> {
+        let Side::Plane(p) = s else { return Ok(s) };
+        let (lo, hi) = match other {
+            Side::Part(mb, _) => {
+                let m = mb.body.exact_bounds()?;
+                (m.min, m.max)
+            }
+            Side::Curve { pts, .. } => bounds_of(pts).ok_or_else(|| lost(name))?,
+            Side::Plane(_) => return Err(crate::DocError::Invalid("two planes meet in an endless line: pick a face or body on one side".into())),
+        };
+        let n = p.normal().normalized().ok_or_else(|| lost(name))?;
+        let corners = (0..8)
+            .map(|i| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z }));
+        let reach = corners.map(|c| (c - p.origin).len()).fold(0.0, f64::max) * 1.05 + 1e-3;
+        let square = Plane { origin: p.origin, x: p.x, y: n };
+        let (s0, s1) = (Vec2::new(-reach, 0.0), Vec2::new(reach, 0.0));
+        Ok(Side::Curve { plane: square, segs: vec![Seg2::Line { a: s0, b: s1 }], pts: vec![square.to_world(s0), square.to_world(s1)] })
+    };
+    let sa = flat(sa, &sb, a)?;
+    let sb = flat(sb, &sa, b)?;
+    let unit = |p: &Plane, s: &&str| p.normal().normalized().ok_or_else(|| lost(s));
     // How far each curve is swept: across the other side's bounds, or for two curves as far as a
     // crossing can lie (a + s·na = b + t·nb with a, b within the curves' bounds, so |s|·sin ≤ |a − b|).
     let (ra, rb) = match (&sa, &sb) {
@@ -143,11 +174,12 @@ pub(crate) fn meeting(st: &ModelState, a: &LinkSource, b: &LinkSource) -> crate:
             ((0.0, 0.0), span_over(plane, unit(plane, b)?, m.min, m.max))
         }
         (Side::Part(..), Side::Part(..)) => ((0.0, 0.0), (0.0, 0.0)),
+        (Side::Plane(_), _) | (_, Side::Plane(_)) => return Err(lost(a)),
     };
     let sheet = |s: &Side, (s0, s1): (f64, f64)| -> crate::Result<Option<crate::kernel::Body>> {
         match s {
             Side::Curve { plane, segs, .. } => Ok(Some(crate::kernel::extrude_sheet(plane, std::slice::from_ref(segs), s0, s1)?)),
-            Side::Part(..) => Ok(None),
+            Side::Part(..) | Side::Plane(_) => Ok(None),
         }
     };
     let (ka, kb) = (sheet(&sa, ra)?, sheet(&sb, rb)?);
@@ -183,6 +215,7 @@ fn body_of<'b>(side: &'b Side<'b>, sheet: Option<&'b crate::kernel::Body>) -> Op
     match side {
         Side::Part(mb, f) => Some((&mb.body, f.as_deref())),
         Side::Curve { .. } => sheet.map(|k| (k, None)),
+        Side::Plane(_) => None,
     }
 }
 
@@ -191,8 +224,14 @@ fn body_of<'b>(side: &'b Side<'b>, sheet: Option<&'b crate::kernel::Body>) -> Op
 /// every face boundary of either side, so one crossing of two spline walls comes as one edge per
 /// span; it is one curve.
 fn join_meeting(edges: Vec<crate::kernel::MeetingEdge>, tol: f64) -> Vec<(Vec<Vec3>, Vec<WireCurve>)> {
-    let mut left: Vec<(Vec<Vec3>, Vec<WireCurve>)> =
-        edges.into_iter().filter(|e| !e.points.is_empty()).map(|e| (e.points, vec![WireCurve { curve: e.curve, interval: e.interval }])).collect();
+    join_curves(
+        edges.into_iter().filter(|e| !e.points.is_empty()).map(|e| (e.points, vec![WireCurve { curve: e.curve, interval: e.interval }])).collect(),
+        tol,
+    )
+}
+
+/// Curves (their points and exact pieces) whose ends meet within `tol` joined end to end.
+pub(crate) fn join_curves(mut left: Vec<(Vec<Vec3>, Vec<WireCurve>)>, tol: f64) -> Vec<(Vec<Vec3>, Vec<WireCurve>)> {
     let flip = |(mut p, c): (Vec<Vec3>, Vec<WireCurve>)| {
         p.reverse();
         (p, c.iter().rev().map(reversed).collect::<Vec<_>>())

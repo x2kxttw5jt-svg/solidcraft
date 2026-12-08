@@ -460,6 +460,7 @@ pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
             solidcraft_engine::doc::curve::ModelCurveDef::Spline { .. } => "spline",
             solidcraft_engine::doc::curve::ModelCurveDef::Arc { .. } => "arc3",
             solidcraft_engine::doc::curve::ModelCurveDef::Helix { .. } => "helix",
+            solidcraft_engine::doc::curve::ModelCurveDef::Intersection { .. } => "intersection_curve",
         },
         FeatureKind::Hole { hardware: Some(_), .. } => "press_in_hardware",
         FeatureKind::CoordinateSystem { .. } => "coordinate_system",

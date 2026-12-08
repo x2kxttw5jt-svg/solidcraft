@@ -473,6 +473,7 @@ pub use iges_in::max_bytes as iges_max_bytes;
 pub use iges_in::set_max_bytes as set_iges_max_bytes;
 pub use iges_out::iges_export_bodies;
 pub use intersection::MeetingEdge;
+pub use intersection::curve_face_points;
 pub use intersection::meeting_edges;
 pub use iso::IsoLine;
 pub use iso::MAX_ISO_COUNT;

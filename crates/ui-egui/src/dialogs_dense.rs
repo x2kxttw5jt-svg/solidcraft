@@ -61,6 +61,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::ConstructAuto { command, .. } => Some(command),
         Kind::PathPlane { .. } => Some("construct.plane.along_path"),
         Kind::Split { .. } => Some("solid.split_body"),
+        Kind::IntersectionCurve { .. } => Some("curve.intersection"),
         Kind::DeleteFaces { .. } => Some("face.delete"),
         Kind::Move { .. } => Some("solid.move"),
         Kind::TransformFace { .. } => Some("solid.transform_face"),
@@ -1815,6 +1816,9 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             *direction_only = reference == 2;
             const PIVOT: Accept = selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS;
             d.mode_drafts.pick(&mut d.inputs, &mut d.active, "Pivot", PIVOT, *direction_only);
+        }
+        Kind::IntersectionCurve { separate } => {
+            render(host, [Field::toggle("intersection_separate", "ui.curve_intersection.separate", separate)]);
         }
         // A face tool cuts with that face extended, with the picked faces as they are, or with
         // the whole surface body (#9305). The choice shows once a face is the tool.

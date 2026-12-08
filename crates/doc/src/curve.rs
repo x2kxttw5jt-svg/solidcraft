@@ -55,6 +55,21 @@ pub enum ModelCurveDef {
         #[walk(angle = "Start angle")]
         start_angle: Option<Expr>,
     },
+    /// Where each of the entities meets each of the tools: faces, bodies and planes meet in curves,
+    /// a curve or edge meets a face, body or plane in points. The curves are joined end to end
+    /// where they meet unless `separate`.
+    Intersection {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entities: Vec<GeoRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entity_bodies: Vec<crate::BodyName>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tools: Vec<GeoRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tool_bodies: Vec<crate::BodyName>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        separate: bool,
+    },
 }
 
 impl ModelCurveDef {
@@ -75,6 +90,7 @@ impl ModelCurveDef {
                 }
                 v
             }
+            ModelCurveDef::Intersection { entities, tools, .. } => entities.iter().chain(tools).collect(),
         }
     }
 
@@ -93,6 +109,7 @@ impl ModelCurveDef {
                 }
                 v
             }
+            ModelCurveDef::Intersection { entities, tools, .. } => entities.iter_mut().chain(tools.iter_mut()).collect(),
         }
     }
 
@@ -132,6 +149,7 @@ impl ModelCurveDef {
                 let geom = crate::curve_helix::build(ctx, base, axis_ref, axis_point, radius, pitch, turns, height, *clockwise, start_angle)?;
                 Ok(CurveShape::Helix { geom })
             }
+            ModelCurveDef::Intersection { .. } => Err(DocError::Invalid("an intersection makes curves and points, not one curve".into())),
         }
     }
 }
@@ -157,11 +175,18 @@ pub enum CurveShape {
     Helix {
         geom: HelixGeometry,
     },
+    /// Exact record curves in order along the curve, each on its interval (an intersection curve).
+    Exact {
+        pieces: Vec<solidcraft_sketch::WireCurve>,
+    },
 }
 
 impl CurveShape {
     /// The shape in `to`'s frame. `from` is the frame the points are stored in.
     pub fn in_frame(&self, doc: &Document, from: u64, to: u64) -> Result<CurveShape> {
+        if from == to {
+            return Ok(self.clone());
+        }
         self.mapped(|q| point_in_frame(doc, from, to, q))
     }
 
@@ -187,6 +212,20 @@ impl CurveShape {
                     },
                 }
             }
+            CurveShape::Exact { pieces } => {
+                // A rigid motion is where it takes the origin and the three unit axes.
+                let o = p(Vec3::ZERO)?;
+                let [ex, ey, ez] = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| p(v).map(|q| q - o));
+                let (ex, ey, ez) = (ex?, ey?, ez?);
+                let vector = |v: Vec3| ex * v.x + ey * v.y + ez * v.z;
+                let point = |q: Vec3| o + vector(q);
+                let pieces = pieces
+                    .iter()
+                    .map(|w| w.mapped(&point, &vector))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| DocError::Invalid("not supported yet: moving a curve that runs along two surfaces' meeting".into()))?;
+                CurveShape::Exact { pieces }
+            }
         })
     }
 
@@ -205,6 +244,14 @@ impl CurveShape {
                     axis: arc.normal,
                     angle: solidcraft_sketch::arc_sweep(&arc),
                 }]))
+            }
+            CurveShape::Exact { pieces } => {
+                let segs = exact_segs(pieces)?;
+                if segs.iter().all(|s| matches!(s, kernel::PathSeg::Line { .. } | kernel::PathSeg::Arc { .. })) {
+                    Ok(PathPiece::Segs(segs))
+                } else {
+                    Err(DocError::Invalid("not supported yet: a curved intersection in a loft's centerline (it takes lines and arcs)".into()))
+                }
             }
             CurveShape::Spline { .. } | CurveShape::Helix { .. } => {
                 Err(DocError::Invalid("not supported yet: a helix or spline in a loft's centerline (it takes lines and arcs)".into()))
@@ -225,8 +272,27 @@ impl CurveShape {
                 Ok(PathPiece::Segs(kernel::curve_path(&curve, [0.0, 1.0])?))
             }
             CurveShape::Helix { geom } => Ok(PathPiece::Polyline(geom.samples())),
+            CurveShape::Exact { pieces } => Ok(PathPiece::Segs(exact_segs(pieces)?)),
         }
     }
+}
+
+/// Exact pieces as path segments. A piece along two surfaces' meeting has no exact record curve,
+/// so it is the fitted curve the record keeps with it, within the meeting's tolerance.
+fn exact_segs(pieces: &[solidcraft_sketch::WireCurve]) -> Result<Vec<kernel::PathSeg>> {
+    use kernel::api::record::brep::Curve;
+    let mut segs = Vec::new();
+    for w in pieces {
+        let curve = match &w.curve {
+            Curve::SurfaceIntersection { leader, .. } => leader.as_ref(),
+            c => c,
+        };
+        segs.extend(kernel::curve_path(curve, w.interval)?);
+    }
+    if segs.is_empty() {
+        return Err(DocError::Invalid("the curve has no pieces".into()));
+    }
+    Ok(segs)
 }
 
 /// One model curve in the evaluated model, in its feature's component frame.

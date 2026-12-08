@@ -14,7 +14,7 @@ use super::construct::geo;
 use super::features::add_feature;
 use crate::cmd::inspect::color_param;
 use crate::params::bad;
-use crate::schema::curve::{ArcParams, CurveColorParams, CurveColorResult, HelixParams, LineParams, SplineParams};
+use crate::schema::curve::{ArcParams, CurveColorParams, CurveColorResult, HelixParams, IntersectionParams, LineParams, SplineParams};
 use crate::schema::features::FeatureResult;
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Session};
@@ -23,6 +23,7 @@ const LINE_CONTRACT: TypedContract<LineParams> = TypedContract::new();
 const SPLINE_CONTRACT: TypedContract<SplineParams> = TypedContract::new();
 const ARC_CONTRACT: TypedContract<ArcParams> = TypedContract::new();
 const HELIX_CONTRACT: TypedContract<HelixParams> = TypedContract::new();
+const INTERSECTION_CONTRACT: TypedContract<IntersectionParams> = TypedContract::new();
 const SET_COLOR_CONTRACT: TypedContract<CurveColorParams> = TypedContract::new();
 
 const POINT: &str = "vertex, construction point, sketch point or {point: [x, y, z]}";
@@ -58,6 +59,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params(
             "base: point on the helix axis; axis_ref?: as for revolve/coil; axis_point?: axis direction from base when axis_ref is omitted; radius; exactly two of pitch, turns and height; clockwise?, start_angle?; appearance fields as for curve.line. STEP export fits a B-spline within helix_step_fit_tolerance_mm on the design (default 0.001 mm).",
         ),
+    CommandSpec::new("curve.intersection", "Intersection Curve", crate::checked!("curve.intersection", intersection))
+        .begins_edit()
+        .at("SOLID", "CONSTRUCT")
+        .icon("intersection_curve")
+        .contract(&INTERSECTION_CONTRACT)
+        .output(output_schema_for::<FeatureResult>)
+        .params("entities?: [face, plane, sketch curve or edge refs]; entity_bodies?: [body names]; tools?, tool_bodies?: the same, what the entities are crossed with; separate?: keep each piece its own curve (default false: pieces that meet are joined); appearance fields as for curve.line. Faces, bodies and planes meet in curves; a curve or edge meets a face, body or plane in points. Two planes or two curves are refused."),
     CommandSpec::new("curve.set_color", "Curve Color", crate::checked!("curve.set_color", set_color))
         .at("SOLID", "CONSTRUCT")
         .icon("construction")
@@ -167,6 +175,53 @@ fn helix(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let start_angle = optional_expr(p.get("start_angle"), cmd, "start_angle")?;
     let def = ModelCurveDef::Helix { base, axis_ref, axis_point, radius, pitch, turns, height, clockwise, start_angle };
+    add_feature(s, p, merge_color_on_create(p, cmd, def)?)
+}
+
+/// A list of references under `key`, at most 64; absent or null is none.
+fn geo_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<solidcraft_doc::construct::GeoRef>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(list)) if list.len() <= 64 => list.iter().map(|v| geo(s, Some(v), cmd, key)).collect(),
+        Some(_) => Err(bad(cmd, format!("`{key}` must be a list of at most 64 references"))),
+    }
+}
+
+/// Body names under `key`, at most 64, each a body of the model; absent or null is none.
+fn body_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<solidcraft_doc::BodyName>> {
+    let names = match p.get(key) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) if list.len() <= 64 => list
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(|| bad(cmd, format!("each `{key}` entry must be a body name"))))
+            .collect::<Result<Vec<_>>>()?,
+        Some(_) => return Err(bad(cmd, format!("`{key}` must be a list of at most 64 body names"))),
+    };
+    let st = s.model.state();
+    if let Some(b) = names.iter().find(|b| st.body(b).is_none()) {
+        return Err(bad(cmd, format!("no body `{b}`")));
+    }
+    Ok(names.into_iter().map(solidcraft_doc::BodyName).collect())
+}
+
+fn intersection(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "curve.intersection";
+    let entities = geo_list(s, p, cmd, "entities")?;
+    let entity_bodies = body_list(s, p, cmd, "entity_bodies")?;
+    let tools = geo_list(s, p, cmd, "tools")?;
+    let tool_bodies = body_list(s, p, cmd, "tool_bodies")?;
+    if entities.is_empty() && entity_bodies.is_empty() {
+        return Err(bad(cmd, "`entities` or `entity_bodies` is required: what to intersect"));
+    }
+    if tools.is_empty() && tool_bodies.is_empty() {
+        return Err(bad(cmd, "`tools` or `tool_bodies` is required: what the entities are crossed with"));
+    }
+    let separate = match p.get("separate") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad(cmd, "`separate` must be true or false")),
+    };
+    let def = ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, separate };
     add_feature(s, p, merge_color_on_create(p, cmd, def)?)
 }
 

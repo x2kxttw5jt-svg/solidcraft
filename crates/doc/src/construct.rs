@@ -1805,7 +1805,7 @@ pub(crate) fn resolve_point(ctx: &Ctx, d: &PointDef) -> Result<Vec3> {
 
 /// The exact curves of a picked sketch curve or model edge, each over its interval; none for a
 /// curve held only as points or as a 3D sketch arc or fit-point spline without them.
-fn curve_pieces(ctx: &Ctx, g: &GeoRef) -> Result<Vec<solidcraft_sketch::WireCurve>> {
+pub(crate) fn curve_pieces(ctx: &Ctx, g: &GeoRef) -> Result<Vec<solidcraft_sketch::WireCurve>> {
     Ok(match g {
         GeoRef::SketchCurve { sketch, curve } => {
             let ss = ctx.st.sketch(*sketch).ok_or_else(|| DocError::Unknown(format!("sketch {sketch}")))?;

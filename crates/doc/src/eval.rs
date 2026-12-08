@@ -7850,6 +7850,12 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
             for r in def.refs() {
                 reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
             }
+            if let crate::curve::ModelCurveDef::Intersection { entity_bodies, tool_bodies, .. } = def {
+                for body in entity_bodies.iter().chain(tool_bodies) {
+                    reads.placed_body(st, body);
+                    reads.body(doc, st, body);
+                }
+            }
         }
         FeatureKind::Move { rotate_about: Some(about), .. } => {
             reads.geo_with_anchor(doc, f.component, st, about, &mut h, &mut has_captured_anchor);
@@ -20106,13 +20112,14 @@ fn model_centerline_segments(
     for entry in entries {
         let id =
             entry.model_id().ok_or_else(|| DocError::Invalid(format!("{} entry is not a model curve", ModelCurveChainRole::Centerline.label())))?;
-        let solved = st
-            .model_curves
-            .iter()
-            .find(|c| c.feature == id)
-            .ok_or_else(|| DocError::Unknown(format!("model curve {id} (it must come earlier in the timeline)")))?;
-        let shape = solved.shape.in_frame(doc, solved.component, consumer)?;
-        pieces.push(shape.to_centerline_piece()?);
+        // An intersection makes several curves under one feature; each is a piece of the path.
+        let solved: Vec<_> = st.model_curves.iter().filter(|c| c.feature == id).collect();
+        if solved.is_empty() {
+            return Err(DocError::Unknown(format!("model curve {id} (it must come earlier in the timeline)")));
+        }
+        for c in solved {
+            pieces.push(c.shape.in_frame(doc, c.component, consumer)?.to_centerline_piece()?);
+        }
     }
     let disconnected = ModelCurveChainRole::Centerline.disconnected();
     let Some(path) = chain_pieces(pieces, start, disconnected)? else {
@@ -20145,13 +20152,13 @@ fn model_point_path(
     let mut pieces = Vec::with_capacity(entries.len());
     for entry in entries {
         let id = entry.model_id().ok_or_else(|| DocError::Invalid(format!("{} entry is not a model curve", role.label())))?;
-        let solved = st
-            .model_curves
-            .iter()
-            .find(|c| c.feature == id)
-            .ok_or_else(|| DocError::Unknown(format!("model curve {id} (it must come earlier in the timeline)")))?;
-        let shape = solved.shape.in_frame(doc, solved.component, consumer)?;
-        pieces.push(shape.to_piece()?);
+        let solved: Vec<_> = st.model_curves.iter().filter(|c| c.feature == id).collect();
+        if solved.is_empty() {
+            return Err(DocError::Unknown(format!("model curve {id} (it must come earlier in the timeline)")));
+        }
+        for c in solved {
+            pieces.push(c.shape.in_frame(doc, c.component, consumer)?.to_piece()?);
+        }
     }
     chain_pieces(pieces, start, role.disconnected())?.ok_or_else(|| DocError::Invalid(format!("{} has no curves", role.label())))
 }
@@ -28352,6 +28359,51 @@ fn eval_feature_kind(
                 geom: crate::construct::ConstructGeom::Point(p),
                 bodies,
             });
+            Ok(())
+        }
+        FeatureKind::ModelCurve {
+            def: crate::curve::ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, separate },
+            color,
+            line_style,
+            stroke_weight,
+        } => {
+            let cst = construction_state(doc, st, f.component)?;
+            let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
+            let found = crate::curve_intersection::crossings(&ctx, entities, entity_bodies, tools, tool_bodies, *separate)?;
+            let refs: Vec<&crate::construct::GeoRef> = entities.iter().chain(tools).collect();
+            let mut bodies = crate::construct::source_bodies(&ctx, &refs);
+            for b in entity_bodies.iter().chain(tool_bodies) {
+                if !bodies.iter().any(|x| **x == **b) {
+                    bodies.push(b.to_string());
+                }
+            }
+            let mut curves = Vec::new();
+            for pieces in found.curves {
+                let shape = crate::curve::CurveShape::Exact { pieces };
+                let samples = shape.to_piece()?.points();
+                if samples.len() < 2 {
+                    continue;
+                }
+                curves.push(crate::curve::SolvedModelCurve {
+                    feature: f.id,
+                    component: f.component,
+                    name: f.name.clone(),
+                    shape,
+                    samples,
+                    color: *color,
+                    line_style: *line_style,
+                    stroke_weight: *stroke_weight,
+                });
+            }
+            st.model_curves.extend(curves);
+            for p in found.points {
+                st.construct.push(crate::construct::Construct {
+                    feature: f.id,
+                    name: f.name.clone(),
+                    geom: crate::construct::ConstructGeom::Point(p),
+                    bodies: bodies.clone(),
+                });
+            }
             Ok(())
         }
         FeatureKind::ModelCurve { def, color, line_style, stroke_weight } => {

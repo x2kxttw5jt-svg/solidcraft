@@ -621,9 +621,10 @@ pub fn groups(tab: &str, panel: &str) -> &'static [CommandGroup] {
             },
             CommandGroup { label: "ui.construct_frames", ids: &["construct.coordinate_system"] },
         ],
-        ("CURVES", "CREATE") => {
-            &[CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline", "curve.helix"] }]
-        }
+        ("CURVES", "CREATE") => &[
+            CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline", "curve.helix"] },
+            CommandGroup { label: "ui.curves_create_derived", ids: &["curve.intersection"] },
+        ],
         ("CURVES", "EDIT") => &[CommandGroup { label: "ui.curves_edit_appearance", ids: &["curve.set_color"] }],
         ("MODEL", "MODIFY") => &[
             CommandGroup { label: "Edges", ids: &["solid.fillet", "solid.chamfer", "solid.vertex_chamfer"] },
@@ -804,7 +805,7 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
-    Section { tab: "CURVES", panel: "CREATE", promoted: 3, ids: &["curve.line", "curve.arc", "curve.spline", "curve.helix"] },
+    Section { tab: "CURVES", panel: "CREATE", promoted: 4, ids: &["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"] },
     Section { tab: "CURVES", panel: "EDIT", promoted: 1, ids: &["curve.set_color"] },
     Section { tab: "CURVES", panel: "ANALYZE", promoted: 2, ids: &["inspect.measure", "inspect.measure_feature"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
@@ -1326,7 +1327,7 @@ pub(crate) fn legacy_render_destination(c: &CommandSpec) -> Option<(&'static str
         "assembly.bom" => Some(("INSPECT", "CHECK")),
         "sheet.flat_pattern" => Some(("SHEET METAL", "FLAT")),
         "sheet.manage_rules" => Some(("MANAGE", "RULES")),
-        "curve.line" | "curve.arc" | "curve.spline" | "curve.helix" | "curve.set_color" => Some(("MODEL", "CONSTRUCT")),
+        "curve.line" | "curve.arc" | "curve.spline" | "curve.helix" | "curve.intersection" | "curve.set_color" => Some(("MODEL", "CONSTRUCT")),
         "inspect.measure" | "inspect.measure_feature" => Some(("INSPECT", "MEASURE")),
         "sheet.convert" | "solid.split_body" => Some(("MODEL", "MODIFY")),
         "parameters.change" => Some(("MANAGE", "PARAMETERS")),
@@ -2595,7 +2596,7 @@ mod tests {
     fn curves_tab_lists_model_curve_tools_without_removing_model_construct() {
         let specs = solidcraft_engine::command_specs();
         let create: Vec<_> = layout("CURVES", "CREATE", &specs).unwrap().0.iter().map(|c| c.id).collect();
-        assert_eq!(create, ["curve.line", "curve.arc", "curve.spline", "curve.helix"]);
+        assert_eq!(create, ["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"]);
         for (panel, id) in [("EDIT", "curve.set_color"), ("ANALYZE", "inspect.measure"), ("ANALYZE", "inspect.measure_feature")] {
             assert!(layout("CURVES", panel, &specs).unwrap().0.iter().any(|c| c.id == id), "CURVES/{panel}");
         }

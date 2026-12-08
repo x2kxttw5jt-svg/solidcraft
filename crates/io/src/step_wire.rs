@@ -86,6 +86,9 @@ pub fn wire_shape(shape: &CurveShape, doc: &Document) -> std::result::Result<Wir
             )
             .map_err(|e| DocError::Invalid(e.to_string()))
         }
+        // An intersection curve's exact pieces are written as the polyline drawn for it, until
+        // STEP export takes record curves.
+        CurveShape::Exact { .. } => Ok(WireShape::Polyline(shape.to_piece()?.points().iter().map(|p| [p.x, p.y, p.z]).collect())),
     }
 }
 

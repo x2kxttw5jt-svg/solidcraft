@@ -305,3 +305,107 @@ fn a_helix_sweep_runs_from_the_end_nearest_the_profile_and_keeps_its_hand() {
         }
     }
 }
+
+/// A 10 mm block `A` at the origin and a 2 × 2 × 20 bar `B` standing through it, kept apart.
+fn block_and_bar(s: &mut Session) {
+    run(s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0], "body_name": "A"}));
+    run(s, "solid.box", json!({"length": 2, "width": 2, "height": 20, "corner": [4, 4, -5], "body_name": "B", "operation": "new"}));
+}
+
+fn curves_of(s: &Session, name: &str) -> Vec<solidcraft_doc::curve::SolvedModelCurve> {
+    s.model.state().model_curves.iter().filter(|c| c.name == name).cloned().collect()
+}
+
+fn points_of(s: &Session, name: &str) -> Vec<[f64; 3]> {
+    s.model
+        .state()
+        .construct
+        .iter()
+        .filter(|c| c.name == name)
+        .filter_map(|c| match c.geom {
+            solidcraft_doc::construct::ConstructGeom::Point(p) => Some([p.x, p.y, p.z]),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn two_bodies_meet_in_curves_on_both() {
+    let mut s = Session::default();
+    block_and_bar(&mut s);
+    run(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tool_bodies": ["B"], "name": "Meet"}));
+    let curves = curves_of(&s, "Meet");
+    // The bar leaves the block through its top and its bottom: two closed squares.
+    assert_eq!(curves.len(), 2, "{curves:?}");
+    for c in &curves {
+        let z = c.samples[0].z;
+        assert!(z.abs() < 1e-6 || (z - 10.0).abs() < 1e-6, "{z}");
+        for p in &c.samples {
+            assert!((p.z - z).abs() < 1e-6 && (4.0 - 1e-6..=6.0 + 1e-6).contains(&p.x) && (4.0 - 1e-6..=6.0 + 1e-6).contains(&p.y), "{p:?}");
+        }
+    }
+    // Kept separate, each square is its four sides.
+    run(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tool_bodies": ["B"], "separate": true, "name": "Sides"}));
+    assert_eq!(curves_of(&s, "Sides").len(), 8);
+}
+
+#[test]
+fn a_face_meets_a_plane_and_several_tool_bodies() {
+    let mut s = Session::default();
+    block_and_bar(&mut s);
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 3, "name": "Low"}));
+    // The front face (y = 0) of the block across the plane z = 3: one straight line along it.
+    run(&mut s, "curve.intersection", json!({"entities": [{"face": [5, 0, 5]}], "tools": ["Low"], "name": "Cut"}));
+    let cut = curves_of(&s, "Cut");
+    assert_eq!(cut.len(), 1, "{cut:?}");
+    let (a, b) = (cut[0].samples[0], *cut[0].samples.last().unwrap());
+    let xs = [a.x.min(b.x), a.x.max(b.x)];
+    assert!(xs[0].abs() < 1e-6 && (xs[1] - 10.0).abs() < 1e-6 && (a.z - 3.0).abs() < 1e-6 && a.y.abs() < 1e-6, "{a:?} {b:?}");
+    // A second tool body: the bar and a slab across the block's top face.
+    run(&mut s, "solid.box", json!({"length": 20, "width": 2, "height": 2, "corner": [-5, 1, 9], "body_name": "C", "operation": "new"}));
+    run(&mut s, "curve.intersection", json!({"entities": [{"face": [1, 8, 10]}], "tool_bodies": ["B", "C"], "name": "Top"}));
+    assert_eq!(curves_of(&s, "Top").len(), 2, "{:?}", curves_of(&s, "Top"));
+}
+
+#[test]
+fn an_edge_crosses_a_body_in_points() {
+    let mut s = Session::default();
+    block_and_bar(&mut s);
+    // The bar's edge at x = y = 4 runs from z = -5 to 15 through the block's bottom and top.
+    run(&mut s, "curve.intersection", json!({"entities": [{"edge": [4, 4, 12]}], "tool_bodies": ["A"], "name": "Hits"}));
+    let mut zs: Vec<f64> = points_of(&s, "Hits").iter().map(|p| p[2]).collect();
+    zs.sort_by(f64::total_cmp);
+    assert_eq!(zs.len(), 2, "{zs:?}");
+    assert!(zs[0].abs() < 1e-6 && (zs[1] - 10.0).abs() < 1e-6, "{zs:?}");
+    assert!(points_of(&s, "Hits").iter().all(|p| (p[0] - 4.0).abs() < 1e-6 && (p[1] - 4.0).abs() < 1e-6));
+    // Across a plane, one point.
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 7, "name": "Mid"}));
+    run(&mut s, "curve.intersection", json!({"entities": [{"edge": [4, 4, 12]}], "tools": ["Mid"], "name": "Through"}));
+    let p = points_of(&s, "Through");
+    assert!(p.len() == 1 && (p[0][2] - 7.0).abs() < 1e-6, "{p:?}");
+}
+
+#[test]
+fn an_intersection_without_both_sides_or_of_two_planes_is_refused() {
+    let mut s = Session::default();
+    block_and_bar(&mut s);
+    assert!(fail(&mut s, "curve.intersection", json!({"tool_bodies": ["A"]})).contains("entities"));
+    assert!(fail(&mut s, "curve.intersection", json!({"entity_bodies": ["A"]})).contains("tools"));
+    assert!(fail(&mut s, "curve.intersection", json!({"entity_bodies": ["Nope"], "tool_bodies": ["A"]})).contains("Nope"));
+    assert!(fail(&mut s, "curve.intersection", json!({"entities": ["XY"], "tools": ["XZ"]})).contains("two planes"));
+    // Far apart, nothing meets.
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [50, 50, 50], "body_name": "Far", "operation": "new"}));
+    assert!(fail(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tool_bodies": ["Far"]})).contains("do not meet"));
+}
+
+#[test]
+fn an_intersection_round_trips() {
+    let mut s = Session::default();
+    block_and_bar(&mut s);
+    run(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tool_bodies": ["B"], "name": "Meet"}));
+    let saved = s.doc.to_json();
+    assert!(saved.contains("\"intersection\""), "{saved}");
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    assert_eq!(curves_of(&reopened, "Meet").len(), 2);
+    assert!(matches!(reopened.doc.find_feature("Meet").unwrap().kind, FeatureKind::ModelCurve { def: ModelCurveDef::Intersection { .. }, .. }));
+}

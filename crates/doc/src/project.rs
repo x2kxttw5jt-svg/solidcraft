@@ -1176,7 +1176,7 @@ fn resolve_uncached(
             // Where the bodies, faces or other sketches' curves meet, as the edges SMLib's imprint
             // of one by the other makes: each its exact record curve, its points at the display
             // tolerance.
-            for (pts, curves) in crate::project3d::meeting(st, a, b)? {
+            for (pts, curves) in crate::project3d::link_meeting(st, a, b)? {
                 wires.push(pts);
                 exact.push(curves);
             }

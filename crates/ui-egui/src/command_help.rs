@@ -73,6 +73,7 @@ pub const DOCUMENTED: &[&str] = &[
     "contact.list",
     "curve.arc",
     "curve.helix",
+    "curve.intersection",
     "curve.line",
     "curve.spline",
     "document.inspect",

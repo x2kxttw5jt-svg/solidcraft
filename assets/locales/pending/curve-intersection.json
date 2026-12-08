@@ -1,0 +1,44 @@
+{
+  "ar": {
+    "cmd.curve.intersection": "منحنى التقاطع",
+    "feature_name.Intersection": "تقاطع{number}",
+    "help.curve.intersection": "يضع المنحنيات حيث تلتقي الوجوه أو الأجسام أو المستويات، والنقاط حيث تعبرها المنحنيات أو الحواف. تُقاطَع كل عناصر القائمة الأولى مع كل الأدوات.",
+    "ui.curve_intersection.separate": "إبقاء المنحنيات منفصلة",
+    "ui.curves_create_derived": "من النموذج"
+  },
+  "en": {
+    "cmd.curve.intersection": "Intersection Curve",
+    "feature_name.Intersection": "Intersection{number}",
+    "help.curve.intersection": "Adds curves where faces, bodies or planes meet, and points where curves or edges cross them. Every entity is crossed with every tool.",
+    "ui.curve_intersection.separate": "Keep curves separate",
+    "ui.curves_create_derived": "From the model"
+  },
+  "he": {
+    "cmd.curve.intersection": "עקומת חיתוך",
+    "feature_name.Intersection": "חיתוך{number}",
+    "help.curve.intersection": "מוסיף עקומות במקום שבו פאות, גופים או מישורים נפגשים, ונקודות במקום שבו עקומות או קצוות חוצים אותם. כל ישות נחתכת עם כל כלי.",
+    "ui.curve_intersection.separate": "השאר עקומות נפרדות",
+    "ui.curves_create_derived": "מהמודל"
+  },
+  "ja": {
+    "cmd.curve.intersection": "交差曲線",
+    "feature_name.Intersection": "交差{number}",
+    "help.curve.intersection": "面、ボディ、平面が交わる位置に曲線を、曲線やエッジがそれらを横切る位置に点を追加します。すべての対象がすべてのツールと交差されます。",
+    "ui.curve_intersection.separate": "曲線を分けたままにする",
+    "ui.curves_create_derived": "モデルから"
+  },
+  "vi": {
+    "cmd.curve.intersection": "Đường giao",
+    "feature_name.Intersection": "Giao{number}",
+    "help.curve.intersection": "Thêm đường cong nơi các mặt, khối hoặc mặt phẳng gặp nhau, và điểm nơi đường cong hoặc cạnh cắt qua chúng. Mỗi đối tượng được giao với mỗi công cụ.",
+    "ui.curve_intersection.separate": "Giữ các đường cong riêng",
+    "ui.curves_create_derived": "Từ mô hình"
+  },
+  "zh": {
+    "cmd.curve.intersection": "相交曲线",
+    "feature_name.Intersection": "相交{number}",
+    "help.curve.intersection": "在面、实体或平面相交处添加曲线，在曲线或边穿过它们处添加点。每个对象都与每个工具相交。",
+    "ui.curve_intersection.separate": "保持曲线分开",
+    "ui.curves_create_derived": "来自模型"
+  }
+}

@@ -1,4 +1,5 @@
-//! Contracts for `curve.line`, `curve.spline`, `curve.arc`, `curve.helix` and `curve.set_color`:
+//! Contracts for `curve.line`, `curve.spline`, `curve.arc`, `curve.helix`, `curve.intersection` and
+//! `curve.set_color`:
 //! model curves that belong to no sketch. Their reply is a [`super::features::FeatureResult`].
 
 use schemars::JsonSchema;
@@ -99,6 +100,45 @@ pub struct ArcParams {
     pub through: GeoRefParam,
     /// The end.
     pub end: GeoRefParam,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<serde_json::Value>,
+    /// The line type: solid, dashed, dotted, center, phantom or hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<serde_json::Value>,
+    /// The line weight: thin, normal, thick, or a width in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<serde_json::Value>,
+    #[serde(flatten, deserialize_with = "feature_common")]
+    pub common: ConstructionCommon,
+}
+
+/// Add the curves where entities meet tools, and the points where curves cross them. Every
+/// entity is crossed with every tool: faces, bodies and planes meet in curves; a curve or edge
+/// meets a face, body or plane in points. Two planes, or two curves, are refused.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct IntersectionParams {
+    /// Faces, planes, sketch curves and edges to intersect, each `{"face": [x, y, z]}`,
+    /// `{"edge": [x, y, z]}`, a plane name, `{"sketch", "curve"}` or another reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub entities: Option<Vec<GeoRefParam>>,
+    /// Whole bodies to intersect, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub entity_bodies: Option<Vec<String>>,
+    /// What the entities are crossed with, in the same forms as `entities`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub tools: Option<Vec<GeoRefParam>>,
+    /// Whole tool bodies, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub tool_bodies: Option<Vec<String>>,
+    /// Keep each piece a curve of its own instead of joining pieces that meet end to end.
+    /// Default: false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separate: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
     /// The line type: solid, dashed, dotted, center, phantom or hidden.
