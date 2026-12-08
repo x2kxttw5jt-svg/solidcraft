@@ -5524,6 +5524,18 @@ impl FeatureKind {
         )
     }
 
+    /// The Browser folder a feature is listed in: a sketch's ([`FeatureKind::sketch_folder`]),
+    /// Curves for a standalone curve (a 3D line, arc, spline, helix or intersection), Construction
+    /// for other construction geometry. `None` for a feature listed in no folder.
+    pub fn browser_folder(&self) -> Option<&'static str> {
+        match self {
+            FeatureKind::Sketch { .. } => self.sketch_folder(),
+            FeatureKind::ModelCurve { .. } => Some("curves"),
+            _ if self.is_construction() => Some("construction"),
+            _ => None,
+        }
+    }
+
     /// The Browser folder a sketch is listed in: a 3D sketch that stands for its curves
     /// ([`solidcraft_sketch::SketchView::curve`]) is in Curves, any other sketch in Sketches.
     /// `None` for a feature that is no sketch.

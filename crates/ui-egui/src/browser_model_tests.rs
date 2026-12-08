@@ -1206,3 +1206,27 @@ fn curve_sketches_are_listed_in_the_curves_folder_not_sketches() {
     let construction = super::entries(&h.app, 0, "construction");
     assert!(construction.iter().all(|e| e.label != "Curve1"), "not in Construction");
 }
+
+/// A standalone curve (a 3D line, spline, arc, helix or intersection feature) is listed in the
+/// Curves folder with its own eye, not in Construction; a plane stays in Construction.
+#[test]
+fn standalone_curves_are_listed_in_the_curves_folder_not_construction() {
+    let mut h = Harness::new();
+    h.app.run("curve.line", json!({"start": {"point": [0, 0, 0]}, "end": {"point": [0, 0, 20]}, "name": "Up"})).unwrap();
+    h.app.run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "Raised"})).unwrap();
+    for built in [false, true] {
+        if built {
+            super::prepare_model(&mut h.app);
+        }
+        let curves = super::entries(&h.app, 0, "curves");
+        assert_eq!(curves.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["Up"], "built {built}");
+        assert!(curves[0].visible && matches!(&curves[0].sel, Some(Sel::ModelCurve { name }) if name == "Up"), "built {built}");
+        let construction: Vec<_> = super::entries(&h.app, 0, "construction").into_iter().map(|e| e.label).collect();
+        assert_eq!(construction, ["Raised"], "built {built}");
+    }
+    // Hiding the Curves folder hides the curve, as construction geometry's folder does.
+    h.app.run("browser.visibility", json!({"folder": "curves", "visible": false})).unwrap();
+    assert!(!h.app.session.construction_visible("Up"));
+    h.app.run("browser.visibility", json!({"folder": "curves", "visible": true})).unwrap();
+    assert!(h.app.session.construction_visible("Up"));
+}

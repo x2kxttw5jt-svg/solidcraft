@@ -1272,7 +1272,8 @@ impl Session {
         // origin item, gated by its placement (a hidden placement hides its origin too) and its
         // folder's own eye.
         if let Some(f) = self.doc.features.iter().find(|f| f.name == name) {
-            return self.feature_placement_visible(f.id) && !self.feature_folder_hidden(f.id, "construction");
+            let folder = f.kind.browser_folder().unwrap_or("construction");
+            return self.feature_placement_visible(f.id) && !self.feature_folder_hidden(f.id, folder);
         }
         if let Some((path, _)) = crate::origins::item(name) {
             return self.visibility.shown_component_origins.contains(&path) && self.occurrence_visible(&path);

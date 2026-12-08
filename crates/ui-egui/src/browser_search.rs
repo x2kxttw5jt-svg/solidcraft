@@ -190,7 +190,10 @@ impl Hits {
                     let curve = f.key.parse::<u64>().ok().and_then(|id| hits.doc.feature(id)).and_then(|f| f.kind.sketch_folder());
                     folder_index(curve.unwrap_or("sketches"))
                 }
-                Kind::Construction => 3,
+                Kind::Construction => {
+                    let feature = f.key.parse::<u64>().ok().and_then(|id| hits.doc.feature(id));
+                    folder_index(feature.and_then(|f| f.kind.browser_folder()).unwrap_or("construction"))
+                }
             };
             hits.holds.insert(f.path.clone());
             if let Some(keys) = hits.rows.entry(f.path.clone()).or_default().get_mut(folder) {

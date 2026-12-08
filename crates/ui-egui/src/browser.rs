@@ -248,10 +248,11 @@ pub(crate) fn reveal_construction(app: &mut SolveApp, id: u64) {
         return;
     }
     let (component, sel) = (f.component, solidcraft_engine::browser_find::construction_sel(f));
+    let folder = f.kind.browser_folder().unwrap_or("construction");
     let _ = app.run("select.set", json!({ "items": [sel] }));
     // With the Construction folder hidden ("Hide the Construction folder"), the History lists it:
     // in the Browser, or in its own panel, as Find in History goes.
-    if folder_hidden_by_preference(app, "construction") {
+    if folder_hidden_by_preference(app, folder) {
         app.tree.reveal_construction = None;
         if app.preferences.history_in_browser {
             reveal_in_history(app, id);
@@ -280,7 +281,7 @@ pub(crate) fn reveal_construction(app: &mut SolveApp, id: u64) {
             None => return,
         }
     };
-    open_found_item_rows(app, component, &path, "construction", &id.to_string());
+    open_found_item_rows(app, component, &path, folder, &id.to_string());
 }
 
 /// Open the rows above a component placement and no others: the document and each ancestor
@@ -1049,7 +1050,7 @@ fn groupable_item(app: &SolveApp, target: &Target) -> Option<(u64, &'static str,
         }
         Target::Plane { id } => {
             let feature = app.session.doc.feature(*id)?;
-            feature.kind.is_construction().then(|| (feature.component, "construction", id.to_string()))
+            feature.kind.is_construction().then(|| (feature.component, feature.kind.browser_folder().unwrap_or("construction"), id.to_string()))
         }
         _ => None,
     }
@@ -2023,10 +2024,7 @@ fn model_feature_indices(app: &SolveApp, component: u64, folder: &str) -> Vec<us
             .take(app.session.doc.marker.unwrap_or(app.session.doc.features.len()))
             .enumerate()
             .filter_map(|(i, f)| {
-                let kind = match f.kind.sketch_folder() {
-                    Some(sketch) => sketch == folder,
-                    None => folder == "construction" && f.kind.is_construction(),
-                };
+                let kind = f.kind.browser_folder() == Some(folder);
                 (f.component == component && kind).then_some(i)
             })
             .collect(),
@@ -3856,9 +3854,12 @@ fn entries(app: &SolveApp, comp: u64, folder: &str) -> Vec<Entry> {
             .filter(|b| !app.session.body_removed_later(&b.name))
             .map(|b| Entry::body(app, b, b.name.clone()))
             .collect(),
-        "sketches" | "curves" => {
-            model_feature_indices(app, comp, folder).into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::sketch(app, f)).collect()
-        }
+        "sketches" | "curves" => model_feature_indices(app, comp, folder)
+            .into_iter()
+            .filter_map(|i| doc.features.get(i))
+            // A standalone curve's row is construction geometry's, with its own eye.
+            .map(|f| if matches!(f.kind, FeatureKind::Sketch { .. }) { Entry::sketch(app, f) } else { Entry::plane(app, f) })
+            .collect(),
         _ => model_feature_indices(app, comp, "construction").into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::plane(app, f)).collect(),
     }
 }

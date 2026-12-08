@@ -1119,8 +1119,18 @@ fn visibility(s: &mut Session, p: &Value) -> Result<Value> {
             .iter()
             .filter(|x| s.doc.feature(x.feature).and_then(|f| f.kind.sketch_folder()) == Some(folder))
             .map(|x| Shown::Sketch(x.feature))
+            // Standalone curves are in Curves too, shown like construction geometry.
+            .chain(
+                s.doc
+                    .features
+                    .iter()
+                    .filter(|f| matches!(f.kind, FeatureKind::ModelCurve { .. }) && f.kind.browser_folder() == Some(folder))
+                    .map(|f| Shown::Origin(f.name.clone())),
+            )
             .collect(),
-        (Some("construction"), None) => s.doc.features.iter().filter(|f| f.kind.is_construction()).map(|f| Shown::Origin(f.name.clone())).collect(),
+        (Some("construction"), None) => {
+            s.doc.features.iter().filter(|f| f.kind.browser_folder() == Some("construction")).map(|f| Shown::Origin(f.name.clone())).collect()
+        }
         (Some("origin"), None) => crate::origins::ITEMS.iter().map(|o| Shown::Origin(o.to_string())).collect(),
         (Some("joints"), None) => s.doc.assembly.joints.iter().map(|j| Shown::Joint(j.id)).collect(),
         // Everything at once, for a single "show all" step: every body, sketch, construction
@@ -1264,26 +1274,21 @@ fn group_contents(s: &Session, keys: &[String], cmd: &str) -> Result<(Vec<String
             }
             groups.push(k);
             for item in g.item_keys() {
-                let shown = match g.folder.as_str() {
-                    "bodies" => {
-                        let name = match &names {
-                            Some(names) if !path.is_empty() => names.name(item, g.component, &path),
-                            _ => item.to_string(),
-                        };
-                        body(&name).then_some(Shown::Body(name))
-                    }
-                    folder @ ("sketches" | "curves") => item
-                        .parse::<u64>()
-                        .ok()
-                        .filter(|id| s.doc.feature(*id).is_some_and(|f| f.kind.sketch_folder() == Some(folder)))
-                        .map(Shown::Sketch),
-                    _ => item
-                        .parse::<u64>()
-                        .ok()
-                        .and_then(|id| s.doc.feature(id))
-                        .filter(|f| f.kind.is_construction())
-                        .map(|f| Shown::Origin(f.name.clone())),
-                };
+                let shown =
+                    match g.folder.as_str() {
+                        "bodies" => {
+                            let name = match &names {
+                                Some(names) if !path.is_empty() => names.name(item, g.component, &path),
+                                _ => item.to_string(),
+                            };
+                            body(&name).then_some(Shown::Body(name))
+                        }
+                        folder => {
+                            item.parse::<u64>().ok().and_then(|id| s.doc.feature(id)).filter(|f| f.kind.browser_folder() == Some(folder)).map(|f| {
+                                if matches!(f.kind, FeatureKind::Sketch { .. }) { Shown::Sketch(f.id) } else { Shown::Origin(f.name.clone()) }
+                            })
+                        }
+                    };
                 items.extend(shown);
             }
         }
@@ -1441,7 +1446,7 @@ fn category_folders(s: &Session, names: &[String], sketches: bool) -> (Vec<Strin
         .features
         .iter()
         .filter(|f| f.kind.is_construction() && !names.contains(&f.name) && !s.visibility.hidden_origin.contains(&f.name))
-        .filter(|f| s.feature_folder_hidden(f.id, "construction"))
+        .filter(|f| s.feature_folder_hidden(f.id, f.kind.browser_folder().unwrap_or("construction")))
         .map(|f| f.name.clone())
         .collect();
     (keys, keep)
@@ -1545,8 +1550,9 @@ fn folder_has_items(s: &Session, component: u64, folder: &str) -> bool {
     has_groups
         || match folder {
             "bodies" => s.model.state().bodies.iter().any(|b| s.doc.model_body_component(b) == component),
-            "sketches" | "curves" => s.doc.features.iter().any(|f| f.component == component && f.kind.sketch_folder() == Some(folder)),
-            "construction" => s.doc.features.iter().any(|f| f.component == component && f.kind.is_construction()),
+            "sketches" | "curves" | "construction" => {
+                s.doc.features.iter().any(|f| f.component == component && f.kind.browser_folder() == Some(folder))
+            }
             _ => false,
         }
 }

@@ -107,6 +107,7 @@ impl Model {
             }
             let index = match feature.kind {
                 FeatureKind::Sketch { ref sketch, .. } if sketch.view.curve => &mut curves,
+                FeatureKind::ModelCurve { .. } => &mut curves,
                 FeatureKind::Sketch { .. } => &mut sketches,
                 _ if feature.kind.is_construction() => &mut planes,
                 _ => continue,
