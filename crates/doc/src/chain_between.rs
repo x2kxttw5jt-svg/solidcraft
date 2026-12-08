@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn open_chain_between_two_rim_edges() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let p0 = top_rim_pick(&body);
         let p1 = Vec3::new(10.0, 5.0, 10.0);
         let path = edge_chain_between(&body, p0, p1, EdgeChainRule::Connected, EdgeChainOptions::default(), false).unwrap();
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn closed_loop_chain_between_can_flip() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let p0 = Vec3::new(0.0, 5.0, 10.0);
         let p1 = Vec3::new(10.0, 5.0, 10.0);
         let a = edge_chain_between(&body, p0, p1, EdgeChainRule::FaceEdges, EdgeChainOptions::default(), false).unwrap();
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn face_chain_between_opposite_sides_of_a_box() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let mb = ModelBody::new("B".into(), body, 0);
         let path = face_chain_between(&mb, Vec3::new(10.0, 5.0, 5.0), Vec3::new(5.0, 10.0, 5.0), FaceChainRule::Adjacent, false).unwrap();
         assert!(path.len() >= 2, "expected at least start and end faces, got {path:?}");

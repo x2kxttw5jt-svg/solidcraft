@@ -111,7 +111,7 @@ pub fn read_size(vals: &BTreeMap<String, Value>, pitch: &Option<Expr>, turns: &O
 }
 
 /// Resolves the axis line (origin on axis, unit direction) for a helix.
-pub fn resolve_axis(ctx: &Ctx, base: &GeoRef, axis_ref: &Option<AxisRef>, axis_point: &Option<GeoRef>) -> Result<(Vec3, Vec3)> {
+pub(crate) fn resolve_axis(ctx: &Ctx, base: &GeoRef, axis_ref: &Option<AxisRef>, axis_point: &Option<GeoRef>) -> Result<(Vec3, Vec3)> {
     let base_p = construct::point(ctx, base)?;
     if let Some(aref) = axis_ref {
         return resolve_axis_ref(ctx, aref, base_p);
@@ -161,7 +161,7 @@ fn resolve_axis_ref(ctx: &Ctx, aref: &AxisRef, base_hint: Vec3) -> Result<(Vec3,
 }
 
 /// Builds [`HelixGeometry`] from stored inputs.
-pub fn build(
+pub(crate) fn build(
     ctx: &Ctx,
     base: &GeoRef,
     axis_ref: &Option<AxisRef>,

@@ -130,11 +130,11 @@ fn order_faces(mb: &ModelBody, seeds: &[Vec3], faces: &std::collections::BTreeSe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_kernel::{Body, box_solid};
+    use solidcraft_kernel::box_solid;
 
     #[test]
     fn adjacent_face_ring_on_a_box_corner() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let mb = ModelBody::new("B".into(), body, 0);
         let p = Vec3::new(5.0, 0.0, 10.0);
         let f = face_at(&mb, p).unwrap();
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn tangent_rule_matches_legacy_shell_chain() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let mb = ModelBody::new("B".into(), body, 0);
         let p = Vec3::new(5.0, 0.0, 10.0);
         let tangent = expand_face_chain(&mb, &[p], FaceChainRule::Tangent).unwrap();
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn body_rule_opens_every_face() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let mb = ModelBody::new("B".into(), body, 0);
         let p = Vec3::new(5.0, 0.0, 10.0);
         let all = expand_face_chain(&mb, &[p], FaceChainRule::Body).unwrap();

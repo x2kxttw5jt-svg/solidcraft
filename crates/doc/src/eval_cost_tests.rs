@@ -892,6 +892,7 @@ fn a_whole_profile_extrusion_reads_its_boundary_and_naming_curves() {
                 profile_body: None,
                 profile_edges: vec![],
                 surface: false,
+                profile_region_flip: false,
             },
             None,
         )
@@ -1930,6 +1931,7 @@ fn extrude_from_the_plate(doc: &mut Document) -> (u64, u64, u64) {
         profile_body: None,
         profile_edges: vec![],
         surface: false,
+        profile_region_flip: false,
     };
     (plate, other, add_named(doc, kind))
 }
@@ -2813,6 +2815,7 @@ fn a_cut_that_takes_nothing_is_known_without_measuring() {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         };
         doc.add_feature(kind, Some("Cut")).unwrap()
     };
@@ -4654,6 +4657,7 @@ fn plate_cut_by_squares(n: usize, shells: usize) -> (f64, usize, Option<String>)
         profile_body: None,
         profile_edges: vec![],
         surface: false,
+        profile_region_flip: false,
     };
     doc.add_feature(kind, Some("Squares")).unwrap();
     let mut model = Model::new();
@@ -6606,6 +6610,7 @@ fn join_rects(doc: &mut Document, rects: &[(f64, f64, f64, f64)], height: f64) -
         profile_body: None,
         profile_edges: vec![],
         surface: false,
+        profile_region_flip: false,
     };
     doc.add_feature(kind, None).unwrap()
 }
@@ -7358,6 +7363,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
                 profile_body: None,
                 profile_edges: vec![],
                 surface: false,
+                profile_region_flip: false,
             },
             Some("CutC"),
         )
@@ -9341,6 +9347,7 @@ fn parallel_sketch_cache_load_matches_evaluated_sketches() {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         },
         None,
     )
@@ -10195,6 +10202,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 profile_body: None,
                 profile_edges: vec![],
                 surface: false,
+                profile_region_flip: false,
             },
             Some("BaseExtrude"),
         )
@@ -10570,6 +10578,7 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
                     profile_body: None,
                     profile_edges: vec![],
                     surface: false,
+                    profile_region_flip: false,
                 },
                 None,
             )
@@ -11587,6 +11596,7 @@ fn cross_component_thin_extrude_recomputes_and_matches_fresh() {
                 profile_body: None,
                 profile_edges: vec![],
                 surface: false,
+                profile_region_flip: false,
             },
             None,
         )
@@ -12561,6 +12571,7 @@ fn through_all_extrude_with_explicit_targets_reuses_cache_when_unrelated_body_ch
                     profile_body: None,
                     profile_edges: vec![],
                     surface: false,
+                    profile_region_flip: false,
                 },
                 Some("Cut"),
             )

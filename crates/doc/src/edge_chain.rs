@@ -160,11 +160,11 @@ fn feature_curve_indices(mb: &ModelBody, seeds: &[usize]) -> Result<Vec<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_kernel::{Body, box_solid, edge_at_pick, edge_middle};
+    use solidcraft_kernel::{box_solid, edge_at_pick, edge_middle};
 
     #[test]
     fn connected_chain_runs_along_a_box_rim() {
-        let body = Body::from(box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap());
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let p = Vec3::new(5.0, 0.0, 10.0);
         let i = edge_at_pick(&body, p).unwrap();
         let connected = expand_edge_indices(&body, &[p], EdgeChainRule::Connected, EdgeChainOptions::default(), true).unwrap();

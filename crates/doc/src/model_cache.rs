@@ -2298,6 +2298,7 @@ mod tests {
                     profile_body: None,
                     profile_edges: Vec::new(),
                     surface: false,
+                    profile_region_flip: false,
                 },
                 None,
             )

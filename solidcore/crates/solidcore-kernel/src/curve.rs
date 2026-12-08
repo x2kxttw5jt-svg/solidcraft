@@ -20,6 +20,7 @@ pub mod arc;
 pub mod arc_length_enclosure;
 pub mod arc_of;
 pub mod blend;
+pub mod circle_quadrants;
 pub mod composite_curve;
 pub mod conic;
 pub mod conic_projection;

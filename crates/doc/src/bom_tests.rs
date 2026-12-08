@@ -1037,6 +1037,7 @@ fn sketched(doc: &mut Document, component: u64, extrude_suppressed: Option<bool>
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         };
         let id = doc.add_feature(extrude, None).unwrap();
         let f = doc.feature_mut(id).unwrap();

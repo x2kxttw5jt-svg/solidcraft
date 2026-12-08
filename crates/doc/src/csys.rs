@@ -178,7 +178,7 @@ impl CsysMethod {
 }
 
 /// Resolve a coordinate system definition to origin, X, and Y (Z = X × Y).
-pub fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec3)> {
+pub(crate) fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec3)> {
     match method {
         CsysMethod::Absolute => Ok((Vec3::ZERO, Vec3::X, Vec3::Y)),
         CsysMethod::Inferred { selection } => infer(ctx, selection),
@@ -314,16 +314,16 @@ fn infer(ctx: &Ctx, selection: &[GeoRef]) -> Result<(Vec3, Vec3, Vec3)> {
             origin = Some(construct::point(ctx, g)?);
             continue;
         }
-        if x.is_none() {
-            if let Ok(d) = construct::line(ctx, g) {
-                x = Some((d.1 - d.0).normalized().ok_or_else(|| DocError::Invalid("inferred X axis has no length".into()))?);
-                continue;
-            }
+        if x.is_none()
+            && let Ok(d) = construct::line(ctx, g)
+        {
+            x = Some((d.1 - d.0).normalized().ok_or_else(|| DocError::Invalid("inferred X axis has no length".into()))?);
+            continue;
         }
-        if z.is_none() {
-            if let Ok(p) = construct::plane(ctx, g) {
-                z = Some(p.normal().normalized().ok_or_else(|| DocError::Invalid("inferred plane has no normal".into()))?);
-            }
+        if z.is_none()
+            && let Ok(p) = construct::plane(ctx, g)
+        {
+            z = Some(p.normal().normalized().ok_or_else(|| DocError::Invalid("inferred plane has no normal".into()))?);
         }
     }
     let o = origin.ok_or_else(|| DocError::Invalid("inferred coordinate system needs a point for the origin".into()))?;
@@ -391,7 +391,7 @@ fn object_csys(ctx: &Ctx, object: &GeoRef) -> Result<(Vec3, Vec3, Vec3)> {
 
 fn frame_from_origin_x_y_points(o: Vec3, px: Vec3, py: Vec3) -> Result<(Vec3, Vec3, Vec3)> {
     let xv = (px - o).normalized().filter(|v| v.len() > 1e-9).ok_or_else(|| invalid("origin and X point must be different"))?;
-    let yv = square_to(xv, (py - o), "Y point")?;
+    let yv = square_to(xv, py - o, "Y point")?;
     Ok((o, xv, yv))
 }
 

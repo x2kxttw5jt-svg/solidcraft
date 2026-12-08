@@ -844,7 +844,7 @@ impl Document {
         let _tolerance = (body.body.size() * 1e-3).max(1e-3);
 
         for feature in &self.features {
-            if let FeatureKind::OffsetFace { faces, distance, body: offset_body, face_chain_rule: _, .. } = &feature.kind {
+            if let FeatureKind::OffsetFace { faces, distance, body: offset_body, .. } = &feature.kind {
                 // When the feature targets a specific body by name, only consider it for this body.
                 if let Some(offset_body_name) = offset_body.as_ref()
                     && offset_body_name != body.definition_name()

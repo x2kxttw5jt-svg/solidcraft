@@ -557,6 +557,7 @@ fn plate_doc() -> (Document, u64) {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         },
         None,
     )
@@ -683,6 +684,7 @@ fn an_outline_closed_by_point_on_curve_tangent_joints_extrudes() {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         },
         None,
     )
@@ -2400,6 +2402,7 @@ fn box_fillet_cut_timeline() {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         },
         None,
     )
@@ -3606,6 +3609,7 @@ fn a_split_of_a_body_of_two_pieces_gives_the_halves_of_both() {
             profile_body: None,
             profile_edges: vec![],
             surface: false,
+            profile_region_flip: false,
         },
         None,
     )
@@ -4161,6 +4165,7 @@ fn an_extruded_ellipse_or_spline_is_one_wall_named_by_its_curve() {
         profile_body: None,
         profile_edges: vec![],
         surface: false,
+        profile_region_flip: false,
     };
     for spline in [false, true] {
         let mut sk = Sketch::new();
@@ -6305,6 +6310,7 @@ fn capture_position_20644_isolation_for_to_object_mirror_pattern_plane_and_joint
                 profile_body: None,
                 profile_edges: vec![],
                 surface: false,
+                profile_region_flip: false,
             },
             Some("ToObj"),
         )
@@ -6666,6 +6672,7 @@ fn extrude_start_offset_caps_are_named_consistently_across_rotations() {
                     profile_body: None,
                     profile_edges: vec![],
                     surface: false,
+                    profile_region_flip: false,
                 },
                 Some("Plate"),
             )

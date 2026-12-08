@@ -7579,7 +7579,7 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
             }
             if let Some(crate::measure_feature::MeasureDirection::Definition(def)) = direction {
                 for r in def.refs() {
-                    reads.geo_with_anchor(doc, f.component, st, &r, &mut h, &mut has_captured_anchor);
+                    reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
                 }
             }
             "measure".hash(&mut h);
@@ -7591,10 +7591,10 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
             }
             quantity.as_str().hash(&mut h);
             between.is_min().hash(&mut h);
-            if let Some(dir) = direction {
-                if let Ok(s) = serde_json::to_string(dir) {
-                    s.hash(&mut h);
-                }
+            if let Some(dir) = direction
+                && let Ok(s) = serde_json::to_string(dir)
+            {
+                s.hash(&mut h);
             }
             return h.finish() | 1;
         }
@@ -13505,7 +13505,7 @@ fn expand_stored_face_picks(
     let rule = rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(tangent_chain));
     let reach = (mb.body.size() * 1e-3).max(1e-3);
     let mut out = if rule.is_associative() {
-        let chain = crate::expand_face_chain(mb, picks, rule).map_err(|e| DocError::Invalid(e))?;
+        let chain = crate::expand_face_chain(mb, picks, rule).map_err(DocError::Invalid)?;
         let mut out = picks.to_vec();
         for (_, p) in chain {
             if !out.iter().any(|q| q.dist(p) < reach) {
@@ -17410,8 +17410,8 @@ fn feature_tools_with_constructor(
     match &f.kind {
         FeatureKind::Form { .. } => Ok(vec![form_tool(doc, vals, f, st)?.tool]),
         FeatureKind::Extrude { sketch, profiles, extent, operation, targets, thin, profile_body, profile_edges, surface, profile_region_flip } => {
-            if let (Some(body), true) = (profile_body.as_deref(), !profile_edges.is_empty()) {
-                if let Some(tools) = crate::eval_edge_region::try_nonplanar_edge_extrude(
+            if let (Some(body), true) = (profile_body.as_deref(), !profile_edges.is_empty())
+                && let Some(tools) = crate::eval_edge_region::try_nonplanar_edge_extrude(
                     doc,
                     vals,
                     f,
@@ -17424,9 +17424,9 @@ fn feature_tools_with_constructor(
                     extent,
                     profiles,
                     thin.is_some(),
-                )? {
-                    return Ok(tools);
-                }
+                )?
+            {
+                return Ok(tools);
             }
             let ss = constructor_profile_in_frame(doc, require_sketch(doc, st, sketch.0, "sketch")?, f)?;
             if *surface && thin.is_none() {
@@ -22114,10 +22114,10 @@ fn source_pattern_transforms(
                 if let Ok(p) = crate::construct::point(&ctx, g) {
                     return Ok((p, crate::IDENTITY));
                 }
-                if let crate::construct::GeoRef::Datum { datum } = g {
-                    if let crate::construct::ConstructGeom::Frame { origin, x, y } = crate::construct::resolve_datum(doc, Some(&cst), datum)? {
-                        return Ok((origin, crate::construct::frame_matrix(origin, x, y)));
-                    }
+                if let crate::construct::GeoRef::Datum { datum } = g
+                    && let crate::construct::ConstructGeom::Frame { origin, x, y } = crate::construct::resolve_datum(doc, Some(&cst), datum)?
+                {
+                    return Ok((origin, crate::construct::frame_matrix(origin, x, y)));
                 }
                 Err(DocError::Invalid("each location must be a point or a coordinate system datum".into()))
             };
@@ -24574,7 +24574,7 @@ fn replay_planned(
             continue;
         }
         // An Offset Face repeats at the copied faces of the body they lie on.
-        if let FeatureKind::OffsetFace { faces, distance, body, face_chain_rule: _, .. } = &src.kind {
+        if let FeatureKind::OffsetFace { faces, distance, body, .. } = &src.kind {
             if let Some(batch) = pending.take() {
                 flush_cut_batch(doc, vals, f, st, &inputs, own, batch, &mut missed, &mut total, warning, sources)?;
             }
@@ -24689,7 +24689,7 @@ fn replay_planned(
                     *p = *q;
                 }
             }
-            if let FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule: _, .. } = &found.kind {
+            if let FeatureKind::Draft { faces, angle, neutral, pull, body, .. } = &found.kind {
                 let a = val(vals, angle, Kind::Angle)?;
                 let pl = doc.resolve_plane_in(vals, neutral, 0, src.component, Some(st))?;
                 let picked: Vec<Vec3> = crate::plain(faces);
@@ -27655,7 +27655,7 @@ fn eval_feature_kind(
             let spline = matches!(def, crate::curve::ModelCurveDef::Spline { .. });
             let _helix = matches!(def, crate::curve::ModelCurveDef::Helix { .. });
             for cond in [start.as_ref(), end.as_ref()].into_iter().flatten() {
-                crate::curve_end::validate_end(cond, line, arc, spline).map_err(|m| DocError::Invalid(m.into()))?;
+                crate::curve_end::validate_end(cond, line, arc, spline).map_err(DocError::Invalid)?;
                 if crate::curve_end::reference_required(cond.continuity) {
                     return Err(DocError::Invalid(
                         "model curve G1/G2 end conditions are stored but not solved yet; the reference must stay valid for a later release".into(),

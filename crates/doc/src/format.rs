@@ -2551,6 +2551,7 @@ mod tests {
                     profile_body: None,
                     profile_edges: vec![],
                     surface: false,
+                    profile_region_flip: false,
                 },
                 None,
             )
