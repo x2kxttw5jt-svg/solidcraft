@@ -866,23 +866,6 @@ impl Walk for crate::frame::MemberPair {
     }
 }
 
-impl Walk for crate::curve_end::ModelCurveEndCondition {
-    fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
-        plane_exprs(vec![&self.anchor], f);
-    }
-    fn walk_exprs_mut<'a>(&'a mut self, f: &mut dyn FnMut(ExprItemMut<'a>)) {
-        plane_exprs_mut(vec![&mut self.anchor], f);
-    }
-    fn walk_geometry<'a>(&'a self, f: &mut dyn FnMut(GeoItem<'a>)) {
-        f(Geo::Construct(&self.anchor));
-        // `reference` duplicates edge/face/sketch picks that are not stored as [`GeoRef`] yet; walk
-        // them when end conditions are wired to the same rename path as construction geometry.
-    }
-    fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
-        f(Geo::Construct(&mut self.anchor));
-    }
-}
-
 impl Walk for PointDef {
     fn walk_exprs<'a>(&'a self, f: &mut dyn FnMut(ExprItem<'a>)) {
         match self {

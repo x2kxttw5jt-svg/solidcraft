@@ -136,7 +136,7 @@ coordinate_system_typed
 model_curve
   moves: end.at[0], end.at[1], end.at[2], start.at[0], start.at[1], start.at[2]
 model_curve_ends
-  moves: end.at[0], end.at[1], end.at[2], start.at[0], start.at[1], start.at[2], start_condition.anchor.at[0], start_condition.anchor.at[1], start_condition.anchor.at[2]
+  moves: end.at[0], end.at[1], end.at[2], start.at[0], start.at[1], start.at[2]
 measure
   moves: items[0].at[0], items[0].at[1], items[0].at[2], items[1].at[0], items[1].at[1], items[1].at[2]
 split_face

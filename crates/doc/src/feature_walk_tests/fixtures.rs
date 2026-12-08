@@ -214,7 +214,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
         (
             "model_curve_ends",
             json!({"type": "model_curve", "curve": "line", "start": {"type": "vertex", "at": [0, 0, 0]}, "end": {"type": "vertex", "at": [10, 0, 0]},
-                "start_condition": {"anchor": {"type": "vertex", "at": [0, 0, 0]}}, "stroke_weight": "thick"}),
+                "stroke_weight": "thick"}),
         ),
         (
             "measure",

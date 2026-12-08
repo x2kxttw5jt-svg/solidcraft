@@ -32,6 +32,7 @@ pub mod fill_matched;
 mod fill_solve;
 pub mod gdt;
 mod grid;
+pub mod helix;
 pub mod ids;
 pub mod inertia;
 pub mod linkage;

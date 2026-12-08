@@ -276,15 +276,9 @@ fn apply_segment_rule(d: &mut Dialog, caps: ChainRuleCaps, seg: &Value) {
 
 fn point_to_edge_sel(s: &Session, pt: &Value) -> Option<Sel> {
     let p = solidcraft_engine::params::vec3(pt)?;
+    // The saved point lies on the edge: find it on the exact edges, not the display mesh.
     crate::open_meshing::session_world(s).bodies.iter().find_map(|b| {
-        let mesh = b.mesh();
-        let idx = mesh.edges.iter().position(|e| {
-            let mid = e.iter().fold(Vec3::ZERO, |s, p| s + *p) / e.len().max(1) as f64;
-            {
-                let d = mid - p;
-                (d.x * d.x + d.y * d.y + d.z * d.z).sqrt() < 1e-3
-            }
-        })?;
+        let idx = solidcraft_kernel::edge_at_pick(&b.body, p).ok()?;
         Some(Sel::Edge { body: b.name.clone(), index: idx, point: p })
     })
 }

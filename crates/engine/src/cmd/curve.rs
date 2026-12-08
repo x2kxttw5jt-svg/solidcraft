@@ -87,7 +87,7 @@ fn model_curve_kind(
     line_style: Option<solidcraft_sketch::CurveLineStyle>,
     stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
 ) -> FeatureKind {
-    FeatureKind::ModelCurve { def, color, line_style, stroke_weight, start: None, end: None }
+    FeatureKind::ModelCurve { def, color, line_style, stroke_weight }
 }
 
 fn merge_color_on_create(p: &Value, cmd: &str, def: ModelCurveDef) -> Result<FeatureKind> {
