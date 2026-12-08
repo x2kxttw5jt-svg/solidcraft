@@ -115,9 +115,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # FORK ONLY, drop before a pull request upstream: the fork runs on GitHub's standard
-  # machines, which run out of memory building many crates at once and are shut down.
-  CARGO_BUILD_JOBS: "2"
   # The build jobs keep their target/ on a Blacksmith sticky disk, one per job:
   # <repository>-target-<job>-<this>. Main writes them (a warm build after every push, see
   # `warm`); every other run mounts a clone of main's latest and never writes back.
@@ -743,6 +740,15 @@ jobs:
       - uses: ./.github/actions/merge-main
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: dtolnay/rust-toolchain@1.99.1
       # target/ from main's last build (see WARM_TARGET); only main commits it.
       - name: Mount the build directory
@@ -776,6 +782,15 @@ jobs:
     timeout-minutes: ${{ vars.CI_RUNNER && 90 || 30 }}
     steps: &clippy-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: ./.github/actions/merge-main
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
@@ -880,6 +895,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: dtolnay/rust-toolchain@1.99.1
       # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
       # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
@@ -984,6 +1008,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: dtolnay/rust-toolchain@1.99.1
       # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
       # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
@@ -1192,6 +1225,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: dtolnay/rust-toolchain@1.99.1
       # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
       # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
@@ -1390,6 +1432,15 @@ jobs:
       - uses: ./.github/actions/merge-main
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: dtolnay/rust-toolchain@1.99.1
       # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
       # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
@@ -1459,6 +1510,15 @@ jobs:
       - uses: ./.github/actions/merge-main
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: dtolnay/rust-toolchain@1.99.1
       # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
       # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
@@ -1636,6 +1696,15 @@ jobs:
     timeout-minutes: ${{ vars.CI_RUNNER && 90 || 40 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # On GitHub's standard runners (a repository that sets CI_RUNNER, such as a fork) the disk
+      # fills before a full build ends and the runner is shut down: drop preinstalled toolchains
+      # these jobs never use. The default runners skip this.
+      - name: Free disk space on standard runners
+        if: vars.CI_RUNNER != '' && runner.os == 'Linux'
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - uses: ./.github/actions/merge-main
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
