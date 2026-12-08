@@ -340,11 +340,8 @@ fn bspline_to_spline(b: &BSplineCurve) -> Option<WireShape> {
     }
     let (lo, hi) = b.domain()?;
     let n = b.points.len().clamp(3, 64);
-    let mut fit = Vec::with_capacity(n);
-    for i in 0..n {
-        let t = lo + (hi - lo) * (i as f64) / ((n - 1).max(1) as f64);
-        fit.push(b.point(t)?);
-    }
+    let last = n.saturating_sub(1).max(1) as f64;
+    let fit = (0..n).map(|i| b.point(lo + (hi - lo) * (i as f64) / last)).collect::<Option<Vec<_>>>()?;
     Some(WireShape::Spline { fit })
 }
 
