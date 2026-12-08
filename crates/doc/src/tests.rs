@@ -7795,7 +7795,10 @@ fn default_feature_kind_covers_unique_prefixes_and_message_ids() {
         if kind == crate::DefaultFeatureKind::Sketch {
             assert_eq!(kind.message_id(), "browser.sketch_name");
         } else {
-            assert_eq!(kind.message_id(), format!("feature_name.{prefix}"));
+            // A prefix may hold a space for the shown name ("Coordinate System1"); its message
+            // id may leave the space out.
+            let id = kind.message_id();
+            assert!(id == format!("feature_name.{prefix}") || id == format!("feature_name.{}", prefix.replace(' ', "")), "{id} for {prefix}");
         }
         if let Some(fb) = kind.fallback_ui_id() {
             assert!(fb.contains('.'), "fallback id for {prefix} must be a catalog message key, got {fb:?}");

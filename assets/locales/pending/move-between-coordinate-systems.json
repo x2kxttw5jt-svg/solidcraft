@@ -1,4 +1,9 @@
 {
+  "ar": {
+    "Coordinate System to Coordinate System": "من نظام إحداثيات إلى نظام إحداثيات",
+    "select the coordinate system to move from first": "اختر أولاً نظام الإحداثيات الذي تنقل منه",
+    "select the coordinate system to move to first": "اختر أولاً نظام الإحداثيات الذي تنقل إليه"
+  },
   "de": {
     "Coordinate System to Coordinate System": "Koordinatensystem zu Koordinatensystem",
     "select the coordinate system to move from first": "zuerst das Ausgangs-Koordinatensystem wählen",
@@ -18,5 +23,25 @@
     "Coordinate System to Coordinate System": "Repère à repère",
     "select the coordinate system to move from first": "sélectionnez d'abord le repère de départ",
     "select the coordinate system to move to first": "sélectionnez d'abord le repère d'arrivée"
+  },
+  "he": {
+    "Coordinate System to Coordinate System": "ממערכת צירים למערכת צירים",
+    "select the coordinate system to move from first": "בחרו קודם את מערכת הצירים שממנה מזיזים",
+    "select the coordinate system to move to first": "בחרו קודם את מערכת הצירים שאליה מזיזים"
+  },
+  "ja": {
+    "Coordinate System to Coordinate System": "座標系から座標系へ",
+    "select the coordinate system to move from first": "先に移動元の座標系を選択してください",
+    "select the coordinate system to move to first": "先に移動先の座標系を選択してください"
+  },
+  "vi": {
+    "Coordinate System to Coordinate System": "Hệ tọa độ sang hệ tọa độ",
+    "select the coordinate system to move from first": "hãy chọn trước hệ tọa độ để di chuyển từ đó",
+    "select the coordinate system to move to first": "hãy chọn trước hệ tọa độ để di chuyển đến"
+  },
+  "zh": {
+    "Coordinate System to Coordinate System": "坐标系到坐标系",
+    "select the coordinate system to move from first": "请先选择移动起始的坐标系",
+    "select the coordinate system to move to first": "请先选择移动目标的坐标系"
   }
 }

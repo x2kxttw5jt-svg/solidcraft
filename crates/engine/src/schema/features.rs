@@ -1208,8 +1208,6 @@ pub enum EdgeChainRuleParam {
     Tangent,
     FaceEdges,
     FeatureCurves,
-    SheetBoundary,
-    RegionBoundary,
 }
 
 /// How each picked face grows into a set of faces.
@@ -1236,9 +1234,6 @@ pub struct ChainBetweenSideParam {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct EdgeChainOptionsParam {
-    /// With `connected`: stop where more than two edges of the walk meet.
-    #[serde(default)]
-    pub stop_at_intersection: Option<bool>,
     /// With `tangent`: walk through smooth seams and rounds too.
     #[serde(default)]
     pub follow_fillet: Option<bool>,
@@ -1277,9 +1272,6 @@ pub struct FaceChainBetweenParam {
 pub struct EdgeChainKeys {
     #[serde(default)]
     pub edge_chain_rule: Option<EdgeChainRuleParam>,
-    /// With `connected`: stop where more than two edges of the walk meet. Default: false.
-    #[serde(default)]
-    pub stop_at_intersection: Option<bool>,
     /// With `tangent`: walk through smooth seams and rounds too. Default: false.
     #[serde(default)]
     pub follow_fillet: Option<bool>,
@@ -1306,9 +1298,6 @@ pub struct FaceChainKeys {
 pub struct PathChainKeys {
     #[serde(default)]
     pub path_chain_rule: Option<EdgeChainRuleParam>,
-    /// With `connected`: stop where more than two edges of the walk meet. Default: false.
-    #[serde(default)]
-    pub stop_at_intersection: Option<bool>,
     /// With `tangent`: walk through smooth seams and rounds too. Default: false.
     #[serde(default)]
     pub follow_fillet: Option<bool>,

@@ -1,4 +1,12 @@
 {
+  "ar": {
+    "appearance.curve_line_type": "نوع الخط",
+    "appearance.curve_weight": "السُمك",
+    "appearance.curve_weight_px": "العرض (بكسل)",
+    "prefs.model_curve_line_style": "نوع الخط الافتراضي لمنحنيات النموذج",
+    "prefs.model_curve_line_style_note": "نوع الخط لمنحنيات النموذج الجديدة وللمنحنيات التي لا تملك تجاوزاً خاصاً بها.",
+    "prefs.model_curve_stroke_weight": "السُمك الافتراضي لمنحنيات النموذج"
+  },
   "en": {
     "appearance.curve_line_type": "Line type",
     "appearance.curve_weight": "Weight",
@@ -6,5 +14,37 @@
     "prefs.model_curve_line_style": "Default model curve line type",
     "prefs.model_curve_line_style_note": "Line type for new model curves and for curves without their own override.",
     "prefs.model_curve_stroke_weight": "Default model curve weight"
+  },
+  "he": {
+    "appearance.curve_line_type": "סוג קו",
+    "appearance.curve_weight": "עובי",
+    "appearance.curve_weight_px": "רוחב (פיקסלים)",
+    "prefs.model_curve_line_style": "סוג הקו ברירת המחדל לעקומות מודל",
+    "prefs.model_curve_line_style_note": "סוג הקו לעקומות מודל חדשות ולעקומות ללא הגדרה משלהן.",
+    "prefs.model_curve_stroke_weight": "עובי ברירת המחדל לעקומות מודל"
+  },
+  "ja": {
+    "appearance.curve_line_type": "線種",
+    "appearance.curve_weight": "線の太さ",
+    "appearance.curve_weight_px": "幅 (px)",
+    "prefs.model_curve_line_style": "モデル曲線の既定の線種",
+    "prefs.model_curve_line_style_note": "新しいモデル曲線と、独自の設定がない曲線の線種です。",
+    "prefs.model_curve_stroke_weight": "モデル曲線の既定の太さ"
+  },
+  "vi": {
+    "appearance.curve_line_type": "Kiểu nét",
+    "appearance.curve_weight": "Độ dày",
+    "appearance.curve_weight_px": "Độ rộng (px)",
+    "prefs.model_curve_line_style": "Kiểu nét mặc định cho đường cong mô hình",
+    "prefs.model_curve_line_style_note": "Kiểu nét cho đường cong mô hình mới và cho các đường cong không có thiết lập riêng.",
+    "prefs.model_curve_stroke_weight": "Độ dày mặc định cho đường cong mô hình"
+  },
+  "zh": {
+    "appearance.curve_line_type": "线型",
+    "appearance.curve_weight": "线宽",
+    "appearance.curve_weight_px": "宽度（像素）",
+    "prefs.model_curve_line_style": "模型曲线默认线型",
+    "prefs.model_curve_line_style_note": "用于新建模型曲线以及没有自身设置的曲线的线型。",
+    "prefs.model_curve_stroke_weight": "模型曲线默认线宽"
   }
 }

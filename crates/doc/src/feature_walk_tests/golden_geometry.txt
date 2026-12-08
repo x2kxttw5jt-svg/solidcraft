@@ -135,6 +135,10 @@ coordinate_system_typed
   moves: origin.p[0], origin.p[1], origin.p[2], x_dir[0], x_dir[1], z_dir[0], z_dir[2]
 model_curve
   moves: end.at[0], end.at[1], end.at[2], start.at[0], start.at[1], start.at[2]
+model_curve_ends
+  moves: end.at[0], end.at[1], end.at[2], start.at[0], start.at[1], start.at[2], start_condition.anchor.at[0], start_condition.anchor.at[1], start_condition.anchor.at[2]
+measure
+  moves: items[0].at[0], items[0].at[1], items[0].at[2], items[1].at[0], items[1].at[1], items[1].at[2]
 split_face
   moves: direction[0], direction[1], direction[2], faces[0][0], faces[0][1], faces[0][2], plane.axis_dir[0], plane.axis_dir[1], plane.axis_origin[0], plane.axis_origin[1], plane.axis_origin[2], tool.point[0], tool.point[1], tool.point[2]
   face points: [0, 0, 0]

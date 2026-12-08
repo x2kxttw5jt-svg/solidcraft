@@ -23,9 +23,9 @@ pub enum EdgeChainRule {
     FaceEdges,
     /// Every edge of the feature that made a seed edge (persistent edge names).
     FeatureCurves,
-    /// Sheet or thickening boundary edges (reserved; seeds only until implemented).
+    /// Sheet or thickening boundary edges (reserved: refused until it is made).
     SheetBoundary,
-    /// Sketch region boundary curves on a body (reserved; seeds only).
+    /// Sketch region boundary curves on a body (reserved: refused until it is made).
     RegionBoundary,
 }
 
@@ -48,7 +48,8 @@ impl EdgeChainRule {
 /// Options that refine chain walking (stored with the rule).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
 pub struct EdgeChainOptions {
-    /// For [`EdgeChainRule::Connected`]: stop when a vertex has more than two edges of the walk.
+    /// Reserved: Connected always stops where more than two edges meet, and a call that asks
+    /// for this is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stop_at_intersection: bool,
     /// For [`EdgeChainRule::Tangent`]: include smooth seam and fillet edges in the walk (off:
@@ -127,7 +128,7 @@ fn expand_edge_indices_from_seeds(
         }
         EdgeChainRule::FaceEdges => solidcraft_kernel::face_loop_edges(body, seed_edges).map_err(|e| e.to_string()),
         EdgeChainRule::FeatureCurves => model.map(|mb| feature_curve_indices(mb, seed_edges)).unwrap_or_else(|| Ok(seed_edges.to_vec())),
-        EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => Ok(seed_edges.to_vec()),
+        EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => Err("the sheet and region boundary chain rules are not available yet".into()),
     }
 }
 

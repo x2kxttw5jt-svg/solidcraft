@@ -1,8 +1,38 @@
 {
+  "ar": {
+    "ui.extrude_along": "على طول",
+    "ui.extrude_along_tip": "ابثق على طول حافة مستقيمة أو محور أو محور وجه دائري. اتركه فارغاً لاستخدام عمودي المقطع. تُقاس المسافة على طول هذا الاتجاه.",
+    "ui.extrude_along_clear": "استخدم عمودي المقطع",
+    "ui.extrude_along_kept": "يتبع هذا البثق متجه اتجاه. اختر حافة أو محوراً لاستبداله، أو استخدم عمودي المقطع."
+  },
   "en": {
     "ui.extrude_along": "Along",
     "ui.extrude_along_tip": "Extrude along a straight edge, an axis, or the axis of a round face. Leave this empty to use the profile normal. The distance is measured along this direction.",
     "ui.extrude_along_clear": "Use profile normal",
     "ui.extrude_along_kept": "This extrude follows a direction vector. Pick an edge or an axis to replace it, or use the profile normal."
+  },
+  "he": {
+    "ui.extrude_along": "לאורך",
+    "ui.extrude_along_tip": "שליפה לאורך קצה ישר, ציר או ציר של פאה עגולה. השאירו ריק כדי להשתמש בנורמל של הפרופיל. המרחק נמדד לאורך הכיוון הזה.",
+    "ui.extrude_along_clear": "שימוש בנורמל הפרופיל",
+    "ui.extrude_along_kept": "השליפה הזו עוקבת אחרי וקטור כיוון. בחרו קצה או ציר כדי להחליף אותו, או השתמשו בנורמל הפרופיל."
+  },
+  "ja": {
+    "ui.extrude_along": "方向",
+    "ui.extrude_along_tip": "直線エッジ、軸、または円形面の軸に沿って押し出します。空のままにするとプロファイルの法線を使います。距離はこの方向に沿って測定されます。",
+    "ui.extrude_along_clear": "プロファイルの法線を使用",
+    "ui.extrude_along_kept": "この押し出しは方向ベクトルに従います。置き換えるにはエッジか軸を選択するか、プロファイルの法線を使ってください。"
+  },
+  "vi": {
+    "ui.extrude_along": "Dọc theo",
+    "ui.extrude_along_tip": "Đùn dọc theo một cạnh thẳng, một trục hoặc trục của mặt tròn. Để trống để dùng pháp tuyến của biên dạng. Khoảng cách được đo dọc theo hướng này.",
+    "ui.extrude_along_clear": "Dùng pháp tuyến biên dạng",
+    "ui.extrude_along_kept": "Phép đùn này theo một vectơ hướng. Chọn một cạnh hoặc trục để thay thế, hoặc dùng pháp tuyến biên dạng."
+  },
+  "zh": {
+    "ui.extrude_along": "沿",
+    "ui.extrude_along_tip": "沿直边、轴或圆形面的轴拉伸。留空则使用轮廓法线。距离沿此方向测量。",
+    "ui.extrude_along_clear": "使用轮廓法线",
+    "ui.extrude_along_kept": "此拉伸沿方向向量进行。选择边或轴来替换它，或使用轮廓法线。"
   }
 }

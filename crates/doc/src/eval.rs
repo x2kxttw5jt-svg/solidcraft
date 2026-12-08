@@ -13898,6 +13898,9 @@ fn expand_blend_edge_picks(body: &Body, seeds: &[Vec3], kind: &FeatureKind) -> R
     let (rule, options) = blend_edge_chain_rule(kind);
     let mut pts = match rule {
         crate::EdgeChainRule::Single => seeds.to_vec(),
+        // A variable or spline round takes each picked edge's chain itself (`law_by_law`): it is
+        // given the picks alone, as before chain rules.
+        crate::EdgeChainRule::Tangent if !blend_propagates_tangent_chain(kind) => seeds.to_vec(),
         crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(DocError::from)?,
         _ => crate::expand_edge_positions(body, seeds, rule, options, false).map_err(DocError::Invalid)?,
     };

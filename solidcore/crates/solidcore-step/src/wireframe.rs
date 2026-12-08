@@ -516,12 +516,12 @@ pub fn bezier_spans_bspline(spans: &[[P3; 4]]) -> R<BSplineCurve> {
         return Err("a spline's spans must be finite".into());
     }
     let mut points = first.to_vec();
-    for span in &spans[1..] {
-        points.extend_from_slice(&span[1..]);
+    for [_, b, c, d] in spans.iter().skip(1) {
+        points.extend([*b, *c, *d]);
     }
     let knots = (0..=spans.len()).map(|i| i as f64).collect();
     let mut multiplicities = vec![4];
-    multiplicities.extend(std::iter::repeat_n(3, spans.len() - 1));
+    multiplicities.extend(std::iter::repeat_n(3, spans.len().saturating_sub(1)));
     multiplicities.push(4);
     Ok(BSplineCurve {
         degree: 3,

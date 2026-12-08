@@ -2195,11 +2195,12 @@ pub enum FeatureKind {
         /// Stroke weight preset or pixel width.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
-        /// Optional G0/G1/G2 constraint at the start (see [`crate::curve_end`]).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Optional G0/G1/G2 constraint at the start (see [`crate::curve_end`]). Saved as
+        /// `start_condition`: `start` is the line's own start point in the flattened `def`.
+        #[serde(default, rename = "start_condition", skip_serializing_if = "Option::is_none")]
         start: Option<crate::curve_end::ModelCurveEndCondition>,
-        /// Optional G0/G1/G2 constraint at the end.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Optional G0/G1/G2 constraint at the end, saved as `end_condition`.
+        #[serde(default, rename = "end_condition", skip_serializing_if = "Option::is_none")]
         end: Option<crate::curve_end::ModelCurveEndCondition>,
     },
     /// Split faces (at the given points) where a tool meets them, the solid unchanged: a plane,

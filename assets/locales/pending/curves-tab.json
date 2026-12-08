@@ -1,17 +1,42 @@
 {
-  "en": {
-    "CURVES": "Curves",
-    "ui.curves_create_primitives": "Primitives",
-    "ui.curves_edit_appearance": "Appearance"
+  "ar": {
+    "CURVES": "المنحنيات",
+    "ui.curves_create_primitives": "الأشكال الأساسية",
+    "ui.curves_edit_appearance": "المظهر"
   },
   "de": {
     "CURVES": "Kurven",
     "ui.curves_create_primitives": "Grundformen",
     "ui.curves_edit_appearance": "Darstellung"
   },
+  "en": {
+    "CURVES": "Curves",
+    "ui.curves_create_primitives": "Primitives",
+    "ui.curves_edit_appearance": "Appearance"
+  },
+  "he": {
+    "CURVES": "עקומות",
+    "ui.curves_create_primitives": "צורות בסיס",
+    "ui.curves_edit_appearance": "מראה"
+  },
+  "ja": {
+    "CURVES": "曲線",
+    "ui.curves_create_primitives": "基本形状",
+    "ui.curves_edit_appearance": "外観"
+  },
   "ko": {
     "CURVES": "곡선",
     "ui.curves_create_primitives": "기본 곡선",
     "ui.curves_edit_appearance": "표시"
+  },
+  "vi": {
+    "CURVES": "ĐƯỜNG CONG",
+    "ui.curves_create_primitives": "Hình cơ bản",
+    "ui.curves_edit_appearance": "Giao diện"
+  },
+  "zh": {
+    "CURVES": "曲线",
+    "ui.curves_create_primitives": "基本图元",
+    "ui.curves_edit_appearance": "外观"
   }
 }

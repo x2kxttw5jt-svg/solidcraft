@@ -230,7 +230,6 @@ fn schemas_and_the_key_check_agree() {
             "path_chain_rule",
             "path_edges",
             "path_sketch",
-            "stop_at_intersection",
             "targets",
             "wall",
         ],
@@ -276,7 +275,6 @@ fn schemas_and_the_key_check_agree() {
             "setbacks",
             "smooth",
             "start",
-            "stop_at_intersection",
             "tangent_chain",
             "turn",
             "type",
@@ -298,7 +296,6 @@ fn schemas_and_the_key_check_agree() {
             "follow_fillet",
             "name",
             "participants",
-            "stop_at_intersection",
             "tangent_chain",
         ],
     );
@@ -675,7 +672,6 @@ fn sweep_schemas_and_the_key_check_agree() {
         "path_sketch",
         "profiles",
         "sketch",
-        "stop_at_intersection",
         "targets",
         "touching",
         "whole_curves",
@@ -1158,9 +1154,23 @@ fn fillet_replies_match_its_output_schema() {
     run(json!({"edges": [[20, 0, 10], [20, 30, 10]], "radius": 1, "edge_radii": [1, "2 mm"], "tangent_chain": false}));
     run(json!({"edges": [[20, 0, 10]], "radius": 1, "type": "curvature"}));
     // The rule bar's keys: a rule, its options and a chain between two picks on the top loop.
-    run(json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "face_edges", "stop_at_intersection": false, "follow_fillet": false}));
+    run(json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "face_edges", "follow_fillet": false}));
     run(json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "single",
         "edge_chain_between": [{"start": [20, 0, 10], "end": [40, 15, 10], "rule": "face_edges", "side": {"alt_path": true}}]}));
+    // Rules and options that are not made yet are refused, not ignored.
+    let mut s = Session::default();
+    s.execute("solid.box", &json!({"length": 40, "width": 30, "height": 10, "body_name": "B"})).unwrap_or_else(|e| panic!("{e}"));
+    for bad in [
+        json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "sheet_boundary"}),
+        json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_rule": "connected", "stop_at_intersection": true}),
+        json!({"edges": [[20, 0, 10]], "radius": 1,
+            "edge_chain_between": [{"start": [20, 0, 10], "end": [40, 15, 10], "rule": "connected", "options": {"stop_at_intersection": true}}]}),
+        json!({"edges": [[20, 0, 10]], "radius": 1, "edge_chain_between": [{"start": [20, 0, 10], "end": [40, 15, 10], "rule": "feature_curves"}]}),
+    ] {
+        let doc = s.doc.clone();
+        assert!(s.execute("solid.fillet", &bad).is_err(), "{bad}");
+        assert_eq!(s.doc, doc);
+    }
     // Variable and spline radii: solidcore fails a variable round on a box edge at this pin (status
     // 1001, as `variable_radius_on_a_box_edge`), so their forms are checked against the contract.
     for p in [
@@ -1732,7 +1742,6 @@ fn pattern_schemas_and_the_key_check_agree() {
             "spacing",
             "start",
             "start_fraction",
-            "stop_at_intersection",
         ],
     );
 }

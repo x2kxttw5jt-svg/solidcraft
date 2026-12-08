@@ -1,12 +1,12 @@
 {
-  "en": {
-    "eval.edge_extrude_sheet": "The edge chain was extruded as a sheet body (side walls only, no caps)."
-  },
   "ar": {
     "eval.edge_extrude_sheet": "تم بثق سلسلة الحواف كجسم سطحي (جدران جانبية فقط، بلا أغطية)."
   },
   "de": {
     "eval.edge_extrude_sheet": "Die Kante wurde als Flächenkörper extrudiert (nur Seitenwände, ohne Deckel)."
+  },
+  "en": {
+    "eval.edge_extrude_sheet": "The edge chain was extruded as a sheet body (side walls only, no caps)."
   },
   "he": {
     "eval.edge_extrude_sheet": "שרשרת הקצוות נבלטה כגוף משטח (דפנות צד בלבד, ללא מכסים)."
@@ -19,6 +19,9 @@
   },
   "pl": {
     "eval.edge_extrude_sheet": "Łańcuch krawędzi wyciągnięto jako korpus powierzchniowy (tylko ściany boczne, bez pokryw)."
+  },
+  "vi": {
+    "eval.edge_extrude_sheet": "Chuỗi cạnh đã được đùn thành khối tấm (chỉ có thành bên, không có nắp)."
   },
   "zh": {
     "eval.edge_extrude_sheet": "该边链已拉伸为片体（仅侧壁，无端盖）。"

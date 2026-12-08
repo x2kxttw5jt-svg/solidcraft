@@ -40,13 +40,16 @@ pub struct FaceChainBetween {
     pub side: ChainBetweenSide,
 }
 
-/// Edge indices along the shortest walk from `start` to `end` under `rule`.
+/// Edge indices along the shortest walk by length from `start` to `end` under `rule`: round
+/// the face loop with `face_edges`, along the start's tangent chain with `tangent` (with
+/// `options.follow_fillet` as the tangent rule takes it), through any shared vertex with
+/// `connected` or `adjacent`. The other rules make no walk between two edges and are refused.
 pub fn edge_chain_between(
     body: &solidcraft_kernel::Body,
     start: Vec3,
     end: Vec3,
     rule: EdgeChainRule,
-    _options: EdgeChainOptions,
+    options: EdgeChainOptions,
     alt_path: bool,
 ) -> Result<Vec<usize>, String> {
     let start_e = solidcraft_kernel::edge_at_pick(body, start).map_err(|e| e.to_string())?;
@@ -54,18 +57,17 @@ pub fn edge_chain_between(
     if start_e == end_e {
         return Ok(vec![start_e]);
     }
-    match rule {
-        EdgeChainRule::Single => Err("chain between needs a rule that walks the model".into()),
-        EdgeChainRule::FaceEdges => solidcraft_kernel::face_loop_chain_between(body, start_e, end_e, alt_path).map_err(|e| e.to_string()),
-        EdgeChainRule::Tangent => {
-            let walk = solidcraft_kernel::corner_edge_adjacency(body).map_err(|e| e.to_string())?;
-            solidcraft_kernel::shortest_edge_path(&walk, start_e, end_e, alt_path).map_err(|e| e.to_string())
+    let allowed = match rule {
+        EdgeChainRule::FaceEdges => {
+            return solidcraft_kernel::face_loop_chain_between(body, start_e, end_e, alt_path).map_err(|e| e.to_string());
         }
-        _ => {
-            let walk = solidcraft_kernel::vertex_edge_adjacency(body, false).map_err(|e| e.to_string())?;
-            solidcraft_kernel::shortest_edge_path(&walk, start_e, end_e, alt_path).map_err(|e| e.to_string())
+        EdgeChainRule::Tangent => Some(crate::edge_chain::expand_edge_indices(body, &[start], rule, options, true)?),
+        EdgeChainRule::Connected | EdgeChainRule::Adjacent => None,
+        EdgeChainRule::Single | EdgeChainRule::FeatureCurves | EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => {
+            return Err("chain between needs the connected, adjacent, tangent or face edges rule".into());
         }
-    }
+    };
+    solidcraft_kernel::chain_between_edges(body, start_e, end_e, allowed.as_deref(), alt_path).map_err(|e| e.to_string())
 }
 
 /// Face indices (and points) from `start` to `end` across shared edges.

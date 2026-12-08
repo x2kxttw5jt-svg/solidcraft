@@ -1,6 +1,7 @@
 //! Topology walks for associative edge and face selection rules (no display meshes).
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 
 use solidcore_record::Vec3;
 
@@ -79,11 +80,6 @@ pub fn face_loop_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
     Ok(edges)
 }
 
-/// Adjacency through shared vertices between edges that are not smooth joins (fillet-style chain).
-pub fn corner_edge_adjacency(body: &Body) -> Result<Vec<Vec<usize>>> {
-    vertex_edge_adjacency(body, true)
-}
-
 /// Adjacency through shared vertices between all edges.
 pub fn vertex_edge_adjacency(body: &Body, skip_smooth: bool) -> Result<Vec<Vec<usize>>> {
     body.require_brep("edge adjacency")?;
@@ -129,7 +125,49 @@ pub fn face_adjacency(body: &Body) -> Vec<Vec<usize>> {
     adj
 }
 
-/// Shortest edge chain from `start_e` to `end_e` on one face loop (`alt_longer` picks the other way when tied).
+/// The length of each edge of `body`, on its own curve. A body that is not an exact one counts
+/// each edge as 1, so the shortest route is then the one with fewest edges.
+pub fn edge_lengths(body: &Body) -> Result<Vec<f64>> {
+    let n = body.record().edges.len();
+    let Some(form) = body.ops_body() else { return Ok(vec![1.0; n]) };
+    let (ops, order) = &*form;
+    (0..n).map(|e| ops.edge_length(order, e, 1e-6).map_err(|err| KernelError::Failed(format!("an edge length: {err}")))).collect()
+}
+
+/// The shortest run of edges by length from edge `start` to edge `end` that walks through shared
+/// vertices, using only the edges in `allowed` when given (the chain a rule makes from `start`).
+/// `alt` takes the next shortest route that is not the first, where there is one: the other way
+/// round a closed loop.
+pub fn chain_between_edges(body: &Body, start: usize, end: usize, allowed: Option<&[usize]>, alt: bool) -> Result<Vec<usize>> {
+    body.require_brep("a chain between edges")?;
+    let n = body.record().edges.len();
+    if start >= n || end >= n {
+        return Err(KernelError::Invalid("a chain-between seed is out of range".into()));
+    }
+    if start == end {
+        return Ok(vec![start]);
+    }
+    if let Some(allowed) = allowed
+        && !allowed.contains(&end)
+    {
+        return Err(KernelError::Invalid("the end edge is not on the chain the rule makes from the start edge".into()));
+    }
+    let mut adj = vertex_edge_adjacency(body, false)?;
+    if let Some(allowed) = allowed {
+        let keep: BTreeSet<usize> = allowed.iter().copied().chain([start]).collect();
+        for (i, next) in adj.iter_mut().enumerate() {
+            if keep.contains(&i) {
+                next.retain(|j| keep.contains(j));
+            } else {
+                next.clear();
+            }
+        }
+    }
+    shortest_path_by_weight(&adj, &edge_lengths(body)?, start, end, alt)
+}
+
+/// Shortest edge chain by length from `start_e` to `end_e` on one face loop (`alt_longer` takes
+/// the other way round; where both are as long, `alt_longer` flips between them).
 pub fn face_loop_chain_between(body: &Body, start_e: usize, end_e: usize, alt_longer: bool) -> Result<Vec<usize>> {
     body.require_brep("a face loop chain")?;
     let topo = body.topology();
@@ -145,7 +183,7 @@ pub fn face_loop_chain_between(body: &Body, start_e: usize, end_e: usize, alt_lo
         .into_iter()
         .map(|(e, _)| e as usize)
         .collect();
-    pick_loop_path(&loop_edges, start_e, end_e, alt_longer)
+    pick_loop_path(&loop_edges, &edge_lengths(body)?, start_e, end_e, alt_longer)
 }
 
 /// Shortest walk between edge indices on an adjacency graph (`alt` tries a second route).
@@ -158,6 +196,54 @@ pub fn shortest_edge_path(adj: &[Vec<usize>], start: usize, end: usize, alt: boo
         return Ok(first);
     }
     Ok(bfs_path_avoiding(adj, start, end, &first)?.unwrap_or(first))
+}
+
+/// The walk from `start` to `end` on `adj` whose nodes' `weights` add up least (Dijkstra; ties go
+/// to the lower index). `alt` takes the least walk that steps differently from the first.
+fn shortest_path_by_weight(adj: &[Vec<usize>], weights: &[f64], start: usize, end: usize, alt: bool) -> Result<Vec<usize>> {
+    let first = least_walk(adj, weights, start, end, &[])?
+        .ok_or_else(|| KernelError::Invalid("no chain connects the start and end under the active rule".into()))?;
+    if !alt || first.len() < 2 {
+        return Ok(first);
+    }
+    Ok(least_walk(adj, weights, start, end, &first)?.filter(|other| *other != first).unwrap_or(first))
+}
+
+/// A weight in the queue: non-negative and finite, so its bits order as the number does.
+fn weight_key(w: f64) -> u64 {
+    w.max(0.0).to_bits()
+}
+
+fn least_walk(adj: &[Vec<usize>], weights: &[f64], start: usize, end: usize, avoid: &[usize]) -> Result<Option<Vec<usize>>> {
+    if weights.len() != adj.len() || weights.iter().any(|w| !w.is_finite() || *w < 0.0) {
+        return Err(KernelError::Invalid("an edge length is not a finite length".into()));
+    }
+    let banned = |a: usize, b: usize| avoid.windows(2).any(|w| w[0] == a && w[1] == b);
+    let mut dist = vec![f64::INFINITY; adj.len()];
+    let mut prev = vec![None; adj.len()];
+    let mut queue = BinaryHeap::new();
+    dist[start] = weights[start];
+    queue.push(Reverse((weight_key(dist[start]), start)));
+    while let Some(Reverse((key, node))) = queue.pop() {
+        if key > weight_key(dist[node]) {
+            continue;
+        }
+        if node == end {
+            return Ok(Some(reconstruct_path(&prev, end)));
+        }
+        for &next in &adj[node] {
+            if banned(node, next) {
+                continue;
+            }
+            let d = dist[node] + weights[next];
+            if d < dist[next] {
+                dist[next] = d;
+                prev[next] = Some(node);
+                queue.push(Reverse((weight_key(d), next)));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn edges_at_vertices(body: &Body) -> Result<BTreeMap<u32, Vec<usize>>> {
@@ -197,7 +283,7 @@ fn order_with_seeds_first(seeds: &[usize], set: BTreeSet<usize>) -> Vec<usize> {
     out
 }
 
-fn pick_loop_path(loop_edges: &[usize], start_e: usize, end_e: usize, alt_path: bool) -> Result<Vec<usize>> {
+fn pick_loop_path(loop_edges: &[usize], lengths: &[f64], start_e: usize, end_e: usize, alt_path: bool) -> Result<Vec<usize>> {
     let n = loop_edges.len();
     let i0 = loop_edges.iter().position(|&e| e == start_e).ok_or_else(|| KernelError::Invalid("the start edge is not on this face loop".into()))?;
     let i1 = loop_edges.iter().position(|&e| e == end_e).ok_or_else(|| KernelError::Invalid("the end edge is not on this face loop".into()))?;
@@ -219,11 +305,12 @@ fn pick_loop_path(loop_edges: &[usize], start_e: usize, end_e: usize, alt_path: 
         }
         i = (i + n - 1) % n;
     }
-    Ok(if forward.len() == backward.len() {
+    let long = |path: &[usize]| path.iter().map(|&e| lengths.get(e).copied().unwrap_or(1.0)).sum::<f64>();
+    let (f, b) = (long(&forward), long(&backward));
+    let tied = (f - b).abs() <= 1e-9 * f.max(b).max(1.0);
+    Ok(if tied {
         if alt_path { backward } else { forward }
-    } else if alt_path {
-        if forward.len() > backward.len() { forward } else { backward }
-    } else if forward.len() < backward.len() {
+    } else if (f < b) != alt_path {
         forward
     } else {
         backward
@@ -293,6 +380,27 @@ fn reconstruct_path(prev: &[Option<usize>], end: usize) -> Vec<usize> {
 mod tests {
     use super::*;
     use crate::box_solid;
+
+    /// On a 30 × 10 box top, from the left short edge to the right one: both ways round are as
+    /// long. From a long edge to a short one, the short way is one long edge less.
+    #[test]
+    fn chain_between_takes_the_shortest_way_by_length() {
+        let body = box_solid(Vec3::ZERO, Vec3::new(30.0, 10.0, 10.0)).unwrap();
+        let e = |x: f64, y: f64| edge_at_pick(&body, Vec3::new(x, y, 10.0)).unwrap();
+        let (left, right, front, back) = (e(0.0, 5.0), e(30.0, 5.0), e(15.0, 0.0), e(15.0, 10.0));
+        let top: Vec<usize> = vec![left, right, front, back];
+        let a = chain_between_edges(&body, left, right, Some(&top), false).unwrap();
+        let b = chain_between_edges(&body, left, right, Some(&top), true).unwrap();
+        assert_eq!(a.len(), 3);
+        assert_eq!(b.len(), 3);
+        assert_ne!(a, b, "the other way round");
+        let short = chain_between_edges(&body, front, left, Some(&top), false).unwrap();
+        assert_eq!(short, vec![front, left]);
+        let long = chain_between_edges(&body, front, left, Some(&top), true).unwrap();
+        assert_eq!(long, vec![front, right, back, left]);
+        let upright = edge_at_pick(&body, Vec3::new(0.0, 0.0, 5.0)).unwrap();
+        assert!(chain_between_edges(&body, left, upright, Some(&top), false).is_err(), "an end off the chain");
+    }
 
     #[test]
     fn face_loop_chain_between_can_flip_on_a_box() {

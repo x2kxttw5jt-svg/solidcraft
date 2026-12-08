@@ -14,5 +14,8 @@ mod tests {
         }
         let thick: CurveStrokeWeight = serde_json::from_value(serde_json::json!("thick")).unwrap();
         assert_eq!(thick, CurveStrokeWeight::Thick);
+        assert_eq!(serde_json::to_value(CurveStrokeWeight::Thick).unwrap(), serde_json::json!("thick"));
+        let px: CurveStrokeWeight = serde_json::from_value(serde_json::to_value(CurveStrokeWeight::Pixels(2.5)).unwrap()).unwrap();
+        assert_eq!(px, CurveStrokeWeight::Pixels(2.5));
     }
 }

@@ -3615,7 +3615,7 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
         Some(o) => return Err(bad(cmd, format!("unknown turn `{o}` (auto, mitre or swept)"))),
     };
     let edge_chain_rule = edge_chain_rule_param(p, cmd)?;
-    let edge_chain_options = edge_chain_options_param(p);
+    let edge_chain_options = edge_chain_options_param(p, cmd)?;
     let tangent_chain =
         edge_chain_rule.map(solidcraft_doc::EdgeChainRule::to_tangent_chain).unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
     if !edge_radii.is_empty()
@@ -3673,7 +3673,7 @@ fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let flip = bool_(p, "flip").unwrap_or(false);
     let edge_chain_rule = edge_chain_rule_param(p, cmd)?;
-    let edge_chain_options = edge_chain_options_param(p);
+    let edge_chain_options = edge_chain_options_param(p, cmd)?;
     let tangent_chain =
         edge_chain_rule.map(solidcraft_doc::EdgeChainRule::to_tangent_chain).unwrap_or_else(|| bool_(p, "tangent_chain").unwrap_or(true));
     add_feature(
@@ -5397,7 +5397,7 @@ fn path_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
         path_body,
         path_edges,
         path_chain_rule: edge_chain_rule_param(p, cmd)?,
-        path_chain_options: edge_chain_options_param(p),
+        path_chain_options: edge_chain_options_param(p, cmd)?,
         count,
         spacing,
         extent,
@@ -7525,7 +7525,7 @@ fn sweep_body(s: &mut Session, p: &Value) -> Result<Value> {
         path_body,
         path_edges,
         path_chain_rule: edge_chain_rule_param(p, cmd)?,
-        path_chain_options: edge_chain_options_param(p),
+        path_chain_options: edge_chain_options_param(p, cmd)?,
         orientation,
         twist,
         scale,
@@ -7611,8 +7611,7 @@ fn edge_chain_rule_param(p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::
         "tangent" => solidcraft_doc::EdgeChainRule::Tangent,
         "face_edges" => solidcraft_doc::EdgeChainRule::FaceEdges,
         "feature_curves" => solidcraft_doc::EdgeChainRule::FeatureCurves,
-        "sheet_boundary" => solidcraft_doc::EdgeChainRule::SheetBoundary,
-        "region_boundary" => solidcraft_doc::EdgeChainRule::RegionBoundary,
+        "sheet_boundary" | "region_boundary" => return Err(bad(cmd, "the sheet and region boundary chain rules are not available yet")),
         _ => return Err(bad(cmd, "`edge_chain_rule` must be a known curve chain rule")),
     }))
 }
@@ -7631,12 +7630,16 @@ fn face_chain_rule_param(p: &Value, cmd: &str) -> Result<Option<solidcraft_doc::
     }))
 }
 
-fn edge_chain_options_param(p: &Value) -> solidcraft_doc::EdgeChainOptions {
-    solidcraft_doc::EdgeChainOptions {
-        stop_at_intersection: bool_(p, "stop_at_intersection").unwrap_or(false),
-        follow_fillet: bool_(p, "follow_fillet").unwrap_or(false),
+/// A chain rule's options. `stop_at_intersection` is reserved: Connected always stops where
+/// more than two edges meet, so asking for it is refused rather than ignored.
+fn edge_chain_options_param(p: &Value, cmd: &str) -> Result<solidcraft_doc::EdgeChainOptions> {
+    if bool_(p, "stop_at_intersection") == Some(true) {
+        return Err(bad(cmd, STOP_AT_INTERSECTION));
     }
+    Ok(solidcraft_doc::EdgeChainOptions { stop_at_intersection: false, follow_fillet: bool_(p, "follow_fillet").unwrap_or(false) })
 }
+
+const STOP_AT_INTERSECTION: &str = "`stop_at_intersection` is not available: Connected always stops where more than two edges meet";
 
 /// The most "chain between" pairs one call may give.
 const MAX_CHAIN_BETWEEN: usize = 1000;
@@ -7651,7 +7654,15 @@ fn curve_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc:
     arr.iter()
         .enumerate()
         .map(|(i, v)| {
-            serde_json::from_value::<solidcraft_doc::CurveChainBetween>(v.clone()).map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))
+            let pair = serde_json::from_value::<solidcraft_doc::CurveChainBetween>(v.clone())
+                .map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))?;
+            if pair.options.stop_at_intersection {
+                return Err(bad(cmd, format!("edge_chain_between[{i}]: {STOP_AT_INTERSECTION}")));
+            }
+            if matches!(pair.rule, solidcraft_doc::EdgeChainRule::SheetBoundary | solidcraft_doc::EdgeChainRule::RegionBoundary) {
+                return Err(bad(cmd, format!("edge_chain_between[{i}]: the sheet and region boundary chain rules are not available yet")));
+            }
+            Ok(pair)
         })
         .collect()
 }
@@ -8459,7 +8470,7 @@ fn pipe_body(s: &mut Session, p: &Value) -> Result<Value> {
             path_body,
             path_edges,
             path_chain_rule: edge_chain_rule_param(p, cmd)?,
-            path_chain_options: edge_chain_options_param(p),
+            path_chain_options: edge_chain_options_param(p, cmd)?,
             diameter,
             wall,
             operation: operation(p, cmd)?,

@@ -211,6 +211,15 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             "model_curve",
             json!({"type": "model_curve", "curve": "line", "start": {"type": "vertex", "at": [0, 0, 0]}, "end": {"type": "vertex", "at": [10, 0, 0]}}),
         ),
+        (
+            "model_curve_ends",
+            json!({"type": "model_curve", "curve": "line", "start": {"type": "vertex", "at": [0, 0, 0]}, "end": {"type": "vertex", "at": [10, 0, 0]},
+                "start_condition": {"anchor": {"type": "vertex", "at": [0, 0, 0]}}, "stroke_weight": "thick"}),
+        ),
+        (
+            "measure",
+            json!({"type": "measure", "items": [{"type": "vertex", "at": [0, 0, 0]}, {"type": "vertex", "at": [10, 0, 0]}], "quantity": "distance"}),
+        ),
         ("split_face", json!({"type": "split_face", "faces": [o], "plane": plane("split_face")})),
         ("scale", json!({"type": "scale", "bodies": ["B"], "factor": "scale.factor", "factors": ["scale.x", "scale.y", "scale.z"]})),
         ("offset_face", json!({"type": "offset_face", "faces": [o], "distance": "offset_face.distance"})),

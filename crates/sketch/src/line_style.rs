@@ -42,8 +42,9 @@ impl CurveLineStyle {
 }
 
 /// Stroke width preset or a custom pixel width on screen.
+/// Saved as `"thin"`, `"normal"`, `"thick"` or a number of pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", untagged)]
+#[serde(from = "StrokeWeightRepr", into = "StrokeWeightRepr")]
 pub enum CurveStrokeWeight {
     Thin,
     #[default]
@@ -51,6 +52,43 @@ pub enum CurveStrokeWeight {
     Thick,
     /// Explicit width in physical pixels on screen.
     Pixels(f32),
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StrokeWeightName {
+    Thin,
+    Normal,
+    Thick,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged)]
+enum StrokeWeightRepr {
+    Name(StrokeWeightName),
+    Pixels(f32),
+}
+
+impl From<StrokeWeightRepr> for CurveStrokeWeight {
+    fn from(r: StrokeWeightRepr) -> Self {
+        match r {
+            StrokeWeightRepr::Name(StrokeWeightName::Thin) => Self::Thin,
+            StrokeWeightRepr::Name(StrokeWeightName::Normal) => Self::Normal,
+            StrokeWeightRepr::Name(StrokeWeightName::Thick) => Self::Thick,
+            StrokeWeightRepr::Pixels(px) => Self::Pixels(px),
+        }
+    }
+}
+
+impl From<CurveStrokeWeight> for StrokeWeightRepr {
+    fn from(w: CurveStrokeWeight) -> Self {
+        match w {
+            CurveStrokeWeight::Thin => Self::Name(StrokeWeightName::Thin),
+            CurveStrokeWeight::Normal => Self::Name(StrokeWeightName::Normal),
+            CurveStrokeWeight::Thick => Self::Name(StrokeWeightName::Thick),
+            CurveStrokeWeight::Pixels(px) => Self::Pixels(px),
+        }
+    }
 }
 
 impl CurveStrokeWeight {

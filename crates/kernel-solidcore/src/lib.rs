@@ -621,8 +621,9 @@ pub use solidcraft_smlib::write_kernel_profiles;
 
 pub use rigor::with_rigor;
 pub use selection_chain::adjacent_edge_ring;
-pub use selection_chain::corner_edge_adjacency;
+pub use selection_chain::chain_between_edges;
 pub use selection_chain::edge_at_pick;
+pub use selection_chain::edge_lengths;
 pub use selection_chain::edge_middles;
 pub use selection_chain::face_adjacency;
 pub use selection_chain::face_loop_chain_between;
