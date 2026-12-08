@@ -7850,10 +7850,17 @@ fn placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>, compon
             for r in def.refs() {
                 reads.geo_with_anchor(doc, f.component, st, r, &mut h, &mut has_captured_anchor);
             }
-            if let crate::curve::ModelCurveDef::Intersection { entity_bodies, tool_bodies, .. } = def {
+            if let crate::curve::ModelCurveDef::Intersection { entity_bodies, tool_bodies, entity_curves, tool_curves, .. } = def {
                 for body in entity_bodies.iter().chain(tool_bodies) {
                     reads.placed_body(st, body);
                     reads.body(doc, st, body);
+                }
+                for id in entity_curves.iter().chain(tool_curves) {
+                    if let Some(owner) = doc.feature(*id).map(|g| g.component)
+                        && owner != f.component
+                    {
+                        reads.components.insert(owner);
+                    }
                 }
             }
         }
@@ -28362,14 +28369,20 @@ fn eval_feature_kind(
             Ok(())
         }
         FeatureKind::ModelCurve {
-            def: crate::curve::ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, separate },
+            def: crate::curve::ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, entity_curves, tool_curves, separate },
             color,
             line_style,
             stroke_weight,
         } => {
             let cst = construction_state(doc, st, f.component)?;
             let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
-            let found = crate::curve_intersection::crossings(&ctx, entities, entity_bodies, tools, tool_bodies, *separate)?;
+            use crate::curve_intersection::Picks;
+            let found = crate::curve_intersection::crossings(
+                &ctx,
+                Picks { refs: entities, bodies: entity_bodies, curves: entity_curves },
+                Picks { refs: tools, bodies: tool_bodies, curves: tool_curves },
+                *separate,
+            )?;
             let refs: Vec<&crate::construct::GeoRef> = entities.iter().chain(tools).collect();
             let mut bodies = crate::construct::source_bodies(&ctx, &refs);
             for b in entity_bodies.iter().chain(tool_bodies) {

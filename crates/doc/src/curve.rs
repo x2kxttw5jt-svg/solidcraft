@@ -67,6 +67,12 @@ pub enum ModelCurveDef {
         tools: Vec<GeoRef>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tool_bodies: Vec<crate::BodyName>,
+        /// Standalone curves among the entities, by their features' ids.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entity_curves: Vec<u64>,
+        /// Standalone curves among the tools, by their features' ids.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tool_curves: Vec<u64>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         separate: bool,
     },
@@ -256,6 +262,33 @@ impl CurveShape {
             CurveShape::Spline { .. } | CurveShape::Helix { .. } => {
                 Err(DocError::Invalid("not supported yet: a helix or spline in a loft's centerline (it takes lines and arcs)".into()))
             }
+        }
+    }
+
+    /// The curve as exact record curves, each on its interval, in order along it: what an
+    /// intersection crosses with faces and planes. A helix has no exact record curve yet.
+    pub(crate) fn exact_pieces(&self) -> Result<Vec<solidcraft_sketch::WireCurve>> {
+        use kernel::api::record::brep::Curve;
+        let wire = |(curve, interval): (Curve, [f64; 2])| solidcraft_sketch::WireCurve { curve, interval };
+        let line = |a: Vec3, b: Vec3| vec![wire((Curve::Line { start: a.into(), end: b.into() }, [0.0, 1.0]))];
+        match self {
+            CurveShape::Line { a, b } => Ok(line(*a, *b)),
+            CurveShape::Arc { a, b, c } => {
+                let xyz = |p: Vec3| [p.x, p.y, p.z];
+                let curve = kernel::curves::arc_through([xyz(*a), xyz(*b), xyz(*c)]).map_err(|e| DocError::Invalid(format!("the arc: {e}")))?;
+                Ok(vec![wire((curve, [0.0, 1.0]))])
+            }
+            CurveShape::Spline { fit } => match fit.as_slice() {
+                [a, b] => Ok(line(*a, *b)),
+                _ => {
+                    let spans = PathPiece::Spline { fit: fit.clone(), reversed: false }
+                        .spans()?
+                        .ok_or_else(|| DocError::Invalid("the spline has no length".into()))?;
+                    Ok(kernel::datum::record_curves(&spans)?.into_iter().map(wire).collect())
+                }
+            },
+            CurveShape::Helix { .. } => Err(DocError::Invalid("not supported yet: a helix in an intersection".into())),
+            CurveShape::Exact { pieces } => Ok(pieces.clone()),
         }
     }
 

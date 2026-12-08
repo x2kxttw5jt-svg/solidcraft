@@ -187,6 +187,16 @@ fn geo_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<solidcra
     }
 }
 
+/// Standalone curves under `key` (3D lines, arcs, splines, helixes or intersections), by name or
+/// id, at most 64, as their features' ids; absent or null is none.
+fn curve_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<u64>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(list)) if list.len() <= 64 => list.iter().map(|v| resolve_model_curve(s, cmd, v)).collect(),
+        Some(_) => Err(bad(cmd, format!("`{key}` must be a list of at most 64 curves"))),
+    }
+}
+
 /// Body names under `key`, at most 64, each a body of the model; absent or null is none.
 fn body_list(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Vec<solidcraft_doc::BodyName>> {
     let names = match p.get(key) {
@@ -210,18 +220,20 @@ fn intersection(s: &mut Session, p: &Value) -> Result<Value> {
     let entity_bodies = body_list(s, p, cmd, "entity_bodies")?;
     let tools = geo_list(s, p, cmd, "tools")?;
     let tool_bodies = body_list(s, p, cmd, "tool_bodies")?;
-    if entities.is_empty() && entity_bodies.is_empty() {
-        return Err(bad(cmd, "`entities` or `entity_bodies` is required: what to intersect"));
+    let entity_curves = curve_list(s, p, cmd, "entity_curves")?;
+    let tool_curves = curve_list(s, p, cmd, "tool_curves")?;
+    if entities.is_empty() && entity_bodies.is_empty() && entity_curves.is_empty() {
+        return Err(bad(cmd, "`entities`, `entity_bodies` or `entity_curves` is required: what to intersect"));
     }
-    if tools.is_empty() && tool_bodies.is_empty() {
-        return Err(bad(cmd, "`tools` or `tool_bodies` is required: what the entities are crossed with"));
+    if tools.is_empty() && tool_bodies.is_empty() && tool_curves.is_empty() {
+        return Err(bad(cmd, "`tools`, `tool_bodies` or `tool_curves` is required: what the entities are crossed with"));
     }
     let separate = match p.get("separate") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(bad(cmd, "`separate` must be true or false")),
     };
-    let def = ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, separate };
+    let def = ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, entity_curves, tool_curves, separate };
     add_feature(s, p, merge_color_on_create(p, cmd, def)?)
 }
 

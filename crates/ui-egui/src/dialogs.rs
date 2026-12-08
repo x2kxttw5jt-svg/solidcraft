@@ -10764,24 +10764,25 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         }
         Kind::IntersectionCurve { separate } => {
             let mut p = serde_json::Map::new();
-            for (i, (refs_key, bodies_key, what)) in [(0, ("entities", "entity_bodies", "entities")), (1, ("tools", "tool_bodies", "tools"))] {
+            let sides = [(0, ["entities", "entity_bodies", "entity_curves"], "entities"), (1, ["tools", "tool_bodies", "tool_curves"], "tools")];
+            for (i, keys, what) in sides {
                 let picked = sels(d, i);
                 if picked.is_empty() {
                     return Err(format!("pick the {what}"));
                 }
-                let mut refs = Vec::new();
-                let mut bodies = Vec::new();
+                // References, whole bodies and standalone curves, in the order of `keys`.
+                let mut lists: [Vec<Value>; 3] = Default::default();
                 for sel in picked {
                     match sel {
-                        Sel::Body { name } => bodies.push(json!(name)),
-                        sel => refs.push(construct_ref(app, sel)?),
+                        Sel::Body { name } => lists[1].push(json!(name)),
+                        Sel::ModelCurve { name } => lists[2].push(json!(name)),
+                        sel => lists[0].push(construct_ref(app, sel)?),
                     }
                 }
-                if !refs.is_empty() {
-                    p.insert(refs_key.into(), Value::Array(refs));
-                }
-                if !bodies.is_empty() {
-                    p.insert(bodies_key.into(), Value::Array(bodies));
+                for (key, list) in keys.into_iter().zip(lists) {
+                    if !list.is_empty() {
+                        p.insert(key.into(), Value::Array(list));
+                    }
                 }
             }
             if *separate {
@@ -12345,7 +12346,7 @@ fn emboss_face_sel(s: &Session, component: u64, face: &solidcraft_engine::doc::E
 /// sketch curves and edges.
 pub(crate) const INTERSECTION_ENTITIES: &str = "Entities";
 pub(crate) const INTERSECTION_TOOLS: &str = "Tools";
-const INTERSECTION_PICKS: Accept = FACES | BODIES | PLANES | EDGES | CURVES;
+const INTERSECTION_PICKS: Accept = FACES | BODIES | PLANES | EDGES | CURVES | selection::MODEL_CURVES;
 
 /// The construct tools that take only picks (#2474, #2494): their command, dialog title and
 /// inputs as (label, what it accepts, parameter, whether it takes any number of picks). Offset
@@ -14170,13 +14171,15 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     }
                     d
                 }
-                ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, separate } => {
+                ModelCurveDef::Intersection { entities, entity_bodies, tools, tool_bodies, entity_curves, tool_curves, separate } => {
                     let mut d = start("curve.intersection")?;
-                    for (i, (refs, bodies)) in [(entities, entity_bodies), (tools, tool_bodies)].into_iter().enumerate() {
+                    let sides = [(entities, entity_bodies, entity_curves), (tools, tool_bodies, tool_curves)];
+                    for (i, (refs, bodies, curves)) in sides.into_iter().enumerate() {
                         if let Some(inp) = d.inputs.get_mut(i) {
                             inp.items = bodies
                                 .iter()
                                 .map(|b| Sel::Body { name: b.to_string() })
+                                .chain(curves.iter().filter_map(|id| s.doc.feature(*id)).map(|f| Sel::ModelCurve { name: f.name.clone() }))
                                 .chain(refs.iter().filter_map(|g| saved_pick(s, g)))
                                 .collect();
                         }

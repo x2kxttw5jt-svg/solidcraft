@@ -135,6 +135,15 @@ pub struct IntersectionParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 64))]
     pub tool_bodies: Option<Vec<String>>,
+    /// Standalone curves to intersect (3D lines, arcs, splines or intersection curves), by
+    /// feature name or id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub entity_curves: Option<Vec<serde_json::Value>>,
+    /// Standalone curves the entities are crossed with, by feature name or id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub tool_curves: Option<Vec<serde_json::Value>>,
     /// Keep each piece a curve of its own instead of joining pieces that meet end to end.
     /// Default: false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
