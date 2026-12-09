@@ -156,13 +156,19 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"
 const status = (t, warn) => { const s = $("#status"); s.textContent = t; s.style.color = warn ? "var(--bad)" : ""; };
 
 // ---- the app ----
-const startApp = (which) => {
-  api = null; $("#loading").style.display = "grid";
+let waiting = null;
+const startApp = async (which) => {
+  // Switching builds while one is still starting: only the newest start waits for its app.
+  clearInterval(waiting); api = null; build = null; $("#loading").style.display = "grid";
   const params = new URLSearchParams(location.search);
+  // A deployed build has a build.json beside it; without one the slot holds no app (the fork
+  // site's empty app-preview/ says how to fill it), so there is nothing to wait for.
+  const there = await fetch(`../${which}/build.json`, { cache: "no-store" }).then((r) => r.ok).catch(() => false);
   frame.src = `../${which}/${params.get("embed") ? "?embed=" + encodeURIComponent(params.get("embed")) : ""}`;
+  if (!there) { $("#loading").style.display = "none"; status(`No SolidCraft build at ${which}/ on this site yet.`, true); return; }
   status("Starting SolidCraft…");
   const t0 = Date.now();
-  const wait = setInterval(async () => {
+  const wait = waiting = setInterval(async () => {
     const w = frame.contentWindow;
     let ok = false;
     try { ok = !!(w && w.solidcraft); } catch { clearInterval(wait); status("The app must be served from the same site as this page.", true); return; }
@@ -205,15 +211,27 @@ const context = async () => {
       windows: (i.windows || []).map((w) => (typeof w === "string" ? w : w.name || w.id || JSON.stringify(w))), viewport: i.viewport || null };
   } catch { return null; }
 };
-// The named handles (toolbar buttons, tabs, browser rows, dialog buttons…) a box covers.
-const targets = async (r) => {
+// Page pixels per app point. The app lays out in points: its canvas holds canvas.width device
+// pixels, and egui puts ui_scale × devicePixelRatio of them in a point (eframe's
+// canvas_size_in_points). Usually that is ui_scale page pixels per point.
+const pixelsPerPoint = async () => {
   try {
-    const all = await call("ui.handles");
+    const c = appCanvas(), w = frame.contentWindow, prefs = await call("ui.prefs");
+    const ui = Number(prefs && prefs.ui_scale) > 0 ? Number(prefs.ui_scale) : 1;
+    const k = (ui * w.devicePixelRatio * c.clientWidth) / c.width;
+    return Number.isFinite(k) && k > 0 ? k : 1;
+  } catch { return 1; }
+};
+// The named handles (toolbar buttons, tabs, browser rows, dialog buttons…) a box covers. `k`: page
+// pixels per app point (the handles are in points, the box in page pixels).
+const targets = async (r, k) => {
+  try {
+    const all = (await call("ui.handles")).map((h) => ({ name: h.name, x: h.x * k, y: h.y * k }));
     const inside = all.filter((h) => h.x >= r.x && h.x <= r.x + r.w && h.y >= r.y && h.y <= r.y + r.h).map((h) => h.name);
     if (inside.length) return { inside: [...new Set(inside)].slice(0, 60), nearest: [] };
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    const near = all.map((h) => ({ name: h.name, d: Math.hypot(h.x - cx, h.y - cy) })).sort((a, b) => a.d - b.d).slice(0, 4);
-    return { inside: [], nearest: near.map((n) => `${n.name} (${Math.round(n.d)} px away)`) };
+    const near = all.map((h) => ({ name: h.name, d: Math.hypot(h.x - cx, h.y - cy) / k })).sort((a, b) => a.d - b.d).slice(0, 4);
+    return { inside: [], nearest: near.map((n) => `${n.name} (${Math.round(n.d)} points away)`) };
   } catch { return { inside: [], nearest: [] }; }
 };
 
@@ -307,11 +325,13 @@ const metaOf = (n) => {
   if (c) meta.append(document.createElement("br"), `made on: ${[c.ribbon_tab && c.ribbon_tab + " tab", c.dialog && "dialog " + c.dialog, c.tool && "tool " + c.tool].filter(Boolean).join(", ") || "the app"}`);
   return meta;
 };
-const describeMove = (n) => {
-  if (same(n.from, n.to)) return `stays in place, ${n.from.w}×${n.from.h}`;
+// What a note asks for, in page pixels, or in app points given `k` (page pixels per point).
+const describeMove = (n, k) => {
+  const a = k ? inPoints(n.from, k) : n.from, b = k ? inPoints(n.to, k) : n.to, unit = k ? "points" : "px";
+  if (same(n.from, n.to)) return `stays in place, ${a.w}×${a.h}`;
   const parts = [];
-  if (n.to.x !== n.from.x || n.to.y !== n.from.y) parts.push(`move ${signed(n.to.x - n.from.x)}, ${signed(n.to.y - n.from.y)} px`);
-  if (n.to.w !== n.from.w || n.to.h !== n.from.h) parts.push(`resize ${n.from.w}×${n.from.h} → ${n.to.w}×${n.to.h}`);
+  if (b.x !== a.x || b.y !== a.y) parts.push(`move ${signed(b.x - a.x)}, ${signed(b.y - a.y)} ${unit}`);
+  if (b.w !== a.w || b.h !== a.h) parts.push(`resize ${a.w}×${a.h} → ${b.w}×${b.h}`);
   return parts.join("; ");
 };
 const signed = (v) => (v > 0 ? "+" : "") + v;
@@ -374,7 +394,8 @@ const endDrag = async (e) => {
   // The box's pixels (moved and resized on the overlay), the whole app as it was (what the note
   // is drawn on in the export), what the box covers and what the app was showing.
   const whole = { x: 0, y: 0, w: overlay.clientWidth, h: overlay.clientHeight };
-  [n.snapshot, n.screen, n.targets, n.context] = await Promise.all([capture(r), capture(whole, "image/jpeg", 1600), targets(r), context()]);
+  n.scale = await pixelsPerPoint();
+  [n.snapshot, n.screen, n.targets, n.context] = await Promise.all([capture(r), capture(whole, "image/jpeg", 1600), targets(r, n.scale), context()]);
   n.screen_size = { w: whole.w, h: whole.h };
   status(`SolidCraft ${build || ""} ready`); save(); draw();
   // Only the new card's details change: a comment typed meanwhile stays where it is.
@@ -448,17 +469,21 @@ const buildExport = async () => {
   return {
     kind: "solidcraft-ui-review", version: 1, made: new Date().toString(),
     app: { build: $("#build").value, version: build, url: new URL(`../${$("#build").value}/`, location.href).href },
-    screen: { width: Math.round(r.width), height: Math.round(r.height), device_pixel_ratio: devicePixelRatio, units: "app points (CSS pixels of the app frame), origin top left" },
+    screen: { width_px: Math.round(r.width), height_px: Math.round(r.height), device_pixel_ratio: devicePixelRatio, pixels_per_point: await pixelsPerPoint(),
+      units: "now, wanted: app points (what ui.handles, ui.click and the layout code use); now_px, wanted_px: page pixels of the app frame. Origin top left." },
     context_now: ctx,
     panel_changes: changes,
     panel_layout: { start: baseline, now: currentLayout },
-    notes: await Promise.all(notes.map(async (n, i) => ({ number: i + 1, kind: n.kind, comment: n.comment.trim(), now: n.from, wanted: n.to, change: describeMove(n),
+    notes: await Promise.all(notes.map(async (n, i) => ({ number: i + 1, kind: n.kind, comment: n.comment.trim(),
+      now: inPoints(n.from, n.scale), wanted: inPoints(n.to, n.scale), change: describeMove(n, n.scale), now_px: n.from, wanted_px: n.to,
       elements: n.targets.inside, nearest_elements: n.targets.nearest, context: n.context, created: n.created,
       snapshot: n.snapshot, picture: await annotated(n, i + 1) }))),
   };
 };
+// A box in app points (`k`: page pixels per point when the note was made).
+const inPoints = (r, k) => { k = k > 0 ? k : 1; return { x: Math.round(r.x / k), y: Math.round(r.y / k), w: Math.round(r.w / k), h: Math.round(r.h / k) }; };
 const markdown = (x) => {
-  const L = [`# SolidCraft UI review`, ``, `Build: ${x.app.build} ${x.app.version || ""}; app frame ${x.screen.width}×${x.screen.height} points.`, ``];
+  const L = [`# SolidCraft UI review`, ``, `Build: ${x.app.build} ${x.app.version || ""}; app frame ${x.screen.width_px}×${x.screen.height_px} page pixels, ${x.screen.pixels_per_point} pixels per app point. Boxes below are in app points.`, ``];
   if (x.panel_changes.length) { L.push(`## Panel layout changes (made in the app)`, ``); for (const c of x.panel_changes) L.push(`- **${c.panel}**: ${c.change}`); L.push(``); }
   L.push(`## Notes`, ``);
   if (!x.notes.length) L.push(`(none)`);
