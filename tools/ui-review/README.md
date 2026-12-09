@@ -24,7 +24,10 @@ it at `https://<owner>.github.io/solidcraft/ui-review/`, beside `app-edge/` and 
 Notes are kept in this browser between visits (`localStorage`). `?app=app-preview` opens the
 preview build; `?embed=editor` opens the app as an editing embed.
 
-Coordinates are in app points (CSS pixels of the app's frame), from its top left corner.
+In the export, `now` and `wanted` are in app points, the units `ui.handles`, `ui.click` and the
+layout code use; `now_px` and `wanted_px` are page pixels of the app's frame. The two differ by
+the UI scale preference (`ui_scale`) and the screen's pixel ratio: `screen.pixels_per_point` gives
+the factor. Both start at the frame's top left corner.
 
 ## Running it locally
 
