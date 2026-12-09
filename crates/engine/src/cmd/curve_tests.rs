@@ -368,6 +368,24 @@ fn a_face_meets_a_plane_and_several_tool_bodies() {
 }
 
 #[test]
+fn a_face_lying_in_the_plane_gives_its_edges() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 6, "height": 4, "corner": [0, 0, 0], "body_name": "A"}));
+    // The bottom face lies in XY: the plane meets it along its four edges, one closed loop.
+    run(&mut s, "curve.intersection", json!({"entity_bodies": ["A"], "tools": ["XY"], "name": "Rim"}));
+    let rim = curves_of(&s, "Rim");
+    assert_eq!(rim.len(), 1, "{rim:?}");
+    assert!(rim[0].samples.iter().all(|p| p.z.abs() < 1e-6), "{rim:?}");
+    let (xs, ys): (Vec<f64>, Vec<f64>) = rim[0].samples.iter().map(|p| (p.x, p.y)).unzip();
+    assert!(xs.iter().any(|x| (x - 10.0).abs() < 1e-6) && ys.iter().any(|y| (y - 6.0).abs() < 1e-6), "{rim:?}");
+    // A side face whose bottom edge lies in XY: that edge alone.
+    run(&mut s, "curve.intersection", json!({"entities": [{"face": [5, 0, 2]}], "tools": ["XY"], "name": "Foot"}));
+    let foot = curves_of(&s, "Foot");
+    assert_eq!(foot.len(), 1, "{foot:?}");
+    assert!(foot[0].samples.iter().all(|p| p.z.abs() < 1e-6 && p.y.abs() < 1e-6), "{foot:?}");
+}
+
+#[test]
 fn an_edge_crosses_a_body_in_points() {
     let mut s = Session::default();
     block_and_bar(&mut s);

@@ -155,7 +155,13 @@ pub(crate) fn crossings<'a>(ctx: &Ctx<'a>, entities: Picks<'_>, tools: Picks<'_>
                         Input::Curve { .. } => None,
                     };
                     let (Some(sa), Some(sb)) = (side(a), side(b)) else { continue };
-                    wires.extend(crate::project3d::meeting(sa, sb, [&en, &tn])?);
+                    let mut found = crate::project3d::meeting(sa, sb, [&en, &tn])?;
+                    // A face lying in the plane, or an edge lying in it, meets the plane along
+                    // its edges: the surface crossing leaves those out, so add them here.
+                    if let (Input::Part { body, faces }, Input::Plane(p)) | (Input::Plane(p), Input::Part { body, faces }) = (a, b) {
+                        found.extend(edges_in_plane(body, faces.as_deref(), p, tol, &found));
+                    }
+                    wires.extend(found);
                 }
             }
         }
@@ -175,4 +181,48 @@ pub(crate) fn crossings<'a>(ctx: &Ctx<'a>, entities: Picks<'_>, tools: Picks<'_>
         return Err(DocError::Invalid("the entities and tools do not meet".into()));
     }
     Ok(Crossings { curves, points: unique })
+}
+
+/// The edges of `body` (of `faces` where given) that lie in `plane`, as wires, leaving out
+/// those a wire of `found` already covers. Exact: the kernel's in-plane test, then the edge's
+/// own points at its ends and middle within `tol` of the plane.
+fn edges_in_plane(
+    body: &ModelBody,
+    faces: Option<&[usize]>,
+    plane: &Plane,
+    tol: f64,
+    found: &[(Vec<Vec3>, Vec<WireCurve>)],
+) -> Vec<(Vec<Vec3>, Vec<WireCurve>)> {
+    if body.body.is_mesh() {
+        return Vec::new();
+    }
+    let record = body.body.record();
+    let mut cands: Vec<usize> = match faces {
+        Some(fs) => fs.iter().flat_map(|&f| crate::kernel::face_edge_indices(&body.body, f)).collect(),
+        None => (0..record.edges.len()).collect(),
+    };
+    cands.sort_unstable();
+    cands.dedup();
+    let flat = body.body.planar_edges(plane, &cands);
+    let normal = plane.normal();
+    let off = |q: Vec3| (q - plane.origin).dot(normal).abs();
+    let mut out = Vec::new();
+    for (&i, lies) in cands.iter().zip(flat) {
+        let Some(e) = record.edges.get(i) else { continue };
+        if lies.is_none() {
+            continue;
+        }
+        let [t0, t1] = e.interval;
+        let at = |t: f64| crate::kernel::curves::curve_point(e.parameters(), t).map(Vec3::from);
+        let (Some(a), Some(m), Some(b)) = (at(t0), at(0.5 * (t0 + t1)), at(t1)) else { continue };
+        if [a, m, b].into_iter().any(|q| !q.is_finite() || off(q) > tol) {
+            continue;
+        }
+        let covered = found.iter().chain(out.iter()).any(|(pts, _): &(Vec<Vec3>, Vec<WireCurve>)| pts.iter().any(|q| q.dist(m) <= tol));
+        if covered {
+            continue;
+        }
+        out.push((vec![a, m, b], vec![WireCurve { curve: e.parameters().clone(), interval: e.interval }]));
+    }
+    out
 }
