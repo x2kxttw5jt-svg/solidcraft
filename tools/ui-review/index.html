@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SolidCraft UI review</title>
+<!--
+  A review harness for SolidCraft's own UI. It runs the real web build (../app-edge/ or
+  ../app-preview/) in a same-origin frame and talks to it through window.solidcraft
+  (docs/browser-api.md). Mark mode draws notes over the app: the box you draw is the part of the
+  UI you mean (the named handles inside it are recorded, from `ui.handles`), the second box is
+  where and how big it should be, and the comment says what to change. Panel moves and resizes
+  made in the app itself are recorded from `layout.get`. Export gives one JSON file (and a
+  Markdown summary) for a person or an agent to work from.
+  A development tool only: it is not part of the app and never ships with it.
+-->
+<style>
+:root{--bg:#1d2026;--panel:#262a31;--line:#3a3f49;--ink:#e7e9ee;--dim:#9aa1ad;--accent:#ffb020;--from:#5ab0ff;--bad:#ff5d5d;--r:6px}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:#323741;border:1px solid var(--line);border-radius:var(--r);padding:6px 11px;cursor:pointer}
+button:hover{background:#3b414c}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1b1b1b;font-weight:600}
+button.ghost{background:transparent;border-color:transparent;color:var(--dim)}button.ghost:hover{color:var(--ink);background:#30343c}
+#app-shell{display:grid;grid-template-rows:auto 1fr;height:100%}
+#bar{display:flex;align-items:center;gap:10px;padding:7px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+#bar h1{font-size:15px;margin:0 6px 0 0;font-weight:650;white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;padding:6px 12px}
+.seg button[aria-pressed=true]{background:var(--accent);color:#1b1b1b;font-weight:600}
+#status{color:var(--dim);font-size:13px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+select{background:#323741;border:1px solid var(--line);border-radius:var(--r);padding:5px 8px}
+#main{display:grid;grid-template-columns:1fr 340px;min-height:0}
+#main.wide{grid-template-columns:1fr 0}
+#stage{position:relative;min-height:0;overflow:hidden;background:#000}
+#app{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+#overlay{position:absolute;inset:0;pointer-events:none}
+body.marking #overlay{pointer-events:auto;cursor:crosshair}
+body.marking #stage::after{content:"Mark mode: drag over any part of the UI";position:absolute;left:50%;top:8px;transform:translateX(-50%);background:var(--accent);color:#1b1b1b;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;pointer-events:none}
+.from{position:absolute;border:2px dashed var(--from);background:rgba(90,176,255,.08);pointer-events:none}
+.to{position:absolute;border:2px solid var(--accent);background-size:100% 100%;background-repeat:no-repeat;box-shadow:0 4px 18px rgba(0,0,0,.45)}
+.to.same{background-image:none!important;background-color:rgba(255,176,32,.07)}
+body:not(.marking) .to{pointer-events:none;opacity:.55}
+body.marking .to{cursor:move}
+.to.sel{outline:2px solid #fff;outline-offset:2px}
+.tag{position:absolute;left:-2px;top:-22px;background:var(--accent);color:#1b1b1b;font-weight:700;font-size:12px;padding:1px 7px;border-radius:4px 4px 4px 0;white-space:nowrap;pointer-events:none}
+.from .tag{background:var(--from);top:auto;bottom:-21px;border-radius:0 4px 4px 4px}
+.h{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--accent);border-radius:2px;display:none}
+body.marking .to.sel .h{display:block}
+.h.nw{left:-7px;top:-7px;cursor:nwse-resize}.h.ne{right:-7px;top:-7px;cursor:nesw-resize}.h.sw{left:-7px;bottom:-7px;cursor:nesw-resize}.h.se{right:-7px;bottom:-7px;cursor:nwse-resize}
+.h.n{left:calc(50% - 6px);top:-7px;cursor:ns-resize}.h.s{left:calc(50% - 6px);bottom:-7px;cursor:ns-resize}.h.w{top:calc(50% - 6px);left:-7px;cursor:ew-resize}.h.e{top:calc(50% - 6px);right:-7px;cursor:ew-resize}
+svg#arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#draft{position:absolute;border:2px dashed var(--accent);display:none;pointer-events:none}
+#side{background:var(--panel);border-left:1px solid var(--line);overflow:auto;display:flex;flex-direction:column}
+#main.wide #side{display:none}
+.sec{padding:12px;border-bottom:1px solid var(--line)}
+.sec h2{font-size:13px;margin:0 0 8px;color:var(--dim);font-weight:600}
+.empty{color:var(--dim);font-size:13px}
+.empty ol{padding-left:18px;margin:6px 0 0}
+.card{border:1px solid var(--line);border-radius:var(--r);padding:9px;margin-bottom:9px;background:#22262c}
+.card.sel{border-color:var(--accent)}
+.card header{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.num{background:var(--accent);color:#1b1b1b;font-weight:700;border-radius:4px;padding:0 6px;font-size:12px}
+.card select{flex:1;padding:3px 6px}
+.card textarea{width:100%;min-height:62px;resize:vertical;background:#1a1d22;border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;font-size:14px}
+.meta{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+.meta code{color:#c9d1dc;font-size:11.5px}
+.chg{font-size:12.5px;margin:3px 0;overflow-wrap:anywhere}
+.chg b{color:var(--accent);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:min(880px,94vw);padding:0}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog .dh{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+dialog .dh h2{font-size:15px;margin:0;flex:1}
+dialog .db{padding:12px 14px}
+dialog textarea{width:100%;height:46vh;background:#1a1d22;border:1px solid var(--line);border-radius:var(--r);padding:8px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre}
+label.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--dim)}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);pointer-events:none}
+@media (max-width:820px){#main{grid-template-columns:1fr;grid-template-rows:1fr 38vh}#side{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="app-shell">
+  <div id="bar">
+    <h1>SolidCraft UI review</h1>
+    <div class="seg" role="group" aria-label="Mode">
+      <button id="mode-use" aria-pressed="true" title="Use the app normally: drag and resize its panels, open dialogs (U)">Use app</button>
+      <button id="mode-mark" aria-pressed="false" title="Draw notes over the UI (M)">Mark</button>
+    </div>
+    <select id="build" title="Which web build to review">
+      <option value="app-edge">Edge (main)</option>
+      <option value="app-preview">Preview branch</option>
+    </select>
+    <button id="export" class="primary">Export…</button>
+    <button id="toggle-side" class="ghost" title="Show or hide the notes list">Notes ▸</button>
+    <span id="status">Starting SolidCraft…</span>
+  </div>
+  <div id="main">
+    <div id="stage">
+      <div id="loading">Loading the SolidCraft web build…</div>
+      <iframe id="app" title="SolidCraft"></iframe>
+      <div id="overlay"><svg id="arrows"></svg><div id="draft"></div></div>
+    </div>
+    <aside id="side">
+      <div class="sec" id="panel-sec">
+        <h2>Panel layout changes</h2>
+        <div id="panel-changes" class="empty">None yet. In Use app mode, drag or resize the app's own panels; the changes show here.</div>
+        <div class="row" style="margin-top:8px"><button id="baseline" class="ghost" title="Treat the layout as it is now as the starting point">Set as starting layout</button></div>
+      </div>
+      <div class="sec">
+        <h2 id="notes-title">Notes</h2>
+        <div id="notes"></div>
+        <div class="row"><button id="clear" class="ghost">Delete all notes</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<dialog id="exp">
+  <div class="dh"><h2>Export for Claude</h2>
+    <div class="seg" role="group" aria-label="Format"><button id="fmt-md" aria-pressed="true">Summary</button><button id="fmt-json" aria-pressed="false">JSON</button></div>
+    <button id="exp-close" class="ghost" aria-label="Close">✕</button></div>
+  <div class="db">
+    <textarea id="exp-text" readonly></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="exp-copy" class="primary">Copy</button>
+      <button id="exp-dl">Download review file (.json)</button>
+      <button id="exp-png" title="The selected note (or the first) drawn on the app as it was">Download note picture</button>
+      <label class="chk"><input type="checkbox" id="exp-snaps" checked> Include pictures in the file</label>
+      <span id="exp-msg" class="empty"></span>
+    </div>
+    <p class="empty" style="margin:10px 0 0">Attach the downloaded <code>.json</code> (each note's picture is inside it) to your message to Claude, or paste the summary.</p>
+  </div>
+</dialog>
+
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const KEY = "solidcraft-ui-review-v1";
+const frame = $("#app"), overlay = $("#overlay"), arrows = $("#arrows"), draft = $("#draft");
+const KINDS = ["Move or resize", "Change the look", "Change the text", "Remove it", "Add something here", "Bug", "Question"];
+let notes = [], selected = null, marking = false, api = null, baseline = null, currentLayout = null, build = null;
+
+// ---- saving between visits (this browser only) ----
+const save = () => {
+  // When the browser's storage is full, the pictures go first (whole screens, then snapshots).
+  const tries = [notes, notes.map((n) => ({ ...n, screen: null })), notes.map((n) => ({ ...n, screen: null, snapshot: null }))];
+  for (const [i, kept] of tries.entries()) {
+    try { localStorage.setItem(KEY, JSON.stringify({ notes: kept, baseline, app: $("#build").value })); if (i) status("This browser's storage is full: pictures are kept only until you close the page. Export before closing.", true); return; } catch {}
+  }
+  status("Notes are not saved in this browser: export them before closing.", true);
+};
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
+const status = (t, warn) => { const s = $("#status"); s.textContent = t; s.style.color = warn ? "var(--bad)" : ""; };
+
+// ---- the app ----
+const startApp = (which) => {
+  api = null; $("#loading").style.display = "grid";
+  const params = new URLSearchParams(location.search);
+  frame.src = `../${which}/${params.get("embed") ? "?embed=" + encodeURIComponent(params.get("embed")) : ""}`;
+  status("Starting SolidCraft…");
+  const t0 = Date.now();
+  const wait = setInterval(async () => {
+    const w = frame.contentWindow;
+    let ok = false;
+    try { ok = !!(w && w.solidcraft); } catch { clearInterval(wait); status("The app must be served from the same site as this page.", true); return; }
+    if (!ok) { if (Date.now() - t0 > 180000) { clearInterval(wait); status("SolidCraft did not start (no window.solidcraft after 3 minutes).", true); } return; }
+    clearInterval(wait);
+    api = w.solidcraft; $("#loading").style.display = "none";
+    try { build = await (await fetch(`../${which}/build.json`, { cache: "no-store" })).json().then((b) => b.version).catch(() => null); } catch { build = null; }
+    status(`SolidCraft ${build || ""} ready`);
+    const layout = await readLayout();
+    if (!baseline && layout) { baseline = layout; save(); }
+    refreshPanels();
+  }, 500);
+};
+const call = async (method, params) => { if (!api) throw new Error("the app is not ready"); return api.request(method, params || {}); };
+const readLayout = async () => { try { const r = await api.execute("layout.get", {}); return (r && r.state && r.state.layout) || null; } catch { return null; } };
+const appCanvas = () => { try { return frame.contentDocument.querySelector("canvas"); } catch { return null; } };
+
+// A region of the app as drawn on its next frame (a data URL, at most `max` pixels wide), or null.
+const capture = (rect, type = "image/png", max = 1200) => new Promise((done) => {
+  const c = appCanvas(), w = frame.contentWindow;
+  if (!c || !w) return done(null);
+  w.requestAnimationFrame(() => {
+    try {
+      const k = c.width / c.clientWidth;
+      const scale = Math.min(1, max / Math.max(1, rect.w * k));
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(rect.w * k * scale)); out.height = Math.max(1, Math.round(rect.h * k * scale));
+      out.getContext("2d").drawImage(c, rect.x * k, rect.y * k, rect.w * k, rect.h * k, 0, 0, out.width, out.height);
+      done(out.toDataURL(type, 0.8));
+    } catch { done(null); }
+  });
+});
+
+// What the app shows now, kept with each note so the change can be found again.
+const context = async () => {
+  try {
+    const i = await call("ui.inspect");
+    return { ribbon_tab: i.ui && i.ui.tab, panel_layout: i.ui && i.ui.layout, dark: i.ui && i.ui.dark, tool: i.tool || null,
+      dialog: i.dialog ? (i.dialog.title || i.dialog.kind || i.dialog.command || "open") : null,
+      windows: (i.windows || []).map((w) => (typeof w === "string" ? w : w.name || w.id || JSON.stringify(w))), viewport: i.viewport || null };
+  } catch { return null; }
+};
+// The named handles (toolbar buttons, tabs, browser rows, dialog buttons…) a box covers.
+const targets = async (r) => {
+  try {
+    const all = await call("ui.handles");
+    const inside = all.filter((h) => h.x >= r.x && h.x <= r.x + r.w && h.y >= r.y && h.y <= r.y + r.h).map((h) => h.name);
+    if (inside.length) return { inside: [...new Set(inside)].slice(0, 60), nearest: [] };
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const near = all.map((h) => ({ name: h.name, d: Math.hypot(h.x - cx, h.y - cy) })).sort((a, b) => a.d - b.d).slice(0, 4);
+    return { inside: [], nearest: near.map((n) => `${n.name} (${Math.round(n.d)} px away)`) };
+  } catch { return { inside: [], nearest: [] }; }
+};
+
+// ---- panel layout changes ----
+const placeOf = (inst) => {
+  const m = inst.memory || {}, loc = m.location || {};
+  return { open: !!inst.requested_open, where: loc.type === "dock" ? loc.zone : loc.type || "?", collapsed: !!m.collapsed,
+    width: m.column_width || (m.size && m.size.width) || null, height: m.size && m.size.height || null, order: [m.column_index, m.section_index, m.tab_index].join("/") };
+};
+const panelChanges = (a, b) => {
+  if (!a || !b) return [];
+  const before = new Map((a.instances || []).map((i) => [i.id, placeOf(i)]));
+  const out = [];
+  for (const inst of b.instances || []) {
+    const p = placeOf(inst), q = before.get(inst.id);
+    if (!q) { if (p.open) out.push({ panel: inst.id, change: "opened", now: p }); continue; }
+    const diffs = [];
+    if (p.open !== q.open) diffs.push(p.open ? "opened" : "closed");
+    if (p.where !== q.where) diffs.push(`moved ${q.where} → ${p.where}`);
+    if (p.collapsed !== q.collapsed) diffs.push(p.collapsed ? "collapsed" : "expanded");
+    if (p.width !== q.width && p.width && q.width) diffs.push(`width ${Math.round(q.width)} → ${Math.round(p.width)}`);
+    if (p.height !== q.height && p.height && q.height) diffs.push(`height ${Math.round(q.height)} → ${Math.round(p.height)}`);
+    if (p.order !== q.order && p.where === q.where) diffs.push(`order ${q.order} → ${p.order} (column/section/tab)`);
+    if (diffs.length && (p.open || q.open)) out.push({ panel: inst.id, change: diffs.join(", "), before: q, now: p });
+  }
+  return out;
+};
+const refreshPanels = async () => {
+  if (!api) return;
+  const l = await readLayout(); if (!l) return;
+  currentLayout = l;
+  const list = panelChanges(baseline, l), box = $("#panel-changes");
+  box.className = list.length ? "" : "empty";
+  box.replaceChildren(...(list.length ? list.map((c) => { const d = document.createElement("div"); d.className = "chg"; const b = document.createElement("b"); b.textContent = c.panel; d.append(b, ": " + c.change); return d; })
+    : [document.createTextNode("None yet. In Use app mode, drag or resize the app's own panels; the changes show here.")]));
+};
+setInterval(() => { if (!marking && document.visibilityState === "visible") refreshPanels(); }, 2500);
+
+// ---- notes on the overlay ----
+const clampRect = (r) => { const W = overlay.clientWidth, H = overlay.clientHeight; const w = Math.max(8, Math.min(r.w, W)), h = Math.max(8, Math.min(r.h, H)); return { x: Math.round(Math.max(0, Math.min(r.x, W - w))), y: Math.round(Math.max(0, Math.min(r.y, H - h))), w: Math.round(w), h: Math.round(h) }; };
+const same = (a, b) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const draw = () => {
+  overlay.querySelectorAll(".from,.to").forEach((e) => e.remove());
+  let lines = "";
+  notes.forEach((n, i) => {
+    const f = document.createElement("div"); f.className = "from"; place(f, n.from);
+    const ft = document.createElement("span"); ft.className = "tag"; ft.textContent = `${i + 1} now`; f.append(ft);
+    const t = document.createElement("div"); t.className = "to" + (same(n.from, n.to) ? " same" : "") + (n.id === selected ? " sel" : ""); place(t, n.to);
+    t.dataset.id = n.id; if (n.snapshot) t.style.backgroundImage = `url("${n.snapshot}")`;
+    const tt = document.createElement("span"); tt.className = "tag"; tt.textContent = same(n.from, n.to) ? `${i + 1}` : `${i + 1} wanted`; t.append(tt);
+    for (const k of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) { const h = document.createElement("span"); h.className = "h " + k; h.dataset.h = k; t.append(h); }
+    if (same(n.from, n.to)) f.style.display = "none";
+    else lines += `<line x1="${n.from.x + n.from.w / 2}" y1="${n.from.y + n.from.h / 2}" x2="${n.to.x + n.to.w / 2}" y2="${n.to.y + n.to.h / 2}" stroke="#ffb020" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>`;
+    overlay.append(f, t);
+  });
+  arrows.innerHTML = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffb020"/></marker></defs>${lines}`;
+};
+const place = (el, r) => Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+
+const renderList = () => {
+  const box = $("#notes");
+  $("#notes-title").textContent = notes.length ? `Notes (${notes.length})` : "Notes";
+  if (!notes.length) {
+    box.innerHTML = `<div class="empty">No notes yet.<ol><li>Press <b>Mark</b>.</li><li>Drag a box over the part of the UI you mean.</li><li>Drag or resize the orange box to where and how big it should be (or leave it in place).</li><li>Say what to change, then <b>Export</b>.</li></ol></div>`;
+    return;
+  }
+  box.replaceChildren(...notes.map((n, i) => {
+    const c = document.createElement("div"); c.className = "card" + (n.id === selected ? " sel" : ""); c.dataset.id = n.id;
+    const h = document.createElement("header");
+    const num = document.createElement("span"); num.className = "num"; num.textContent = i + 1;
+    const sel = document.createElement("select"); sel.setAttribute("aria-label", "Kind of change");
+    for (const k of KINDS) { const o = document.createElement("option"); o.textContent = k; o.selected = k === n.kind; sel.append(o); }
+    sel.onchange = () => { n.kind = sel.value; save(); };
+    const del = document.createElement("button"); del.className = "ghost"; del.textContent = "Delete"; del.onclick = () => remove(n.id);
+    h.append(num, sel, del);
+    const ta = document.createElement("textarea"); ta.value = n.comment; ta.placeholder = "What should change here, and why?";
+    ta.oninput = () => { n.comment = ta.value; save(); };
+    ta.onfocus = () => select(n.id, false);
+    const meta = metaOf(n);
+    c.append(h, ta, meta);
+    c.onclick = (e) => { if (e.target === c || e.target.closest(".meta")) select(n.id, false); };
+    return c;
+  }));
+};
+const metaOf = (n) => {
+  const meta = document.createElement("div"); meta.className = "meta";
+  const tg = n.targets.inside.length ? n.targets.inside.slice(0, 8).join(", ") + (n.targets.inside.length > 8 ? ` +${n.targets.inside.length - 8}` : "") : (n.targets.nearest[0] ? "near " + n.targets.nearest[0] : "looking for named elements…");
+  const code = document.createElement("code"); code.textContent = tg;
+  meta.append(code, document.createElement("br"), describeMove(n));
+  const c = n.context;
+  if (c) meta.append(document.createElement("br"), `made on: ${[c.ribbon_tab && c.ribbon_tab + " tab", c.dialog && "dialog " + c.dialog, c.tool && "tool " + c.tool].filter(Boolean).join(", ") || "the app"}`);
+  return meta;
+};
+const describeMove = (n) => {
+  if (same(n.from, n.to)) return `stays in place, ${n.from.w}×${n.from.h}`;
+  const parts = [];
+  if (n.to.x !== n.from.x || n.to.y !== n.from.y) parts.push(`move ${signed(n.to.x - n.from.x)}, ${signed(n.to.y - n.from.y)} px`);
+  if (n.to.w !== n.from.w || n.to.h !== n.from.h) parts.push(`resize ${n.from.w}×${n.from.h} → ${n.to.w}×${n.to.h}`);
+  return parts.join("; ");
+};
+const signed = (v) => (v > 0 ? "+" : "") + v;
+// Selecting only marks the note: the list is not rebuilt, so a comment being typed keeps its box.
+const select = (id, focus) => {
+  selected = id;
+  overlay.querySelectorAll(".to").forEach((e) => e.classList.toggle("sel", e.dataset.id === id));
+  document.querySelectorAll(".card").forEach((c) => c.classList.toggle("sel", c.dataset.id === id));
+  if (focus) focusComment(id);
+};
+// After the pointer is let go (which would take the focus back), the note's comment box.
+const focusComment = (id) => {
+  const go = () => { const t = document.querySelector(`.card[data-id="${id}"] textarea`); if (t && document.activeElement !== t) { t.focus(); t.scrollIntoView({ block: "nearest" }); } };
+  go(); setTimeout(go, 0);
+};
+const remove = (id) => { notes = notes.filter((n) => n.id !== id); if (selected === id) selected = null; save(); draw(); renderList(); };
+
+// Drawing, moving and resizing.
+let drag = null;
+const at = (e) => { const r = overlay.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+overlay.addEventListener("pointerdown", (e) => {
+  if (!marking || e.button !== 0) return;
+  const p = at(e), box = e.target.closest(".to");
+  overlay.setPointerCapture(e.pointerId);
+  if (box) {
+    const n = notes.find((x) => x.id === box.dataset.id); if (!n) return;
+    if (selected !== n.id) select(n.id, false);
+    drag = { kind: e.target.dataset.h || "move", n, p, start: { ...n.to } };
+  } else {
+    drag = { kind: "new", p }; place(draft, { x: p.x, y: p.y, w: 0, h: 0 }); draft.style.display = "block";
+  }
+  e.preventDefault();
+});
+overlay.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const p = at(e), dx = p.x - drag.p.x, dy = p.y - drag.p.y;
+  if (drag.kind === "new") { place(draft, { x: Math.min(p.x, drag.p.x), y: Math.min(p.y, drag.p.y), w: Math.abs(dx), h: Math.abs(dy) }); return; }
+  const s = drag.start; let { x, y, w, h } = s;
+  // A handle's name is the edges it moves (n, e, s, w); the body moves the whole box.
+  const edge = (k) => drag.kind !== "move" && drag.kind.includes(k);
+  if (drag.kind === "move") { x += dx; y += dy; }
+  if (edge("e")) w = s.w + dx;
+  if (edge("s")) h = s.h + dy;
+  if (edge("w")) { w = s.w - dx; x = s.x + dx; }
+  if (edge("n")) { h = s.h - dy; y = s.y + dy; }
+  if (w < 8) { if (edge("w")) x = s.x + s.w - 8; w = 8; }
+  if (h < 8) { if (edge("n")) y = s.y + s.h - 8; h = 8; }
+  drag.n.to = clampRect({ x, y, w, h }); draw();
+});
+const endDrag = async (e) => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.kind !== "new") { save(); const card = document.querySelector(`.card[data-id="${d.n.id}"]`); if (card) card.querySelector(".meta").replaceWith(metaOf(d.n)); return; }
+  draft.style.display = "none";
+  const p = at(e), r = clampRect({ x: Math.min(p.x, d.p.x), y: Math.min(p.y, d.p.y), w: Math.abs(p.x - d.p.x), h: Math.abs(p.y - d.p.y) });
+  if (Math.abs(p.x - d.p.x) < 6 || Math.abs(p.y - d.p.y) < 6) return;
+  const n = { id: "n" + Date.now().toString(36), kind: KINDS[0], comment: "", from: r, to: { ...r }, targets: { inside: [], nearest: [] }, snapshot: null, context: null, created: new Date().toString() };
+  notes.push(n); selected = n.id; draw(); renderList(); focusComment(n.id);
+  status("Reading what the box covers…");
+  // The box's pixels (moved and resized on the overlay), the whole app as it was (what the note
+  // is drawn on in the export), what the box covers and what the app was showing.
+  const whole = { x: 0, y: 0, w: overlay.clientWidth, h: overlay.clientHeight };
+  [n.snapshot, n.screen, n.targets, n.context] = await Promise.all([capture(r), capture(whole, "image/jpeg", 1600), targets(r), context()]);
+  n.screen_size = { w: whole.w, h: whole.h };
+  status(`SolidCraft ${build || ""} ready`); save(); draw();
+  // Only the new card's details change: a comment typed meanwhile stays where it is.
+  const card = document.querySelector(`.card[data-id="${n.id}"]`);
+  if (card) card.querySelector(".meta").replaceWith(metaOf(n)); else renderList();
+};
+overlay.addEventListener("pointerup", endDrag);
+// Pressing on the overlay must not take the focus from the comment box (mousedown would).
+overlay.addEventListener("mousedown", (e) => { if (marking) e.preventDefault(); });
+overlay.addEventListener("pointercancel", () => { drag = null; draft.style.display = "none"; });
+
+const setMode = (m) => {
+  marking = m; document.body.classList.toggle("marking", m);
+  $("#mode-mark").setAttribute("aria-pressed", m); $("#mode-use").setAttribute("aria-pressed", !m);
+  if (m) { frame.blur(); refreshPanels(); } else { frame.focus(); }
+  draw();
+};
+$("#mode-use").onclick = () => setMode(false);
+$("#mode-mark").onclick = () => setMode(true);
+document.addEventListener("keydown", (e) => {
+  const typing = /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+  if (typing || $("#exp").open) return;
+  if (e.key === "m" || e.key === "M") setMode(true);
+  else if (e.key === "u" || e.key === "U") setMode(false);
+  else if (e.key === "Escape") { if (drag) { drag = null; draft.style.display = "none"; } else select(null, false); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && selected) remove(selected);
+  else if (selected && e.key.startsWith("Arrow")) {
+    const n = notes.find((x) => x.id === selected); if (!n) return;
+    const s = e.shiftKey ? 10 : 1, r = { ...n.to };
+    if (e.altKey) { if (e.key === "ArrowRight") r.w += s; if (e.key === "ArrowLeft") r.w -= s; if (e.key === "ArrowDown") r.h += s; if (e.key === "ArrowUp") r.h -= s; }
+    else { if (e.key === "ArrowRight") r.x += s; if (e.key === "ArrowLeft") r.x -= s; if (e.key === "ArrowDown") r.y += s; if (e.key === "ArrowUp") r.y -= s; }
+    n.to = clampRect(r); draw(); save(); const card = document.querySelector(`.card[data-id="${n.id}"]`); if (card) card.querySelector(".meta").replaceWith(metaOf(n)); e.preventDefault();
+  }
+});
+$("#toggle-side").onclick = () => { const w = $("#main").classList.toggle("wide"); $("#toggle-side").textContent = w ? "◂ Notes" : "Notes ▸"; requestAnimationFrame(draw); };
+$("#clear").onclick = () => { if (!notes.length) return; const b = $("#clear"); if (b.dataset.armed) { notes = []; selected = null; save(); draw(); renderList(); delete b.dataset.armed; b.textContent = "Delete all notes"; } else { b.dataset.armed = "1"; b.textContent = "Click again to delete all"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Delete all notes"; }, 3000); } };
+$("#baseline").onclick = async () => { const l = await readLayout(); if (l) { baseline = l; save(); refreshPanels(); status("The layout as it is now is the starting point."); } };
+$("#build").onchange = () => { save(); startApp($("#build").value); };
+
+// ---- export ----
+let fmt = "md", exported = null;
+// A note drawn on the picture of the app taken when it was made: the box as it is now (blue,
+// dashed), where it should go (orange) and an arrow between them.
+const annotated = (n, number) => new Promise((done) => {
+  if (!n.screen) return done(null);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const out = document.createElement("canvas"); out.width = img.width; out.height = img.height;
+      const g = out.getContext("2d"), k = img.width / ((n.screen_size && n.screen_size.w) || img.width);
+      g.drawImage(img, 0, 0); g.scale(k, k); g.lineWidth = 2.5; g.font = "bold 14px system-ui,sans-serif";
+      const box = (r, colour, dash) => { g.setLineDash(dash); g.strokeStyle = colour; g.strokeRect(r.x, r.y, r.w, r.h); };
+      if (!same(n.from, n.to)) {
+        box(n.from, "#5ab0ff", [7, 4]);
+        g.strokeStyle = "#ffb020"; g.setLineDash([7, 4]); g.beginPath(); g.moveTo(n.from.x + n.from.w / 2, n.from.y + n.from.h / 2); g.lineTo(n.to.x + n.to.w / 2, n.to.y + n.to.h / 2); g.stroke();
+      }
+      box(n.to, "#ffb020", []);
+      const label = String(number), tw = g.measureText(label).width + 12, ty = Math.max(0, n.to.y - 21);
+      g.fillStyle = "#ffb020"; g.fillRect(n.to.x - 1, ty, tw, 20); g.fillStyle = "#1b1b1b"; g.fillText(label, n.to.x + 5, ty + 15);
+      done(out.toDataURL("image/jpeg", 0.82));
+    } catch { done(null); }
+  };
+  img.onerror = () => done(null);
+  img.src = n.screen;
+});
+const buildExport = async () => {
+  const now = await readLayout(); if (now) currentLayout = now;
+  const ctx = await context();
+  const changes = panelChanges(baseline, currentLayout);
+  const r = frame.getBoundingClientRect();
+  return {
+    kind: "solidcraft-ui-review", version: 1, made: new Date().toString(),
+    app: { build: $("#build").value, version: build, url: new URL(`../${$("#build").value}/`, location.href).href },
+    screen: { width: Math.round(r.width), height: Math.round(r.height), device_pixel_ratio: devicePixelRatio, units: "app points (CSS pixels of the app frame), origin top left" },
+    context_now: ctx,
+    panel_changes: changes,
+    panel_layout: { start: baseline, now: currentLayout },
+    notes: await Promise.all(notes.map(async (n, i) => ({ number: i + 1, kind: n.kind, comment: n.comment.trim(), now: n.from, wanted: n.to, change: describeMove(n),
+      elements: n.targets.inside, nearest_elements: n.targets.nearest, context: n.context, created: n.created,
+      snapshot: n.snapshot, picture: await annotated(n, i + 1) }))),
+  };
+};
+const markdown = (x) => {
+  const L = [`# SolidCraft UI review`, ``, `Build: ${x.app.build} ${x.app.version || ""}; app frame ${x.screen.width}×${x.screen.height} points.`, ``];
+  if (x.panel_changes.length) { L.push(`## Panel layout changes (made in the app)`, ``); for (const c of x.panel_changes) L.push(`- **${c.panel}**: ${c.change}`); L.push(``); }
+  L.push(`## Notes`, ``);
+  if (!x.notes.length) L.push(`(none)`);
+  for (const n of x.notes) {
+    L.push(`### ${n.number}. ${n.kind}`, ``, n.comment || "(no comment)", ``);
+    L.push(`- Where now: x ${n.now.x}, y ${n.now.y}, ${n.now.w}×${n.now.h}`);
+    if (n.change && !n.change.startsWith("stays")) L.push(`- Wanted: x ${n.wanted.x}, y ${n.wanted.y}, ${n.wanted.w}×${n.wanted.h} (${n.change})`);
+    L.push(`- Elements: ${n.elements.length ? n.elements.map((e) => "`" + e + "`").join(", ") : n.nearest_elements.length ? "none inside; nearest " + n.nearest_elements.map((e) => "`" + e + "`").join(", ") : "none named"}`);
+    if (n.context) L.push(`- Showing: ribbon tab ${n.context.ribbon_tab || "?"}${n.context.dialog ? `, dialog ${n.context.dialog}` : ""}${n.context.tool ? `, tool ${n.context.tool}` : ""}${n.context.windows && n.context.windows.length ? `, windows ${n.context.windows.join(", ")}` : ""}`);
+    L.push(``);
+  }
+  L.push(`(The review file also has, for each note, a picture of the app as it was with the note drawn on it, and the full panel layouts.)`);
+  return L.join("\n");
+};
+const showExport = () => {
+  if (!exported) return;
+  const inFile = (v) => (v ? "(in the downloaded file)" : null);
+  const plain = { ...exported, notes: exported.notes.map((n) => ({ ...n, snapshot: inFile(n.snapshot), picture: inFile(n.picture) })) };
+  $("#exp-text").value = fmt === "md" ? markdown(exported) : JSON.stringify(plain, null, 2);
+  $("#fmt-md").setAttribute("aria-pressed", fmt === "md"); $("#fmt-json").setAttribute("aria-pressed", fmt === "json");
+};
+$("#export").onclick = async () => {
+  status("Preparing the export…");
+  exported = await buildExport();
+  status(`SolidCraft ${build || ""} ready`);
+  $("#exp-msg").textContent = ""; showExport(); $("#exp").showModal();
+};
+$("#fmt-md").onclick = () => { fmt = "md"; showExport(); };
+$("#fmt-json").onclick = () => { fmt = "json"; showExport(); };
+$("#exp-close").onclick = () => $("#exp").close();
+const download = (name, blob) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+const stamp = () => { const d = new Date(), p = (v) => String(v).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
+$("#exp-copy").onclick = async () => { try { await navigator.clipboard.writeText($("#exp-text").value); $("#exp-msg").textContent = "Copied."; } catch { $("#exp-text").select(); $("#exp-msg").textContent = "Select-all is on: press Ctrl+C (⌘C)."; } };
+$("#exp-dl").onclick = () => {
+  const keep = $("#exp-snaps").checked;
+  const x = keep ? exported : { ...exported, notes: exported.notes.map((n) => ({ ...n, snapshot: null, picture: null })) };
+  download(`solidcraft-ui-review-${stamp()}.json`, new Blob([JSON.stringify({ ...x, summary: markdown(exported) }, null, 2)], { type: "application/json" }));
+};
+$("#exp-png").onclick = async () => {
+  // The selected note's picture, else the first one's.
+  const n = exported.notes.find((x) => notes[x.number - 1] && notes[x.number - 1].id === selected) || exported.notes[0];
+  if (!n || !n.picture) { $("#exp-msg").textContent = "There is no picture to download."; return; }
+  download(`solidcraft-ui-review-${stamp()}-note-${n.number}.jpg`, await (await fetch(n.picture)).blob());
+};
+
+// ---- start ----
+const kept = load();
+if (kept) { notes = (kept.notes || []).filter((n) => n && n.from && n.to); baseline = kept.baseline || null; if (kept.app) $("#build").value = kept.app; }
+const want = new URLSearchParams(location.search).get("app");
+if (want === "app-edge" || want === "app-preview") $("#build").value = want;
+new ResizeObserver(draw).observe(overlay);
+renderList(); draw(); startApp($("#build").value);
+}
+</script>
+</body>
+</html>

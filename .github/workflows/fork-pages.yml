@@ -99,6 +99,15 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends wget
+      # The UI review page (tools/ui-review) frames app-edge/ or app-preview/ from this same site,
+      # which window.solidcraft needs. Copied before the steps below check out other refs.
+      - name: Keep the UI review page
+        run: |
+          set -euo pipefail
+          if [ -f tools/ui-review/index.html ]; then
+            mkdir -p "$RUNNER_TEMP/site/ui-review"
+            cp tools/ui-review/index.html "$RUNNER_TEMP/site/ui-review/index.html"
+          fi
       - name: Choose what to build and restore
         id: meta
         env:
@@ -238,6 +247,7 @@ jobs:
           <ul>
           <li><a href="app-edge/">Edge</a> — <code>main</code> (${edge})</li>
           ${preview_line}
+          <li><a href="ui-review/">UI review</a> — mark up the app's UI (move, resize, comment) and export the notes</li>
           </ul>
           <h2>Test another branch</h2>
           <ol>
