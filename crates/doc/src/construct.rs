@@ -114,6 +114,10 @@ pub enum SnapAt {
     Quadrant,
     /// A point on a face: the face's point nearest `at`, as the face is now.
     OnFace,
+    /// A control point: a standalone curve's defining point (a spline's through-point; an arc's
+    /// start, through-point and end; a line's ends), or a spline edge's or sketch curve's control
+    /// point. `end` is which one, counted from the start, else the one nearest `at`.
+    Control,
 }
 
 /// How a construction axis is defined.
@@ -1058,6 +1062,13 @@ fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<us
         }
         (SnapAt::Centre, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => vec![centre(ctx, of)?],
         (SnapAt::Quadrant, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => quadrants_of(ctx, of)?,
+        (SnapAt::Control, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => {
+            let pts = control_points_of(ctx, of)?;
+            match end {
+                Some(i) => vec![*pts.get(i).ok_or_else(|| bad("the curve has fewer control points than it had"))?],
+                None => pts,
+            }
+        }
         (SnapAt::OnFace, GeoRef::Face { at: face_at, name }) => {
             let (b, fi, _) = face_of(ctx.st, *face_at, name)?;
             let near = b.body.closest_to_point(&[fi], &[], [at.x, at.y, at.z])?.ok_or_else(|| bad("no point of the face is found"))?;
@@ -1536,6 +1547,42 @@ pub fn along_at(doc: &Document, st: &ModelState, of: &GeoRef, near: Vec3, drawn:
     let vals = BTreeMap::new();
     let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
     Ok((t, along(&ctx, of, t, false)?.0))
+}
+
+/// The control points of the curve `g` in the model `st`, in order from its start: see
+/// [`SnapAt::Control`].
+pub fn control_points_now(doc: &Document, st: &ModelState, g: &GeoRef) -> Result<Vec<Vec3>> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    control_points_of(&ctx, g)
+}
+
+/// A standalone curve's defining points as it is solved now, or the control points of the
+/// spline pieces of an edge or sketch curve.
+fn control_points_of(ctx: &Ctx, g: &GeoRef) -> Result<Vec<Vec3>> {
+    if let GeoRef::ModelCurve { feature } = g {
+        let mut solved = ctx.st.model_curves.iter().filter(|c| c.feature == *feature);
+        if let (Some(c), None) = (solved.next(), solved.next()) {
+            match c.shape.in_frame(ctx.doc, c.component, ctx.component)? {
+                crate::curve::CurveShape::Line { a, b } => return Ok(vec![a, b]),
+                crate::curve::CurveShape::Arc { a, b, c } => return Ok(vec![a, b, c]),
+                crate::curve::CurveShape::Spline { fit } => return Ok(fit),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for w in curve_pieces(ctx, g)? {
+        match &w.curve {
+            Curve::Spline { points, .. } => out.extend(points.iter().map(|p| Vec3::new(p[0], p[1], p[2]))),
+            Curve::RationalSpline { homogeneous, .. } => {
+                out.extend(homogeneous.iter().filter(|h| h[3] != 0.0).map(|h| Vec3::new(h[0] / h[3], h[1] / h[3], h[2] / h[3])));
+            }
+            _ => {}
+        }
+    }
+    out.retain(|p| p.is_finite());
+    if out.is_empty() { Err(bad("the curve has no control points")) } else { Ok(out) }
 }
 
 /// The point where curve `a` meets curve or face `b` nearest `near`, in the model `st`, from

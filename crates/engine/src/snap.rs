@@ -39,6 +39,9 @@ pub enum SnapKind {
     /// Where a circle or arc crosses the work frame's X or Y direction (taken into its plane):
     /// 0, 90, 180 and 270 degrees round it.
     Quadrant,
+    /// A curve's control point: a standalone curve's defining point, or a spline edge's or
+    /// sketch curve's control point ([`solidcraft_doc::construct::SnapAt::Control`]).
+    Control,
 }
 
 /// A point an item offers as a pick.
@@ -101,8 +104,15 @@ pub fn snap_points_from(s: &Session, sel: &Sel) -> Vec<(SnapPoint, SnapSource)> 
         |points: Vec<(Vec3, SnapKind)>, from: SnapSource| -> Vec<Found> { points.into_iter().map(|(at, kind)| (at, kind, from.clone())).collect() };
     let found = match sel {
         Sel::Vertex { point, .. } => vec![(*point, SnapKind::Vertex, SnapSource::default())],
-        Sel::Edge { point, .. } => tagged(edge_points(s, sel), SnapSource { edge: Some(*point), ..SnapSource::default() }),
-        Sel::SketchCurve { .. } | Sel::ExternalSketchCurve { .. } => tagged(edge_points(s, sel), SnapSource::default()),
+        Sel::Edge { point, .. } => {
+            let g = solidcraft_doc::construct::GeoRef::Edge { at: *point, name: None };
+            tagged(with_controls(edge_points(s, sel), control_points(s, &g)), SnapSource { edge: Some(*point), ..SnapSource::default() })
+        }
+        Sel::ExternalSketchCurve { sketch, id } => {
+            let g = solidcraft_doc::construct::GeoRef::SketchCurve { sketch: *sketch, curve: id.clone() };
+            tagged(with_controls(edge_points(s, sel), control_points(s, &g)), SnapSource::default())
+        }
+        Sel::SketchCurve { .. } => tagged(edge_points(s, sel), SnapSource::default()),
         Sel::Face { .. } => face_points(s, sel),
         Sel::ModelCurve { name } => tagged(model_curve_points(s, name), SnapSource::default()),
         _ => Vec::new(),
@@ -129,6 +139,23 @@ fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
     // A standalone arc's or circle's quadrants (none for any other curve).
     let quads = solidcraft_doc::construct::quadrants_now(&s.doc, &st, &solidcraft_doc::construct::GeoRef::ModelCurve { feature });
     v.extend(quads.unwrap_or_default().into_iter().map(|p| (p, SnapKind::Quadrant)));
+    with_controls(v, control_points(s, &solidcraft_doc::construct::GeoRef::ModelCurve { feature }))
+}
+
+/// The control points of a curve ([`solidcraft_doc::construct::control_points_now`]); none
+/// where it has none.
+fn control_points(s: &Session, g: &solidcraft_doc::construct::GeoRef) -> Vec<Vec3> {
+    let Ok(st) = s.world_state() else { return Vec::new() };
+    solidcraft_doc::construct::control_points_now(&s.doc, &st, g).unwrap_or_default()
+}
+
+/// `v` with the control points `controls` added, except where another kind of point already is.
+fn with_controls(mut v: Vec<(Vec3, SnapKind)>, controls: Vec<Vec3>) -> Vec<(Vec3, SnapKind)> {
+    for c in controls {
+        if !v.iter().any(|(p, _)| p.dist(c) <= 1e-6 * (1.0 + c.len())) {
+            v.push((c, SnapKind::Control));
+        }
+    }
     v
 }
 
@@ -141,6 +168,7 @@ pub fn model_curve_snap(feature: u64, kind: SnapKind, at: Vec3, end: Option<usiz
         SnapKind::Middle => SnapAt::Middle,
         SnapKind::Centre => SnapAt::Centre,
         SnapKind::Quadrant => SnapAt::Quadrant,
+        SnapKind::Control => SnapAt::Control,
         _ => return None,
     };
     Some(GeoRef::Snap { of: Box::new(GeoRef::ModelCurve { feature }), kind, at, end })

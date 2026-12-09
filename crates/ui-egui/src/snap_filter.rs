@@ -23,7 +23,7 @@ pub(crate) const TYPES: [(&str, &str, &str, bool); 9] = [
     ("centre", "snap_centre", "ui.snap_type_centre", true),
     ("quadrant", "snap_quadrant", "ui.snap_type_quadrant", true),
     ("intersection", "snap_intersection", "ui.snap_type_intersection", true),
-    ("control", "snap_control", "ui.snap_type_control", false),
+    ("control", "snap_control", "ui.snap_type_control", true),
     ("point", "snap_existing", "ui.snap_type_point", true),
     ("on_curve", "snap_on_curve", "ui.snap_type_on_curve", true),
     ("on_face", "snap_on_face", "ui.snap_type_on_face", true),
@@ -37,6 +37,7 @@ pub(crate) fn key_of(kind: SnapKind) -> &'static str {
         SnapKind::Middle => "middle",
         SnapKind::Centre | SnapKind::FaceCentre => "centre",
         SnapKind::Quadrant => "quadrant",
+        SnapKind::Control => "control",
     }
 }
 

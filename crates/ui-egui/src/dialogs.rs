@@ -12577,6 +12577,8 @@ fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoin
         SnapKind::Middle => "middle",
         // A quadrant of a round edge or sketch curve: the one nearest where it was picked.
         SnapKind::Quadrant if !matches!(item, Sel::Face { .. }) => "quadrant",
+        // A control point: kept by which one it is, counted from the curve's start.
+        SnapKind::Control => "control",
         // No exact centre of a face's area yet: kept where picked.
         SnapKind::FaceCentre | SnapKind::Quadrant => return Ok(json!({"point": pt(snap.at)})),
         SnapKind::End | SnapKind::Vertex => {
@@ -12594,7 +12596,21 @@ fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoin
         Sel::ExternalSketchCurve { sketch, id } => json!({"type": "sketch_curve", "sketch": sketch, "curve": id}),
         _ => return Err("this pick can't be used here".into()),
     };
-    Ok(json!({"type": "snap", "of": of, "kind": kind, "at": pt(snap.at)}))
+    let mut saved = json!({"type": "snap", "of": of, "kind": kind, "at": pt(snap.at)});
+    if snap.kind == SnapKind::Control
+        && let Ok(g) = serde_json::from_value::<solidcraft_engine::doc::construct::GeoRef>(saved["of"].clone())
+        && let Some(i) = control_index(app, &g, snap.at)
+    {
+        saved["end"] = json!(i);
+    }
+    Ok(saved)
+}
+
+/// Which control point of curve `g` is at `at`: the nearest, counted from the curve's start.
+fn control_index(app: &SolveApp, g: &solidcraft_engine::doc::construct::GeoRef, at: Vec3) -> Option<usize> {
+    let st = app.session.world_state().ok()?;
+    let pts = solidcraft_engine::doc::construct::control_points_now(&app.session.doc, &st, g).ok()?;
+    pts.iter().enumerate().min_by(|(_, p), (_, q)| p.dist(at).total_cmp(&q.dist(at))).map(|(i, _)| i)
 }
 
 /// A standalone curve's snap point as a reference on the curve, so a curve drawn from it follows
@@ -12613,6 +12629,7 @@ fn model_curve_snap_ref(app: &SolveApp, name: &str, snap: &solidcraft_engine::sn
             };
             Some(if dist(1) < dist(0) { 1 } else { 0 })
         }
+        SnapKind::Control => control_index(app, &solidcraft_engine::doc::construct::GeoRef::ModelCurve { feature }, snap.at),
         _ => None,
     };
     match model_curve_snap(feature, snap.kind, snap.at, end) {
