@@ -12559,7 +12559,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
 }
 
 /// A snap point picked for a construction (#11228), as a reference that follows the model: a
-/// centre or middle as `{type: snap}` on the edge, face or sketch curve that offered it, an end
+/// centre, middle or quadrant as `{type: snap}` on the edge, face or sketch curve that offered it, an end
 /// as the vertex or sketch point there.
 fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {
     use solidcraft_engine::snap::SnapKind;
@@ -12569,7 +12569,9 @@ fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoin
     let kind = match snap.kind {
         SnapKind::Centre => "centre",
         SnapKind::Middle => "middle",
-        // No exact centre of a face's area yet, and no quadrant reference: kept where picked.
+        // A quadrant of a round edge or sketch curve: the one nearest where it was picked.
+        SnapKind::Quadrant if !matches!(item, Sel::Face { .. }) => "quadrant",
+        // No exact centre of a face's area yet: kept where picked.
         SnapKind::FaceCentre | SnapKind::Quadrant => return Ok(json!({"point": pt(snap.at)})),
         SnapKind::End | SnapKind::Vertex => {
             return match item {
@@ -12591,7 +12593,7 @@ fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoin
 
 /// A standalone curve's snap point as a reference on the curve, so a curve drawn from it follows
 /// it: an end as which end it is (the nearer of the two as the curve is now), a middle or centre
-/// as itself. Any other kind is kept where it was picked.
+/// as itself, a quadrant as the one nearest the pick. Any other kind is kept where it was picked.
 fn model_curve_snap_ref(app: &SolveApp, name: &str, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {
     use solidcraft_engine::snap::{SnapKind, model_curve_snap};
     let feature = app.session.doc.find_feature(name).map(|f| f.id).ok_or_else(|| "the curve is gone".to_string())?;

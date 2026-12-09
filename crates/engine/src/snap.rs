@@ -111,7 +111,7 @@ pub fn snap_points_from(s: &Session, sel: &Sel) -> Vec<(SnapPoint, SnapSource)> 
 }
 
 /// A standalone curve's points: its two ends, its middle along its length and, for an arc or a
-/// circle, its centre. Each is found by resolving the reference a pick of it saves
+/// circle, its centre and quadrants. Each is found by resolving the reference a pick of it saves
 /// ([`model_curve_snap`]), so the point shown is the point saved.
 fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
     let Some(feature) = s.doc.find_feature(name).filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ModelCurve { .. })).map(|f| f.id)
@@ -127,6 +127,9 @@ fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
             v.push((at, kind));
         }
     }
+    // A standalone arc's or circle's quadrants (none for any other curve).
+    let quads = solidcraft_doc::construct::quadrants_now(&s.doc, &st, &solidcraft_doc::construct::GeoRef::ModelCurve { feature });
+    v.extend(quads.unwrap_or_default().into_iter().map(|p| (p, SnapKind::Quadrant)));
     v
 }
 
@@ -138,6 +141,7 @@ pub fn model_curve_snap(feature: u64, kind: SnapKind, at: Vec3, end: Option<usiz
         SnapKind::End => SnapAt::End,
         SnapKind::Middle => SnapAt::Middle,
         SnapKind::Centre => SnapAt::Centre,
+        SnapKind::Quadrant => SnapAt::Quadrant,
         _ => return None,
     };
     Some(GeoRef::Snap { of: Box::new(GeoRef::ModelCurve { feature }), kind, at, end })

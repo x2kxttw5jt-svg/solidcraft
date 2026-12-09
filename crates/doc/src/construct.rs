@@ -100,6 +100,10 @@ pub enum SnapAt {
     /// One end of an edge, sketch curve or standalone curve: `end` 0 its start, 1 its end (else
     /// the end nearest `at`), found again along the curve as it is now.
     End,
+    /// A quadrant of a circle or arc (where it crosses the world X direction, or Y for a circle
+    /// square to X, and each quarter turn on; an arc only those it sweeps through): the one
+    /// nearest `at`, as the curve is now.
+    Quadrant,
 }
 
 /// How a construction axis is defined.
@@ -820,6 +824,17 @@ pub(crate) fn model_curve_pieces(ctx: &Ctx, feature: u64) -> Result<Vec<solidcra
     Ok(pieces)
 }
 
+/// A standalone arc's circle, from the three points it is drawn through, in the frame asked
+/// for; `None` for any other curve.
+fn model_curve_arc(ctx: &Ctx, feature: u64) -> Option<solidcraft_sketch::WireArc> {
+    let mut solved = ctx.st.model_curves.iter().filter(|c| c.feature == feature);
+    let (c, None) = (solved.next()?, solved.next()) else { return None };
+    match c.shape.in_frame(ctx.doc, c.component, ctx.component).ok()? {
+        crate::curve::CurveShape::Arc { a, b, c } => solidcraft_sketch::arc_from_3_points(a, b, c),
+        _ => None,
+    }
+}
+
 /// A standalone curve that is a straight line: (a point on it, unit direction).
 fn model_curve_line(ctx: &Ctx, feature: u64) -> Result<(Vec3, Vec3)> {
     match model_curve_records(ctx, feature)?.as_slice() {
@@ -989,6 +1004,19 @@ fn snap_point(st: &ModelState, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<
     }
 }
 
+/// A circle's or arc's quadrant points ([`kernel::circle_quadrants`]) on its exact curve: a whole
+/// circle's four, an arc's only those between its ends.
+fn quadrants_of(ctx: &Ctx, of: &GeoRef) -> Result<Vec<Vec3>> {
+    let (c, axis, r) = circle_of(ctx, of)?;
+    let (a, z, m) = (along(ctx, of, 0.0, false)?.0, along(ctx, of, 1.0, false)?.0, along(ctx, of, 0.5, false)?.0);
+    let arr = |p: Vec3| [p.x, p.y, p.z];
+    let whole = a.dist(z) <= 1e-9 * (1.0 + r);
+    let arc = (!whole).then(|| [arr(a), arr(z), arr(m)]);
+    let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let found = kernel::circle_quadrants(arr(c), arr(axis), r, &axes, arc).map_err(|_| bad("the curve has no quadrant points"))?;
+    Ok(found.into_iter().map(|[x, y, z]| Vec3::new(x, y, z)).collect())
+}
+
 /// A snap point of an edge or sketch curve (its middle, centre or an end), or a sphere's or torus's centre.
 fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<usize>) -> Result<Vec3> {
     let found: Vec<Vec3> = match (kind, of) {
@@ -1012,6 +1040,7 @@ fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<us
             }
         }
         (SnapAt::Centre, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => vec![centre(ctx, of)?],
+        (SnapAt::Quadrant, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => quadrants_of(ctx, of)?,
         _ => return Err(bad("a snap point is on an edge, a face or a sketch curve")),
     };
     nearest(found, at).map(|(_, p)| p).ok_or_else(|| bad("the snap point is gone"))
@@ -1400,11 +1429,13 @@ pub fn object_at_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelSt
 }
 
 /// The centre of a round edge, sketch circle, sphere or torus.
-fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
+/// The circle a picked edge, sketch curve or standalone curve lies on, as (centre, unit axis,
+/// radius), from its exact curve.
+fn circle_of(ctx: &Ctx, g: &GeoRef) -> Result<(Vec3, Vec3, f64)> {
     match g {
         GeoRef::Edge { at, name } => {
             let (b, i, _) = edge_pick(ctx.st, *at, name)?;
-            kernel::datum::edge_circle(&b.body, i).map(|(c, _, _)| c).map_err(|e| worded(Asked::CentreEdge, e))
+            kernel::datum::edge_circle(&b.body, i).map_err(|e| worded(Asked::CentreEdge, e))
         }
         GeoRef::SketchCurve { sketch, curve } => {
             let circles = sketch_curves(ctx.st, *sketch, curve)?
@@ -1418,15 +1449,24 @@ fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
                     other => DocError::from(other),
                 })?;
             // The pieces of one sketch curve lie on one circle: the first piece's centre.
-            circles.first().map(|(c, _, _)| *c).ok_or_else(|| bad(format!("sketch curve `{curve}` has no length")))
+            circles.first().copied().ok_or_else(|| bad(format!("sketch curve `{curve}` has no length")))
         }
+        // A standalone arc is the exact rational arc through its three points: their circle.
+        GeoRef::ModelCurve { feature } if let Some(arc) = model_curve_arc(ctx, *feature) => Ok((arc.center, arc.normal, arc.radius)),
         GeoRef::ModelCurve { feature } => match model_curve_records(ctx, *feature)?.as_slice() {
-            [(c, _)] => kernel::datum::curve_circle(c).map(|(c, _, _)| c).map_err(|e| match e {
+            [(c, _)] => kernel::datum::curve_circle(c).map_err(|e| match e {
                 kernel::KernelError::Datum(r) => bad(format!("the curve {}", words(Asked::CentreSketch, &r).unwrap_or_else(|| r.to_string()))),
                 other => DocError::from(other),
             }),
             _ => Err(bad("the curve is not an arc or circle")),
         },
+        _ => Err(bad("pick a circular edge or curve")),
+    }
+}
+
+fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
+    match g {
+        GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. } => circle_of(ctx, g).map(|(c, _, _)| c),
         GeoRef::Face { at, name } => {
             let (b, fi, _) = face_of(ctx.st, *at, name)?;
             match kernel::face_surface(&b.body, fi) {
@@ -1443,6 +1483,14 @@ fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
 /// end its drawn polyline starts at.
 fn along(ctx: &Ctx, g: &GeoRef, t: f64, chain: bool) -> Result<(Vec3, Vec3)> {
     path_at(&resolve_path(ctx, g, chain)?, t)
+}
+
+/// Every quadrant point of the circle or arc `g` (an edge, sketch curve or standalone curve) in
+/// the model `st`, from its exact curve: the points a pointer snaps to as quadrants.
+pub fn quadrants_now(doc: &Document, st: &ModelState, g: &GeoRef) -> Result<Vec<Vec3>> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    quadrants_of(&ctx, g)
 }
 
 /// Where the point reference `g` is in the model `st`, in the design's root frame: what a saved
