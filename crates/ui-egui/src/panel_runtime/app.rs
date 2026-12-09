@@ -1864,6 +1864,7 @@ impl crate::SolveApp {
             self.viewport.rect = Some(render_domain);
             if !crate::render_workspace::active(self) {
                 crate::edge_chain_bar::show(self, ui);
+                crate::snap_filter::show(self, ui);
             }
             crate::preview::update(self, ui.ctx());
             let mut scene = ui.new_child(egui::UiBuilder::new().id_salt("universal_panel_viewport").max_rect(render_domain));

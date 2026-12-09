@@ -100,6 +100,8 @@ fn item_of(app: &SolveApp, h: &Hit) -> Option<Sel> {
         Hit::Edge { body, index, mid, .. } => Some(Sel::Edge { body: body.clone(), index: *index, point: *mid }),
         Hit::Face { body, index, point } => Some(Sel::Face { body: body.clone(), index: *index, point: *point }),
         Hit::SketchCurve { sketch, id, .. } => Some(Sel::ExternalSketchCurve { sketch: *sketch, id: id.clone() }),
+        // A standalone curve offers its ends, middle and centre to the standalone curve windows.
+        Hit::ModelCurve { name } if crate::snap_filter::active(app) => Some(Sel::ModelCurve { name: name.clone() }),
         _ => None,
     }
 }
@@ -110,6 +112,7 @@ fn same_item(a: &Sel, b: &Sel) -> bool {
         (Sel::Edge { body: x, index: i, .. }, Sel::Edge { body: y, index: j, .. })
         | (Sel::Face { body: x, index: i, .. }, Sel::Face { body: y, index: j, .. }) => x == y && i == j,
         (Sel::ExternalSketchCurve { sketch: s, id: i }, Sel::ExternalSketchCurve { sketch: t, id: j }) => s == t && i == j,
+        (Sel::ModelCurve { name: a }, Sel::ModelCurve { name: b }) => a == b,
         _ => false,
     }
 }
@@ -175,7 +178,9 @@ pub fn update(app: &mut SolveApp, hits: &[Hit], keep: bool, near: Option<(&Proj,
         Some(h) => item_of(app, h),
         None => None,
     };
-    let curve = hits.iter().find_map(|h| item_of(app, h)).filter(|i| matches!(i, Sel::ExternalSketchCurve { .. }));
+    // A curve under the pointer wakes its points though the input does not take the curve itself:
+    // another sketch's curve, or a standalone curve in a standalone curve window.
+    let curve = hits.iter().find_map(|h| item_of(app, h)).filter(|i| matches!(i, Sel::ExternalSketchCurve { .. } | Sel::ModelCurve { .. }));
     let Some(item) = curve.or(hovered) else { return };
     if app.viewport.woken.has(&item) || app.viewport.woken.kept_over.as_ref().is_some_and(|k| same_item(k, &item)) {
         return;
@@ -365,7 +370,14 @@ pub fn shown(app: &SolveApp) -> Vec<(Vec3, &SnapPoint)> {
     {
         return Vec::new();
     }
-    app.viewport.woken.points.iter().filter(|p| p.body.is_empty() || app.body_drawn(&p.body)).map(|p| (at(p), p)).collect()
+    app.viewport
+        .woken
+        .points
+        .iter()
+        .filter(|p| p.body.is_empty() || app.body_drawn(&p.body))
+        .filter(|p| crate::snap_filter::allows(app, crate::snap_filter::key_of(p.kind)))
+        .map(|p| (at(p), p))
+        .collect()
 }
 
 /// The woken holes' rims (centre, point on the rim) where they show, as [`shown`] places the

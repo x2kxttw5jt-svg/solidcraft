@@ -97,6 +97,9 @@ pub enum SnapAt {
     Centre,
     /// The middle of an edge or sketch curve, along its length.
     Middle,
+    /// One end of an edge, sketch curve or standalone curve: `end` 0 its start, 1 its end (else
+    /// the end nearest `at`), found again along the curve as it is now.
+    End,
 }
 
 /// How a construction axis is defined.
@@ -859,7 +862,7 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
         }
         // A round edge or face: its centre.
         GeoRef::Edge { .. } | GeoRef::Face { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. } => centre(ctx, g),
-        GeoRef::Snap { of, kind, at, end } => snap_point(ctx.st, of, *kind, *at, *end).or_else(|_| snap_point_ctx(ctx, of, *kind, *at)),
+        GeoRef::Snap { of, kind, at, end } => snap_point(ctx.st, of, *kind, *at, *end).or_else(|_| snap_point_ctx(ctx, of, *kind, *at, *end)),
         GeoRef::Datum { datum } => match resolve_datum_in(ctx.doc, Some(ctx.st), datum, ctx.component)? {
             ConstructGeom::Point(p) => Ok(p),
             _ => Err(bad("the datum is not a point (pick the O of a component)")),
@@ -986,9 +989,15 @@ fn snap_point(st: &ModelState, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<
     }
 }
 
-/// A snap point of an edge or sketch curve (its middle or centre), or a sphere's or torus's centre.
-fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3) -> Result<Vec3> {
+/// A snap point of an edge or sketch curve (its middle, centre or an end), or a sphere's or torus's centre.
+fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<usize>) -> Result<Vec3> {
     let found: Vec<Vec3> = match (kind, of) {
+        (SnapAt::End, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => match end {
+            Some(0) => vec![along(ctx, of, 0.0, false)?.0],
+            Some(1) => vec![along(ctx, of, 1.0, false)?.0],
+            Some(_) => return Err(bad("a curve has two ends: 0 and 1")),
+            None => vec![along(ctx, of, 0.0, false)?.0, along(ctx, of, 1.0, false)?.0],
+        },
         (SnapAt::Middle, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => {
             vec![along(ctx, of, 0.5, false)?.0]
         }
@@ -1434,6 +1443,15 @@ fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
 /// end its drawn polyline starts at.
 fn along(ctx: &Ctx, g: &GeoRef, t: f64, chain: bool) -> Result<(Vec3, Vec3)> {
     path_at(&resolve_path(ctx, g, chain)?, t)
+}
+
+/// Where the point reference `g` is in the model `st`, in the design's root frame: what a saved
+/// curve point resolves to, for a caller that shows the point before it is saved (a snap
+/// marker), so what is shown is what is saved.
+pub fn point_now(doc: &Document, st: &ModelState, g: &GeoRef) -> Result<Vec3> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    point(&ctx, g)
 }
 
 /// The points at `positions` (each 0…1) of the way along `path` (an edge, with `chain` its

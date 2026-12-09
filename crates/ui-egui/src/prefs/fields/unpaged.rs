@@ -29,6 +29,9 @@ macro_rules! unpaged_preferences {
             /// The local appearance library the Appearance panel loads whenever it opens (#20361); empty:
             /// none, the panel opens with no library, as it always has. Set by the panel's own checkbox.
             appearance_library: String = String::new();
+            /// Point snapping in the standalone curve windows is off (`snap_filter`): a click takes only
+            /// what is under the pointer, or the work plane. Off by default, so they snap.
+            curve_snap_off: bool = false;
             /// The programs the user added to the slicer list, newest first.
             custom_slicers: Vec<String> = Vec::new();
             /// Imported theme files (`theme_files`), kept here so they also work in the browser.
@@ -132,6 +135,9 @@ macro_rules! unpaged_preferences {
             slicer_copy_overwrite: bool = false;
             /// The line about sending again replacing the slicer's file has been shown.
             slicer_resend_hint_seen: bool = false;
+            /// The kinds of point the standalone curve windows do not snap to (`snap_filter::TYPES` keys:
+            /// end, middle, centre, quadrant, intersection, control, point, on_curve, on_face). Empty: every kind.
+            snap_types_off: Vec<String> = Vec::new();
             /// The 3D mice read through smed (`smed V:P`) that are done taking over what was saved for them
             /// read directly (`space_mouse::adopt_direct_settings`): they have a calibration or button jobs of
             /// their own, carried over or set before, so a later reset of those stays a reset. Kept when settings

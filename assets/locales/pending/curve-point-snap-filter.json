@@ -1,0 +1,16 @@
+{
+  "en": {
+    "ui.snap_toggle_off": "Point snapping is off: click to turn it on",
+    "ui.snap_toggle_on": "Point snapping is on: click to turn it off",
+    "ui.snap_type_centre": "Snap to arc and face centres",
+    "ui.snap_type_coming": "not available yet",
+    "ui.snap_type_control": "Snap to control points",
+    "ui.snap_type_end": "Snap to end points and corners",
+    "ui.snap_type_intersection": "Snap to intersections",
+    "ui.snap_type_middle": "Snap to middle points",
+    "ui.snap_type_on_curve": "Snap to points on curves",
+    "ui.snap_type_on_face": "Snap to points on faces",
+    "ui.snap_type_point": "Snap to existing points",
+    "ui.snap_type_quadrant": "Snap to quadrant points"
+  }
+}

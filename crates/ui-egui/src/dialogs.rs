@@ -10543,7 +10543,13 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     (*key).to_string(),
                     match d.extra.get(*key) {
                         Some(saved) if crate::model_curve_pick::is_curve_command(command) => {
-                            crate::model_curve_pick::typed_point(&app.session, &d.extra, key).unwrap_or_else(|| saved.clone())
+                            match crate::model_curve_pick::typed_point(&app.session, &d.extra, key) {
+                                // X, Y and Z still showing the picked point keep the pick's own
+                                // reference (a snapped point stays on its curve); typed ones win.
+                                Some(typed) if matches!(sel, Sel::Vertex { point, .. } if same_typed(&typed, *point)) => construct_ref(app, sel)?,
+                                Some(typed) => typed,
+                                None => saved.clone(),
+                            }
                         }
                         Some(saved) => saved.clone(),
                         None => construct_ref(app, sel)?,
@@ -12494,11 +12500,24 @@ fn is_mesh_body(s: &Session, body: &str) -> bool {
 
 /// A dialog pick as a construction reference (`construct.*`'s `{face|edge|vertex: [x,y,z]}`,
 /// `{plane}`, `{axis}` or `{sketch, point|curve}`).
+/// Whether a typed `{"point": [x, y, z]}` is `at` as the X, Y and Z fields show it (rounded to a
+/// millionth of a millimetre).
+fn same_typed(typed: &Value, at: Vec3) -> bool {
+    let Some(p) = typed.get("point").and_then(Value::as_array) else { return false };
+    let c = |i: usize| p.get(i).and_then(Value::as_f64).unwrap_or(f64::NAN);
+    let tol = 1e-5 * (1.0 + at.len());
+    (c(0) - at.x).abs() <= tol && (c(1) - at.y).abs() <= tol && (c(2) - at.z).abs() <= tol
+}
+
 pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> {
     Ok(match sel {
         Sel::Face { point, .. } => json!({"face": pt(*point)}),
         Sel::Edge { point, .. } => json!({"edge": pt(*point)}),
-        Sel::Vertex { body, point } if body.is_empty() => json!({"point": pt(*point)}),
+        // A woken point of a standalone curve has no body either: it stays on its curve.
+        Sel::Vertex { body, point } if body.is_empty() => match crate::snap_wake::snapped(app, *point) {
+            Some((item @ Sel::ModelCurve { .. }, snap)) => snap_ref(app, item, snap)?,
+            _ => json!({"point": pt(*point)}),
+        },
         Sel::Vertex { body, point } if is_mesh_body(&app.session, body) => json!({"point": pt(*point)}),
         Sel::PointCloudPoint { point, .. } => json!({"point": pt(*point)}),
         Sel::Vertex { point, .. } => match crate::snap_wake::snapped(app, *point) {
@@ -12544,6 +12563,9 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
 /// as the vertex or sketch point there.
 fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {
     use solidcraft_engine::snap::SnapKind;
+    if let Sel::ModelCurve { name } = item {
+        return model_curve_snap_ref(app, name, snap);
+    }
     let kind = match snap.kind {
         SnapKind::Centre => "centre",
         SnapKind::Middle => "middle",
@@ -12565,6 +12587,30 @@ fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoin
         _ => return Err("this pick can't be used here".into()),
     };
     Ok(json!({"type": "snap", "of": of, "kind": kind, "at": pt(snap.at)}))
+}
+
+/// A standalone curve's snap point as a reference on the curve, so a curve drawn from it follows
+/// it: an end as which end it is (the nearer of the two as the curve is now), a middle or centre
+/// as itself. Any other kind is kept where it was picked.
+fn model_curve_snap_ref(app: &SolveApp, name: &str, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {
+    use solidcraft_engine::snap::{SnapKind, model_curve_snap};
+    let feature = app.session.doc.find_feature(name).map(|f| f.id).ok_or_else(|| "the curve is gone".to_string())?;
+    let end = match snap.kind {
+        SnapKind::End => {
+            let st = app.session.world_state().map_err(|e| e.to_string())?;
+            let dist = |i: usize| {
+                model_curve_snap(feature, SnapKind::End, snap.at, Some(i))
+                    .and_then(|g| solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g).ok())
+                    .map_or(f64::INFINITY, |p| p.dist(snap.at))
+            };
+            Some(if dist(1) < dist(0) { 1 } else { 0 })
+        }
+        _ => None,
+    };
+    match model_curve_snap(feature, snap.kind, snap.at, end) {
+        Some(g) => serde_json::to_value(g).map_err(|e| e.to_string()),
+        None => Ok(json!({"point": pt(snap.at)})),
+    }
 }
 
 /// The id of the point of sketch `sketch` at world point `at`.

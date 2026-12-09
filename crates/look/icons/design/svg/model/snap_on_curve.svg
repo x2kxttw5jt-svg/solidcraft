@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Snap to points on curves</title>
+  <path d="M6 44C18 8 40 56 58 18" fill="none" stroke="#6f879c" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="29.75" cy="31.75" r="6" fill="#236ead"/>
+</svg>

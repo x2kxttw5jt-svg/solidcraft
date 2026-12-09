@@ -104,9 +104,43 @@ pub fn snap_points_from(s: &Session, sel: &Sel) -> Vec<(SnapPoint, SnapSource)> 
         Sel::Edge { point, .. } => tagged(edge_points(s, sel), SnapSource { edge: Some(*point), ..SnapSource::default() }),
         Sel::SketchCurve { .. } | Sel::ExternalSketchCurve { .. } => tagged(edge_points(s, sel), SnapSource::default()),
         Sel::Face { .. } => face_points(s, sel),
+        Sel::ModelCurve { name } => tagged(model_curve_points(s, name), SnapSource::default()),
         _ => Vec::new(),
     };
     merged(found, &body)
+}
+
+/// A standalone curve's points: its two ends, its middle along its length and, for an arc or a
+/// circle, its centre. Each is found by resolving the reference a pick of it saves
+/// ([`model_curve_snap`]), so the point shown is the point saved.
+fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
+    let Some(feature) = s.doc.find_feature(name).filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ModelCurve { .. })).map(|f| f.id)
+    else {
+        return Vec::new();
+    };
+    let Ok(st) = s.world_state() else { return Vec::new() };
+    let mut v = Vec::new();
+    for (kind, end) in [(SnapKind::End, Some(0)), (SnapKind::End, Some(1)), (SnapKind::Middle, None), (SnapKind::Centre, None)] {
+        if let Some(g) = model_curve_snap(feature, kind, Vec3::default(), end)
+            && let Ok(at) = solidcraft_doc::construct::point_now(&s.doc, &st, &g)
+        {
+            v.push((at, kind));
+        }
+    }
+    v
+}
+
+/// The reference a pick of a standalone curve's snap point saves: `{type: snap}` on the curve,
+/// an end with which end it is. `None` for a kind a curve does not keep by reference.
+pub fn model_curve_snap(feature: u64, kind: SnapKind, at: Vec3, end: Option<usize>) -> Option<solidcraft_doc::construct::GeoRef> {
+    use solidcraft_doc::construct::{GeoRef, SnapAt};
+    let kind = match kind {
+        SnapKind::End => SnapAt::End,
+        SnapKind::Middle => SnapAt::Middle,
+        SnapKind::Centre => SnapAt::Centre,
+        _ => return None,
+    };
+    Some(GeoRef::Snap { of: Box::new(GeoRef::ModelCurve { feature }), kind, at, end })
 }
 
 /// The points found on an item as snap points, a point found twice kept once.
