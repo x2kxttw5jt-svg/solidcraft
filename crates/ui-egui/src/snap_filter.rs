@@ -22,7 +22,7 @@ pub(crate) const TYPES: [(&str, &str, &str, bool); 9] = [
     ("middle", "snap_middle", "ui.snap_type_middle", true),
     ("centre", "snap_centre", "ui.snap_type_centre", true),
     ("quadrant", "snap_quadrant", "ui.snap_type_quadrant", true),
-    ("intersection", "snap_intersection", "ui.snap_type_intersection", false),
+    ("intersection", "snap_intersection", "ui.snap_type_intersection", true),
     ("control", "snap_control", "ui.snap_type_control", false),
     ("point", "snap_existing", "ui.snap_type_point", true),
     ("on_curve", "snap_on_curve", "ui.snap_type_on_curve", true),

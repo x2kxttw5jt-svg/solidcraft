@@ -1,5 +1,6 @@
 //! Picking points for SOLID ▸ CONSTRUCT model curves (`curve.line`, `curve.spline`, `curve.arc`, `curve.helix`)
-//! away from snap points: a point on a curve or face under the pointer (Point on curve, Point
+//! away from snap points: where two curves under the pointer cross, or a curve meets a face
+//! (Intersection), else a point on a curve or face under the pointer (Point on curve, Point
 //! on face), else, when the ray hits no geometry, the work plane's, snapped to the sketch grid
 //! when it applies; and typed X/Y/Z in the dialog.
 
@@ -113,7 +114,10 @@ pub(crate) fn pick_on_geometry(dialog: &mut Dialog, app: &mut SolveApp, proj: &P
             })
         })
         .flatten();
-    let found = if let Some((of, near, drawn)) = curve {
+    let crossing = crate::snap_filter::on(app, "intersection").then(|| crossing_at(app, &st, proj, pos)).flatten();
+    let found = if crossing.is_some() {
+        crossing
+    } else if let Some((of, near, drawn)) = curve {
         serde_json::from_value::<GeoRef>(of.clone())
             .ok()
             .and_then(|g| solidcraft_engine::doc::construct::along_at(doc, &st, &g, near, &drawn).ok())
@@ -136,6 +140,44 @@ pub(crate) fn pick_on_geometry(dialog: &mut Dialog, app: &mut SolveApp, proj: &P
     picked(&app.session.doc, key, &mut dialog.extra, point);
     app.viewport.on_picks.push((point, saved));
     true
+}
+
+/// The point where two curves under the pointer cross, or where a curve meets a face under it,
+/// when it shows within snapping reach of the pointer: the point and the reference saved for it
+/// (`{"type": "crossing", "a", "b", "at"}`), found from the exact geometry.
+fn crossing_at(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, proj: &Proj, pos: Pos2) -> Option<(Vec3, Value)> {
+    let doc = &app.session.doc;
+    let all = crate::viewport::pick_all(app, proj, pos);
+    let mut curves: Vec<(Value, Vec3)> = Vec::new();
+    let mut face = None;
+    for h in &all {
+        let item = match h {
+            Hit::ModelCurve { name } => doc
+                .find_feature(name)
+                .map(|f| f.id)
+                .zip(crate::viewport::model_curve_line_at(app, proj, name, pos))
+                .map(|(feature, (_, near))| (json!({"type": "model_curve", "feature": feature}), near)),
+            Hit::Edge { mid, point, .. } => Some((json!({"type": "edge", "at": [mid.x, mid.y, mid.z]}), *point)),
+            Hit::Face { point, .. } if face.is_none() => {
+                face = Some((json!({"type": "face", "at": [point.x, point.y, point.z]}), *point));
+                None
+            }
+            _ => None,
+        };
+        if let Some(c) = item.filter(|(r, _)| !curves.iter().any(|(q, _)| q == r)) {
+            curves.push(c);
+        }
+    }
+    let (a, b) = match (curves.first(), curves.get(1), face) {
+        (Some(a), Some(b), _) => (a.clone(), b.clone()),
+        (Some(a), None, Some(f)) => (a.clone(), f),
+        _ => return None,
+    };
+    let (ga, gb) = (serde_json::from_value::<GeoRef>(a.0.clone()).ok()?, serde_json::from_value::<GeoRef>(b.0.clone()).ok()?);
+    let p = solidcraft_engine::doc::construct::crossing_near(doc, st, &ga, &gb, a.1).ok()?;
+    let shown = proj.to_screen(p)?;
+    (p.is_finite() && shown.distance(pos) <= crate::snap_wake::REACH)
+        .then(|| (p, json!({"type": "crossing", "a": a.0, "b": b.0, "at": [p.x, p.y, p.z]})))
 }
 
 /// Accept a click in empty space into the active model-curve pick field.

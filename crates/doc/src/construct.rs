@@ -91,6 +91,10 @@ pub enum GeoRef {
     /// along it by length, found again on the curve as it is now, so it keeps its place along
     /// the curve when the curve changes.
     OnCurve { of: Box<GeoRef>, t: f64 },
+    /// Where curve `a` (an edge, sketch curve or standalone curve) crosses curve or face `b`:
+    /// of the points where they meet, found again from the exact geometry as it is now, the one
+    /// nearest `at`, so it follows both when either changes.
+    Crossing { a: Box<GeoRef>, b: Box<GeoRef>, at: Vec3 },
 }
 
 /// Which snap point of an edge, face or sketch curve a [`GeoRef::Snap`] is.
@@ -890,6 +894,7 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
             }
             Ok(along(ctx, of, *t, false)?.0)
         }
+        GeoRef::Crossing { a, b, at } => nearest(crossings_of(ctx, a, b)?, *at).map(|(_, p)| p).ok_or_else(|| bad("the curves do not meet")),
         GeoRef::Datum { datum } => match resolve_datum_in(ctx.doc, Some(ctx.st), datum, ctx.component)? {
             ConstructGeom::Point(p) => Ok(p),
             _ => Err(bad("the datum is not a point (pick the O of a component)")),
@@ -1531,6 +1536,67 @@ pub fn along_at(doc: &Document, st: &ModelState, of: &GeoRef, near: Vec3, drawn:
     let vals = BTreeMap::new();
     let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
     Ok((t, along(&ctx, of, t, false)?.0))
+}
+
+/// The point where curve `a` meets curve or face `b` nearest `near`, in the model `st`, from
+/// their exact geometry: what a [`GeoRef::Crossing`] picked there resolves to.
+pub fn crossing_near(doc: &Document, st: &ModelState, a: &GeoRef, b: &GeoRef, near: Vec3) -> Result<Vec3> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    nearest(crossings_of(&ctx, a, b)?, near).map(|(_, p)| p).ok_or_else(|| bad("the curves do not meet"))
+}
+
+/// Every point where curve `a` meets `b`: a face (the kernel's curve and face crossing, kept
+/// within the face's boundary) or another curve (the kernel's curve crossings, kept on both
+/// curves' own parts).
+fn crossings_of(ctx: &Ctx, a: &GeoRef, b: &GeoRef) -> Result<Vec<Vec3>> {
+    let pa = curve_pieces(ctx, a)?;
+    if pa.is_empty() {
+        return Err(bad("pick a curve or an edge"));
+    }
+    let mut out = Vec::new();
+    if let GeoRef::Face { at, name } = b {
+        let (body, face, _) = face_of(ctx.st, *at, name)?;
+        for w in &pa {
+            out.extend(kernel::curve_face_points(&body.body, Some(&[face]), &w.curve, w.interval)?);
+        }
+        return Ok(out);
+    }
+    let pb = curve_pieces(ctx, b)?;
+    if pb.is_empty() {
+        return Err(bad("pick a curve, an edge or a face"));
+    }
+    for x in &pa {
+        for y in &pb {
+            let hits = kernel::curves::crossings(&x.curve, &y.curve, None, CROSSING_TOL).map_err(|e| bad(e.to_string()))?;
+            for h in hits {
+                if on_piece(&x.curve, h.a, x.interval) && on_piece(&y.curve, h.b, y.interval) {
+                    let p = Vec3::new(h.on_a[0], h.on_a[1], h.on_a[2]);
+                    if p.is_finite() && !out.iter().any(|q: &Vec3| q.dist(p) <= CROSSING_TOL) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// How near two curves pass to count as crossing (model units).
+const CROSSING_TOL: f64 = 1e-6;
+
+/// Whether parameter `t` of `curve` lies in `interval`: on a circle or ellipse, whose parameter
+/// is an angle, in any turn of it.
+fn on_piece(curve: &Curve, t: f64, [lo, hi]: [f64; 2]) -> bool {
+    let slack = 1e-9 * (1.0 + lo.abs().max(hi.abs()));
+    let turns: &[f64] = match curve {
+        Curve::Circle { .. } | Curve::Ellipse { .. } => &[-1.0, 0.0, 1.0, 2.0],
+        _ => &[0.0],
+    };
+    turns.iter().any(|k| {
+        let u = t + k * std::f64::consts::TAU;
+        u >= lo - slack && u <= hi + slack
+    })
 }
 
 /// The point of face `face` nearest `near` in the model `st`, from the face's exact geometry.
@@ -2205,6 +2271,10 @@ impl GeoRef {
                 of.name_picks(st);
             }
             GeoRef::Snap { of, .. } | GeoRef::OnCurve { of, .. } => of.name_picks(st),
+            GeoRef::Crossing { a, b, .. } => {
+                a.name_picks(st);
+                b.name_picks(st);
+            }
             _ => {}
         }
     }

@@ -5058,6 +5058,10 @@ impl PlacementReads {
                 None => {}
             },
             G::Snap { of, .. } | G::OnCurve { of, .. } => self.geo_with_anchor(doc, comp, st, of, h, has_captured),
+            G::Crossing { a, b, .. } => {
+                self.geo_with_anchor(doc, comp, st, a, h, has_captured);
+                self.geo_with_anchor(doc, comp, st, b, h, has_captured);
+            }
             // An edge on one occurrence reads that placement (and the one it was authored in).
             G::PlacedEdge { path, author_path, .. } => {
                 self.paths.push(path.clone());
