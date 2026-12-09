@@ -1,6 +1,7 @@
 //! Picking points for SOLID ▸ CONSTRUCT model curves (`curve.line`, `curve.spline`, `curve.arc`, `curve.helix`)
-//! when the ray hits no geometry: project onto a work plane, snap to the sketch grid when it
-//! applies, and accept typed X/Y/Z in the dialog.
+//! away from snap points: a point on a curve or face under the pointer (Point on curve, Point
+//! on face), else, when the ray hits no geometry, the work plane's, snapped to the sketch grid
+//! when it applies; and typed X/Y/Z in the dialog.
 
 use egui::Pos2;
 use serde_json::{Map, Value, json};
@@ -15,7 +16,8 @@ use crate::dialogs::tool_body::{ToolBody, render};
 use crate::dialogs::{Dialog, Kind, plane_by_name};
 use crate::selection::{CONSTRUCTION_POINTS, POINTS, SNAP_POINTS, VERTICES};
 use crate::tool_form::Field;
-use crate::viewport::Proj;
+use crate::viewport::{Hit, Proj};
+use solidcraft_engine::doc::construct::GeoRef;
 
 pub(crate) fn is_curve_command(command: &str) -> bool {
     matches!(command, "curve.line" | "curve.spline" | "curve.arc" | "curve.helix")
@@ -80,6 +82,60 @@ pub(crate) fn point_at_cursor(app: &SolveApp, proj: &Proj, pos: Pos2) -> Option<
     let (o, d) = proj.ray(pos);
     let world = plane.intersect_ray(o, d)?;
     world.is_finite().then(|| snap_on_plane(app, &plane, world))
+}
+
+/// Accept a click on a curve or a face, away from its snap points, into the active model-curve
+/// pick field, when Point on curve or Point on face is on: the curve's point under the pointer,
+/// saved as how far along the curve it is, or the face's, saved as the face's point nearest it.
+/// Both are found on the exact curve or face.
+pub(crate) fn pick_on_geometry(dialog: &mut Dialog, app: &mut SolveApp, proj: &Proj, pos: Pos2, hits: &[Hit]) -> bool {
+    let Some(key) = active_param_key(dialog) else {
+        return false;
+    };
+    if dialog.active_input().is_none_or(|i| i.accept & SNAP_POINTS == 0) {
+        return false;
+    }
+    let Ok(st) = app.session.world_state() else { return false };
+    let doc = &app.session.doc;
+    let curve = crate::snap_filter::on(app, "on_curve")
+        .then(|| {
+            hits.iter().find_map(|h| match h {
+                Hit::ModelCurve { name } => {
+                    let feature = doc.find_feature(name)?.id;
+                    let (drawn, near) = crate::viewport::model_curve_line_at(app, proj, name, pos)?;
+                    Some((json!({"type": "model_curve", "feature": feature}), near, drawn))
+                }
+                Hit::Edge { body, index, mid, point } => {
+                    let drawn = st.body(body)?.mesh().edges.get(*index)?.clone();
+                    Some((json!({"type": "edge", "at": [mid.x, mid.y, mid.z]}), *point, drawn))
+                }
+                _ => None,
+            })
+        })
+        .flatten();
+    let found = if let Some((of, near, drawn)) = curve {
+        serde_json::from_value::<GeoRef>(of.clone())
+            .ok()
+            .and_then(|g| solidcraft_engine::doc::construct::along_at(doc, &st, &g, near, &drawn).ok())
+            .map(|(t, p)| (p, json!({"type": "on_curve", "of": of, "t": t})))
+    } else if crate::snap_filter::on(app, "on_face")
+        && let Some(Hit::Face { point, .. }) = hits.iter().find(|h| matches!(h, Hit::Face { .. }))
+    {
+        let of = json!({"type": "face", "at": [point.x, point.y, point.z]});
+        serde_json::from_value::<GeoRef>(of.clone())
+            .ok()
+            .and_then(|g| solidcraft_engine::doc::construct::face_nearest(doc, &st, &g, *point).ok())
+            .map(|p| (p, json!({"type": "snap", "of": of, "kind": "on_face", "at": [p.x, p.y, p.z]})))
+    } else {
+        None
+    };
+    let Some((point, saved)) = found.filter(|(p, _)| p.is_finite()) else {
+        return false;
+    };
+    dialog.pick(&app.session, Sel::Vertex { body: String::new(), point });
+    picked(&app.session.doc, key, &mut dialog.extra, point);
+    app.viewport.on_picks.push((point, saved));
+    true
 }
 
 /// Accept a click in empty space into the active model-curve pick field.

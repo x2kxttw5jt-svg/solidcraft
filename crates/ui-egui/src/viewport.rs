@@ -501,6 +501,9 @@ pub struct ViewportState {
     /// Every point woken while this dialog is open, with the item that woke it, so a pick can
     /// be saved as the snap point it is after other points have woken (`snap_wake::snapped`).
     pub snapped: Vec<(Sel, solidcraft_engine::snap::SnapPoint)>,
+    /// Points a standalone curve window took on a curve or a face (`model_curve_pick`), with the
+    /// reference each is saved as, so it keeps its place on that curve or face.
+    pub on_picks: Vec<(Vec3, serde_json::Value)>,
     pub mouse: Option<Pos2>,
     /// The live pointer while a camera drag is captured, including outside the viewport. Unlike
     /// `mouse` (cleared when the pointer leaves), this stays valid for arcball projection, where
@@ -5746,6 +5749,25 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
 
 /// Model curves shown: (name, polyline in the world). Hidden construction geometry is left out,
 /// the same way a construction point's eye hides it.
+/// Standalone curve `name`'s drawn line, and its point under the pointer at `pos` (the drawn
+/// line's nearest point on screen).
+pub(crate) fn model_curve_line_at(app: &SolveApp, proj: &Proj, name: &str, pos: Pos2) -> Option<(Vec<Vec3>, Vec3)> {
+    let (_, pts, ..) = model_curve_polylines(app).into_iter().find(|(n, ..)| n == name)?;
+    let mut best: Option<(f32, Vec3)> = None;
+    for span in pts.windows(2) {
+        let (Some(a), Some(b)) = (span.first().copied(), span.get(1).copied()) else { continue };
+        let (Some(sa), Some(sb)) = (proj.to_screen(a), proj.to_screen(b)) else { continue };
+        let ab = sb - sa;
+        let l2 = ab.length_sq();
+        let t = if l2 > 0.0 { ((pos - sa).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let d = (sa + ab * t).distance(pos);
+        if best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, a.lerp(b, f64::from(t))));
+        }
+    }
+    best.map(|(_, p)| (pts, p))
+}
+
 fn model_curve_polylines(
     app: &SolveApp,
 ) -> Vec<(String, Vec<Vec3>, Option<[u8; 3]>, Option<solidcraft_engine::sketch::CurveLineStyle>, Option<solidcraft_engine::sketch::CurveStrokeWeight>)>
@@ -11813,7 +11835,8 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                         dialog_pick(app, &hit, sel);
                     }
                 } else if let Some(mut dialog) = app.dialog.take() {
-                    let filled = crate::model_curve_pick::pick_empty_space(&mut dialog, app, &proj, p);
+                    let filled = crate::model_curve_pick::pick_on_geometry(&mut dialog, app, &proj, p, &hits)
+                        || crate::model_curve_pick::pick_empty_space(&mut dialog, app, &proj, p);
                     // A pick field clicked into says what it is for when the click is not one (#10428).
                     if !filled && dialog.awaiting_pick {
                         dialog.pick_refused = dialog.active_input().and_then(|i| i.tip);

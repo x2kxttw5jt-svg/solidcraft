@@ -114,8 +114,7 @@ pub fn snap_points_from(s: &Session, sel: &Sel) -> Vec<(SnapPoint, SnapSource)> 
 /// circle, its centre and quadrants. Each is found by resolving the reference a pick of it saves
 /// ([`model_curve_snap`]), so the point shown is the point saved.
 fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
-    let Some(feature) = s.doc.find_feature(name).filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ModelCurve { .. })).map(|f| f.id)
-    else {
+    let Some(feature) = s.doc.find_feature(name).filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ModelCurve { .. })).map(|f| f.id) else {
         return Vec::new();
     };
     let Ok(st) = s.world_state() else { return Vec::new() };

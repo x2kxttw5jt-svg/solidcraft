@@ -140,6 +140,7 @@ fn same_item(a: &Sel, b: &Sel) -> bool {
 pub fn update(app: &mut SolveApp, hits: &[Hit], keep: bool, near: Option<(&Proj, Pos2)>) {
     if app.dialog.is_none() {
         app.viewport.snapped.clear();
+        app.viewport.on_picks.clear();
     }
     if !wanted(app) {
         app.viewport.woken = Woken::default();

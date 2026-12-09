@@ -25,8 +25,8 @@ pub(crate) const TYPES: [(&str, &str, &str, bool); 9] = [
     ("intersection", "snap_intersection", "ui.snap_type_intersection", false),
     ("control", "snap_control", "ui.snap_type_control", false),
     ("point", "snap_existing", "ui.snap_type_point", true),
-    ("on_curve", "snap_on_curve", "ui.snap_type_on_curve", false),
-    ("on_face", "snap_on_face", "ui.snap_type_on_face", false),
+    ("on_curve", "snap_on_curve", "ui.snap_type_on_curve", true),
+    ("on_face", "snap_on_face", "ui.snap_type_on_face", true),
 ];
 
 /// The key of a snap point's kind. A vertex is a body corner, where its edges end; a flat face's
@@ -43,8 +43,12 @@ pub(crate) fn key_of(kind: SnapKind) -> &'static str {
 /// Whether a standalone curve window waits for a point, so the filter applies.
 pub(crate) fn active(app: &SolveApp) -> bool {
     let Some(d) = app.dialog.as_ref() else { return false };
-    crate::model_curve_pick::active_param_key(d).is_some()
-        && d.active_input().is_some_and(|i| i.accept & crate::selection::SNAP_POINTS != 0)
+    crate::model_curve_pick::active_param_key(d).is_some() && d.active_input().is_some_and(|i| i.accept & crate::selection::SNAP_POINTS != 0)
+}
+
+/// Whether point snapping is on and kind `key` is not turned off, whatever window is open.
+pub(crate) fn on(app: &SolveApp, key: &str) -> bool {
+    !app.preferences.curve_snap_off && !app.preferences.snap_types_off.iter().any(|k| k == key)
 }
 
 /// Whether points of kind `key` may be snapped to (always, outside a standalone curve window):
@@ -62,9 +66,7 @@ pub(crate) fn keeps(app: &SolveApp, h: &Hit) -> bool {
             None => allows(app, "end"),
         },
         Hit::SketchMidpoint { .. } => allows(app, "middle"),
-        Hit::SketchPoint { .. } | Hit::SketchPoint3d { .. } | Hit::PlacedSketchPoint { .. } | Hit::ConstructionPoint { .. } => {
-            allows(app, "point")
-        }
+        Hit::SketchPoint { .. } | Hit::SketchPoint3d { .. } | Hit::PlacedSketchPoint { .. } | Hit::ConstructionPoint { .. } => allows(app, "point"),
         _ => true,
     }
 }
@@ -109,36 +111,37 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut snapping = !app.preferences.curve_snap_off;
     let mut on: Vec<bool> = TYPES.iter().map(|(key, ..)| !app.preferences.snap_types_off.iter().any(|k| k == key)).collect();
     let before = (snapping, on.clone());
-    let card = Container::navigation_card_order(&ctx, egui::Id::unique("snap_filter_grid"), anchor, Align2::LEFT_TOP, egui::Order::Foreground, |ui| {
-        let width = cell * 3.0 + t.space_2 * 2.0;
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, cell * 0.9), egui::Sense::hover());
-        let tip = solidcraft_ui_text::tr(if snapping { "ui.snap_toggle_on" } else { "ui.snap_toggle_off" });
-        let toggle = lit_button(ui, rect, "snap_toggle", &tip, snapping, true);
-        crate::scenario::publish_rect("snap:toggle", rect);
-        if toggle.clicked() {
-            snapping = !snapping;
-        }
-        ui.add_space(t.space_2);
-        for row in 0..3 {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, cell), egui::Sense::hover());
-            for col in 0..3 {
-                let i = row * 3 + col;
-                let Some(((key, icon, tip, works), flag)) = TYPES.get(i).zip(on.get_mut(i)) else { continue };
-                let x = rect.left() + col as f32 * (cell + t.space_2);
-                let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(cell, cell));
-                let mut text = solidcraft_ui_text::tr(*tip).to_string();
-                if !works {
-                    text = format!("{text} ({})", solidcraft_ui_text::tr("ui.snap_type_coming"));
-                }
-                let b = lit_button(ui, r, icon, &text, *flag && *works && snapping, *works && snapping);
-                crate::scenario::publish_rect(&format!("snap:{key}"), r);
-                if b.clicked() && *works && snapping {
-                    *flag = !*flag;
-                }
+    let card =
+        Container::navigation_card_order(&ctx, egui::Id::unique("snap_filter_grid"), anchor, Align2::LEFT_TOP, egui::Order::Foreground, |ui| {
+            let width = cell * 3.0 + t.space_2 * 2.0;
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, cell * 0.9), egui::Sense::hover());
+            let tip = solidcraft_ui_text::tr(if snapping { "ui.snap_toggle_on" } else { "ui.snap_toggle_off" });
+            let toggle = lit_button(ui, rect, "snap_toggle", &tip, snapping, true);
+            crate::scenario::publish_rect("snap:toggle", rect);
+            if toggle.clicked() {
+                snapping = !snapping;
             }
             ui.add_space(t.space_2);
-        }
-    });
+            for row in 0..3 {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, cell), egui::Sense::hover());
+                for col in 0..3 {
+                    let i = row * 3 + col;
+                    let Some(((key, icon, tip, works), flag)) = TYPES.get(i).zip(on.get_mut(i)) else { continue };
+                    let x = rect.left() + col as f32 * (cell + t.space_2);
+                    let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(cell, cell));
+                    let mut text = solidcraft_ui_text::tr(*tip).to_string();
+                    if !works {
+                        text = format!("{text} ({})", solidcraft_ui_text::tr("ui.snap_type_coming"));
+                    }
+                    let b = lit_button(ui, r, icon, &text, *flag && *works && snapping, *works && snapping);
+                    crate::scenario::publish_rect(&format!("snap:{key}"), r);
+                    if b.clicked() && *works && snapping {
+                        *flag = !*flag;
+                    }
+                }
+                ui.add_space(t.space_2);
+            }
+        });
     if (snapping, on.clone()) != before {
         app.preferences.curve_snap_off = !snapping;
         for ((key, ..), flag) in TYPES.iter().zip(&on) {

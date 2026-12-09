@@ -87,6 +87,10 @@ pub enum GeoRef {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<usize>,
     },
+    /// A point on an edge, sketch curve or standalone curve: the fraction `t` (0…1) of the way
+    /// along it by length, found again on the curve as it is now, so it keeps its place along
+    /// the curve when the curve changes.
+    OnCurve { of: Box<GeoRef>, t: f64 },
 }
 
 /// Which snap point of an edge, face or sketch curve a [`GeoRef::Snap`] is.
@@ -104,6 +108,8 @@ pub enum SnapAt {
     /// square to X, and each quarter turn on; an arc only those it sweeps through): the one
     /// nearest `at`, as the curve is now.
     Quadrant,
+    /// A point on a face: the face's point nearest `at`, as the face is now.
+    OnFace,
 }
 
 /// How a construction axis is defined.
@@ -878,6 +884,12 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
         // A round edge or face: its centre.
         GeoRef::Edge { .. } | GeoRef::Face { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. } => centre(ctx, g),
         GeoRef::Snap { of, kind, at, end } => snap_point(ctx.st, of, *kind, *at, *end).or_else(|_| snap_point_ctx(ctx, of, *kind, *at, *end)),
+        GeoRef::OnCurve { of, t } => {
+            if !(0.0..=1.0).contains(t) {
+                return Err(bad("a point along a curve is 0 to 1 of the way along it"));
+            }
+            Ok(along(ctx, of, *t, false)?.0)
+        }
         GeoRef::Datum { datum } => match resolve_datum_in(ctx.doc, Some(ctx.st), datum, ctx.component)? {
             ConstructGeom::Point(p) => Ok(p),
             _ => Err(bad("the datum is not a point (pick the O of a component)")),
@@ -1041,6 +1053,11 @@ fn snap_point_ctx(ctx: &Ctx, of: &GeoRef, kind: SnapAt, at: Vec3, end: Option<us
         }
         (SnapAt::Centre, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => vec![centre(ctx, of)?],
         (SnapAt::Quadrant, GeoRef::Edge { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. }) => quadrants_of(ctx, of)?,
+        (SnapAt::OnFace, GeoRef::Face { at: face_at, name }) => {
+            let (b, fi, _) = face_of(ctx.st, *face_at, name)?;
+            let near = b.body.closest_to_point(&[fi], &[], [at.x, at.y, at.z])?.ok_or_else(|| bad("no point of the face is found"))?;
+            vec![Vec3::new(near.to[0], near.to[1], near.to[2])]
+        }
         _ => return Err(bad("a snap point is on an edge, a face or a sketch curve")),
     };
     nearest(found, at).map(|(_, p)| p).ok_or_else(|| bad("the snap point is gone"))
@@ -1482,7 +1499,45 @@ fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
 /// and the unit direction of travel there, exact on the curve itself. A picked edge runs from the
 /// end its drawn polyline starts at.
 fn along(ctx: &Ctx, g: &GeoRef, t: f64, chain: bool) -> Result<(Vec3, Vec3)> {
+    if let GeoRef::ModelCurve { feature } = g
+        && let Some(arc) = model_curve_arc(ctx, *feature)
+    {
+        return arc_at(&arc, t);
+    }
     path_at(&resolve_path(ctx, g, chain)?, t)
+}
+
+/// The point `t` (0…1) of the way along a standalone arc and its unit tangent. On a circle a
+/// fraction of the length is the same fraction of the sweep, so the point is exact by angle,
+/// with no search for the length as a spline needs.
+fn arc_at(arc: &solidcraft_sketch::WireArc, t: f64) -> Result<(Vec3, Vec3)> {
+    if !(0.0..=1.0).contains(&t) {
+        return Err(bad("a position along a curve runs from 0 to 1"));
+    }
+    let a = solidcraft_sketch::arc_sweep(arc) * t;
+    let u = arc.start - arc.center;
+    let e = arc.normal.cross(u);
+    let p = if t == 1.0 { arc.end } else { arc.center + u * a.cos() + e * a.sin() };
+    let d = (e * a.cos() - u * a.sin()).normalized().ok_or_else(|| bad("the curve has no length"))?;
+    Ok((p, d))
+}
+
+/// The point of the edge, sketch curve or standalone curve `of` under a pick at `near`, and how
+/// far along the curve it is (0…1, by length): the fraction is where `near` lies along `drawn`,
+/// the curve's drawn line (as a drawing leader on an edge keeps it, #22195), and the point is the
+/// exact curve's at that fraction.
+pub fn along_at(doc: &Document, st: &ModelState, of: &GeoRef, near: Vec3, drawn: &[Vec3]) -> Result<(f64, Vec3)> {
+    let t = kernel::polyline_fraction_at(drawn, near).ok_or_else(|| bad("the curve has no length"))?;
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    Ok((t, along(&ctx, of, t, false)?.0))
+}
+
+/// The point of face `face` nearest `near` in the model `st`, from the face's exact geometry.
+pub fn face_nearest(doc: &Document, st: &ModelState, face: &GeoRef, near: Vec3) -> Result<Vec3> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    snap_point_ctx(&ctx, face, SnapAt::OnFace, near, None)
 }
 
 /// Every quadrant point of the circle or arc `g` (an edge, sketch curve or standalone curve) in
@@ -2149,7 +2204,7 @@ impl GeoRef {
                 *end = face_axis_ends(st, of).and_then(|ends| nearest(ends, *at)).map(|(i, _)| i);
                 of.name_picks(st);
             }
-            GeoRef::Snap { of, .. } => of.name_picks(st),
+            GeoRef::Snap { of, .. } | GeoRef::OnCurve { of, .. } => of.name_picks(st),
             _ => {}
         }
     }

@@ -644,7 +644,7 @@ impl GeoRef {
         match self {
             Self::Axis { name } | Self::ConstructPoint { name } => f(Ref::FeatureName(name)),
             Self::Plane { plane } => plane.walk_feature_refs(f, depth + 1),
-            Self::Snap { of, .. } => of.walk_feature_refs(f, depth + 1),
+            Self::Snap { of, .. } | Self::OnCurve { of, .. } => of.walk_feature_refs(f, depth + 1),
             Self::PlacedEdge { body, .. } => f(Ref::Body(body)),
             Self::Point { .. }
             | Self::Datum { .. }
@@ -667,7 +667,7 @@ impl GeoRef {
         match self {
             Self::Axis { name } | Self::ConstructPoint { name } => f(Ref::FeatureName(name)),
             Self::Plane { plane } => plane.walk_feature_refs_mut(f, depth + 1),
-            Self::Snap { of, .. } => of.walk_feature_refs_mut(f, depth + 1),
+            Self::Snap { of, .. } | Self::OnCurve { of, .. } => of.walk_feature_refs_mut(f, depth + 1),
             Self::PlacedEdge { body, .. } => f(Ref::Body(body)),
             Self::Point { .. }
             | Self::Datum { .. }

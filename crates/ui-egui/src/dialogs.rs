@@ -12514,6 +12514,12 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
         Sel::Face { point, .. } => json!({"face": pt(*point)}),
         Sel::Edge { point, .. } => json!({"edge": pt(*point)}),
         // A woken point of a standalone curve has no body either: it stays on its curve.
+        Sel::Vertex { body, point }
+            if body.is_empty()
+                && let Some((_, saved)) = app.viewport.on_picks.iter().rev().find(|(p, _)| p == point) =>
+        {
+            saved.clone()
+        }
         Sel::Vertex { body, point } if body.is_empty() => match crate::snap_wake::snapped(app, *point) {
             Some((item @ Sel::ModelCurve { .. }, snap)) => snap_ref(app, item, snap)?,
             _ => json!({"point": pt(*point)}),
