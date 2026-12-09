@@ -7231,3 +7231,32 @@ fn a_loft_given_last_section_first_builds_the_same_shaped_body() {
     assert!((volume - a.0).abs() <= 1e-9 * a.0, "{volume} vs {}", a.0);
     assert_eq!(body.face_count(), a.1);
 }
+
+/// A draft's pull along a standalone 3D line follows the line. Drafting the y = 0 side of a
+/// 20 x 20 x 10 box by a about its base, the side leans in by 10 tan a at the top when the pull
+/// runs up (the wedge 20 * 10^2 tan a / 2 = 1000 tan a goes) and out when it runs down (the
+/// wedge is added). Reverse turns the pull round; redrawing the line downward does the same.
+#[test]
+fn a_draft_pull_along_a_3d_line_follows_the_line() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "B"}));
+    let line = |from: [f64; 3], to: [f64; 3]| json!({"start": {"point": from}, "end": {"point": to}, "name": "Draw"});
+    run(&mut s, "curve.line", line([30.0, 30.0, 0.0], [30.0, 30.0, 25.0]));
+    let volume = |s: &Session| solidcraft_kernel::measure(&s.model.state().body("B").unwrap().body).unwrap().volume;
+    let wedge = 1000.0 * 5.0_f64.to_radians().tan();
+    let draft = |reverse: bool| {
+        json!({"faces": [[10, 0, 5]], "angle": "5 deg", "neutral": "XY", "body": "B", "name": "D",
+               "pull": {"vector": {"method": "along", "of": {"model_curve": "Draw"}, "reverse": reverse}}})
+    };
+    run(&mut s, "solid.draft", draft(false));
+    assert!((volume(&s) - (4000.0 - wedge)).abs() < 1e-6, "{}", volume(&s));
+    run(&mut s, "timeline.redefine", json!({"feature": "D", "command": "solid.draft", "params": draft(true)}));
+    assert!((volume(&s) - (4000.0 + wedge)).abs() < 1e-6, "{}", volume(&s));
+    // The line redrawn tilted keeps its axis's sense (along orients a line as an edge), so the
+    // draft follows its new direction: a pull along the line tipped 90 degrees no longer drafts
+    // the side about the base and is refused or changes the result.
+    run(&mut s, "timeline.redefine", json!({"feature": "D", "command": "solid.draft", "params": draft(false)}));
+    run(&mut s, "timeline.redefine", json!({"feature": "Draw", "command": "curve.line", "params": line([30.0, 30.0, 0.0], [30.0, 55.0, 0.0])}));
+    let followed = s.model.state().body("B").map(|b| solidcraft_kernel::measure(&b.body).map(|m| m.volume));
+    assert!(!matches!(followed, Some(Ok(v)) if (v - (4000.0 - wedge)).abs() < 1e-6), "{followed:?}");
+}

@@ -7441,7 +7441,16 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
     let neutral = plane_param_named(s, p.get("neutral"), cmd, "neutral")?;
     let (vals, _) = s.doc.param_values();
     let pl = s.doc.resolve_plane_in(&vals, &neutral, 0, s.active_component, Some(&s.model.state()))?;
-    let pull = p.get("pull").and_then(direction3).unwrap_or_else(|| pl.normal());
+    // A pull by a vector method follows what it was picked from; it saves where it points now too.
+    let (pull, pull_vector) = match p.get("pull").filter(|v| super::vector_param::is_vector(v)) {
+        Some(v) => {
+            let def = super::vector_param::vector_param(s, v, "pull", cmd)?;
+            let now = solidcraft_doc::vector_def::resolve_now(&s.doc, &s.model.state(), s.active_component, &def)
+                .map_err(|e| bad(cmd, format!("`pull`: {e}")))?;
+            (now, Some(def))
+        }
+        None => (p.get("pull").and_then(direction3).unwrap_or_else(|| pl.normal()), None),
+    };
     add_face_feature(
         &picked,
         s,
@@ -7451,6 +7460,7 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
             angle,
             neutral,
             pull: Dir(pull),
+            pull_vector,
             body: picked.body.clone().map(BodyName),
             face_chain_rule: face_chain_rule_param(p, cmd)?,
             face_chain_between: face_chain_between_param(p, cmd)?,

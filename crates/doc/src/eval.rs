@@ -4325,6 +4325,23 @@ fn json_strings<'a>(v: &'a serde_json::Value, out: &mut std::collections::BTreeS
     }
 }
 
+/// The standalone curves `v` references (`{"type": "model_curve", "feature": id}`): by id only,
+/// so the name scan above does not find them.
+fn json_model_curves(v: &serde_json::Value, out: &mut std::collections::BTreeSet<u64>) {
+    match v {
+        serde_json::Value::Array(a) => a.iter().for_each(|x| json_model_curves(x, out)),
+        serde_json::Value::Object(o) => {
+            if o.get("type").and_then(serde_json::Value::as_str) == Some("model_curve")
+                && let Some(id) = o.get("feature").and_then(serde_json::Value::as_u64)
+            {
+                out.insert(id);
+            }
+            o.values().for_each(|x| json_model_curves(x, out));
+        }
+        _ => {}
+    }
+}
+
 /// The construction planes, axes and points feature `f` names (#6183), and those they are built
 /// on in turn, as `st` holds them (or by their definitions, for one not evaluated by then). A
 /// pattern or mirror also reads those its replayed features name. Taking any string in the
@@ -4370,6 +4387,8 @@ fn construct_digest(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature,
                 ids.insert(id.0);
             }
         });
+        // And a standalone curve a reference names by id (a draft's pull along a 3D line).
+        json_model_curves(&json, &mut ids);
         // And a coordinate system by its datum key (#14644), whatever it is called now.
         for key in &names {
             if let Some(crate::construct::DatumRef { source: crate::construct::DatumSource::Frame(id), .. }) =
@@ -25397,9 +25416,10 @@ fn replay_planned(
                     *p = *q;
                 }
             }
-            if let FeatureKind::Draft { faces, angle, neutral, pull, body, .. } = &found.kind {
+            if let FeatureKind::Draft { faces, angle, neutral, pull, pull_vector, body, .. } = &found.kind {
                 let a = val(vals, angle, Kind::Angle)?;
                 let pl = doc.resolve_plane_in(vals, neutral, 0, src.component, Some(st))?;
+                let pull = draft_pull(doc, vals, st, src.component, *pull, pull_vector.as_ref())?;
                 let picked: Vec<Vec3> = crate::plain(faces);
                 let picks = PickFrames::new(doc, st, own, src);
                 let named = |b: &ModelBody, q: Vec3| body.as_ref().is_none_or(|n| *n == b.name).then(|| box_dist(b, q));
@@ -25415,7 +25435,7 @@ fn replay_planned(
                         None => body_at(st, body, &moved)?,
                     };
                     let neutral = placed_plane(&m, &pl)?;
-                    let pull = crate::apply_vector(&m, pull.0);
+                    let pull = crate::apply_vector(&m, pull);
                     let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
                     let nb = Traced::step(kernel::draft(&mb.body, &moved, &neutral, pull, a)?, &[&mb.traced()]);
                     if let Some(slot) = st.bodies.get_mut(i) {
@@ -28296,13 +28316,14 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::Draft { faces, angle, neutral, pull, body, face_chain_rule, face_chain_between } => {
+        FeatureKind::Draft { faces, angle, neutral, pull, pull_vector, body, face_chain_rule, face_chain_between } => {
             let a = val(vals, angle, Kind::Angle)?;
             let pl = doc.resolve_plane_in(vals, neutral, 0, f.component, Some(st))?;
+            let pull = draft_pull(doc, vals, st, f.component, *pull, pull_vector.as_ref())?;
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
             let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
-            let nb = Traced::step(kernel::draft(&mb.body, &picks, &pl, pull.0, a)?, &[&mb.traced()]);
+            let nb = Traced::step(kernel::draft(&mb.body, &picks, &pl, pull, a)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
             }
@@ -30432,6 +30453,22 @@ fn unique_body_name(st: &ModelState, base: &str) -> String {
 /// it, other components' bodies where they are placed. In the root, every placement of a
 /// component (its pasted instances too) is there, where the design has it: the viewport shows
 /// the same, but for the copies a flexible occurrence of a linked subassembly has in a pose.
+/// A draft's pull direction: by its vector method as the model is now, else the direction saved
+/// with the draft.
+fn draft_pull(
+    doc: &Document,
+    vals: &BTreeMap<String, Value>,
+    st: &ModelState,
+    component: u64,
+    pull: crate::Dir,
+    vector: Option<&crate::VectorDef>,
+) -> Result<Vec3> {
+    match vector {
+        Some(v) => crate::vector_def::resolve_in(doc, vals, st, component, v),
+        None => Ok(pull.0),
+    }
+}
+
 pub(crate) fn construction_state<'a>(doc: &Document, st: &'a ModelState, comp: u64) -> Result<std::borrow::Cow<'a, ModelState>> {
     if comp == 0 && !doc.occurrences.is_empty() {
         // Where the design has each body: what is built on it must not depend on the pose a

@@ -41,6 +41,20 @@ pub enum VectorMethod {
     NormalAt { face: GeoRef, point: GeoRef },
 }
 
+impl VectorMethod {
+    /// The picks the method finds its direction from, to remap when the feature is copied.
+    pub fn refs_mut(&mut self) -> Vec<&mut GeoRef> {
+        match self {
+            VectorMethod::Axis { .. } | VectorMethod::Components { .. } => Vec::new(),
+            VectorMethod::TwoPoints { from, to } => vec![from, to],
+            VectorMethod::Along { of } => vec![of],
+            VectorMethod::Tangent { path, .. } => vec![path],
+            VectorMethod::Normal { face } => vec![face],
+            VectorMethod::NormalAt { face, point } => vec![face, point],
+        }
+    }
+}
+
 /// One of the frame's axes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FrameAxis {

@@ -2103,6 +2103,10 @@ pub enum FeatureKind {
         angle: Expr,
         neutral: PlaneRef,
         pull: Dir,
+        /// The pull by one of the shared vector methods (along a line, edge or axis, square to a
+        /// plane…), found again on each evaluation; `pull` is where it pointed when picked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull_vector: Option<crate::VectorDef>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

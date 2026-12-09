@@ -2220,6 +2220,39 @@ fn extrude_along_problem(v: &Value) -> Option<String> {
     }
 }
 
+/// Draft's `pull`: a direction `[x, y, z]`, or `{"vector": {...}}` by a shared vector method. Kept
+/// as given, for the handler, which finds the vector's picks in the design.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PullParam(pub Value);
+
+impl<'de> Deserialize<'de> for PullParam {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = Value::deserialize(d)?;
+        let problem = if crate::cmd::vector_param::is_vector(&v) {
+            vector_problem(&v, "pull")
+        } else {
+            params::direction3(&v).is_none().then(|| whole("`pull` must be a direction [x, y, z] or {\"vector\": {...}}"))
+        };
+        match problem {
+            Some(why) => Err(D::Error::custom(why)),
+            None => Ok(PullParam(v)),
+        }
+    }
+}
+
+impl JsonSchema for PullParam {
+    fn schema_name() -> Cow<'static, str> {
+        "DraftPull".into()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let direction = generator.subschema_for::<Direction3>();
+        json_schema!({
+            "description": "The pull direction: [x, y, z], or {\"vector\": {...}} by a shared vector method, found again on each rebuild.",
+            "anyOf": [direction.clone(), vector_schema(&direction)]
+        })
+    }
+}
+
 /// What is wrong with `{"vector": {...}}` as given, before anything is looked up: its method.
 pub(super) fn vector_problem(v: &Value, key: &str) -> Option<String> {
     let methods = crate::cmd::vector_param::METHODS;

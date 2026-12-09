@@ -633,7 +633,14 @@ impl crate::Feature {
             | K::SplitFace { plane, .. }
             | K::Mirror { plane, .. }
             | K::SurfaceTrim { plane, .. } => remap_plane(plane, ids, bodies, 0, placements)?,
-            K::Draft { neutral, .. } => remap_plane(neutral, ids, bodies, 0, placements)?,
+            K::Draft { neutral, pull_vector, .. } => {
+                remap_plane(neutral, ids, bodies, 0, placements)?;
+                if let Some(v) = pull_vector {
+                    for r in v.method.refs_mut() {
+                        remap_geo(r, ids, bodies, 0, placements)?;
+                    }
+                }
+            }
             K::ReplaceFace { target, .. } => remap_plane(target, ids, bodies, 0, placements)?,
             K::SurfaceExtend { up_to: Some(crate::ExtendTo::Plane(plane)), .. } => remap_plane(plane, ids, bodies, 0, placements)?,
             K::Thread { up_to: Some(crate::ThreadLimit::Plane(plane)), .. } => remap_plane(plane, ids, bodies, 0, placements)?,

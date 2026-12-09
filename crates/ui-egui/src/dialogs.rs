@@ -183,6 +183,9 @@ pub(crate) const SPLIT_TOOL_BODIES: &str = "ui.split_body.tool_bodies";
 /// What an extrude's first input picks: profiles or planar faces, or curves too when thin.
 const EXTRUDE_ACCEPT: Accept = PROFILES | PLANAR_FACES | EDGES;
 const THIN_ACCEPT: Accept = PROFILES | CURVES | EDGES;
+/// What Draft's pull direction picks: a straight edge, standalone line, sketch line or axis (along
+/// it), or a plane or flat face (along its normal).
+const DRAFT_PULL: Accept = EDGES | AXES | selection::MODEL_CURVES | selection::SKETCH_LINES | PLANES | PLANAR_FACES;
 /// What Project picks: model geometry, planes, axes, the origin, the curves and points of other
 /// sketches, and named construction points (#12075).
 const PROJECT_GEOMETRY: Accept = EDGES
@@ -218,9 +221,12 @@ crate::dialog_descriptor::dialog_descriptors! {
             spherical: bool = false => *shape == DomeShape::Spherical,
             reverse: bool = false => *reverse,
         } => json!({"height": height, "shape": if *spherical { "spherical" } else { "elliptical" }, "reverse": reverse});
-        Draft("solid.draft", "DRAFT", [("Faces", FACES, true), ("Neutral plane", PLANES | PLANAR_FACES, false)],
-            FeatureKind::Draft { angle, .. }) {
+        // A pull direction picked follows the line, edge, axis or plane on each rebuild; without
+        // one the pull is square to the neutral plane.
+        Draft("solid.draft", "DRAFT", [("Faces", FACES, true), ("Neutral plane", PLANES | PLANAR_FACES, false), ("ui.pull_direction", DRAFT_PULL, false)],
+            FeatureKind::Draft { angle, pull_vector, .. }) {
             angle: String = "5 deg".into() => shown_expr(angle, ValueKind::Angle),
+            reverse_pull: bool = false => pull_vector.as_ref().is_some_and(|v| v.reverse),
         } => json!({"angle": angle});
         // A point picked as well puts the plane through it instead of at the distance.
         OffsetPlane("construct.plane.offset", "OFFSET PLANE", [("Plane", PLANES | PLANAR_FACES, false), ("Through point", selection::VERTICES | selection::POINTS | selection::SNAP_POINTS, false)],
@@ -2351,7 +2357,7 @@ impl Dialog {
             Kind::Shell { thickness } => ("Thickness", ValueKind::Length, thickness),
             Kind::Dome { height, .. } => ("Height", ValueKind::Length, height),
             Kind::VertexChamfer { distance, .. } => ("Distance", ValueKind::Length, distance),
-            Kind::Draft { angle } => ("Angle", ValueKind::Angle, angle),
+            Kind::Draft { angle, .. } => ("Angle", ValueKind::Angle, angle),
             Kind::Dogbone(c) => ("Diameter", ValueKind::Length, &mut c.diameter),
             Kind::Hole { diameter, opts, .. } => {
                 // A thread or a bolt size sets the diameter: nothing to type on the canvas.
@@ -10221,7 +10227,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             put(&mut p, &[("distance2", distance2), ("distance3", distance3)]);
             ("solid.vertex_chamfer", p)
         }
-        Kind::Draft { .. } => {
+        Kind::Draft { reverse_pull, .. } => {
             need(0, "faces")?;
             need(1, "the neutral plane")?;
             let Some(Sel::Face { body, .. }) = sels(d, 0).first() else { return Err("select faces first".into()) };
@@ -10230,6 +10236,15 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             }
             let neutral = plane_value(s, sels(d, 1).first()).ok_or("the neutral plane must be a plane or a planar face")?;
             let mut p = json!({"body": body, "faces": face_points(0), "neutral": neutral});
+            // The pull pick read as the shared vector picker infers it: along a line, edge or
+            // axis, square to a plane or flat face.
+            if let Some(pick) = sels(d, 2).first() {
+                let mut extra = serde_json::Map::new();
+                extra.insert("vector_reverse".into(), json!(*reverse_pull));
+                if let Some(pull) = crate::vector_pick::param(app, &extra, crate::vector_pick::INFERRED, Some(pick), None)? {
+                    p["pull"] = pull;
+                }
+            }
             attach_face_chain_rule(&mut p, d);
             ("solid.draft", p)
         }
@@ -12703,6 +12718,17 @@ pub(crate) fn axis_reference_pick(s: &Session, axis: &AxisRef, profile_sketch: O
     }
 }
 
+/// The pick a draft's saved pull vector was made from, for Edit Feature: what it runs along or
+/// is square to.
+fn pull_pick(s: &Session, method: &solidcraft_engine::doc::VectorMethod) -> Option<Sel> {
+    use solidcraft_engine::doc::VectorMethod;
+    match method {
+        VectorMethod::Along { of } => saved_pick(s, of),
+        VectorMethod::Normal { face } => saved_pick(s, face),
+        _ => None,
+    }
+}
+
 /// A saved construction reference shown as the pick it stands for. Edit Feature keeps the
 /// reference itself until a new pick replaces it, so a fixed point or the origin has a pick too.
 pub(crate) fn saved_pick(s: &Session, reference: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
@@ -13272,7 +13298,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::Draft { faces, neutral, pull, face_chain_rule, face_chain_between, .. } => {
+        FeatureKind::Draft { faces, neutral, pull, pull_vector, face_chain_rule, face_chain_between, .. } => {
             let mut d = start("solid.draft")?;
             d.kind = Kind::simple_restore(&f.kind)?;
             if let Some(rule) = *face_chain_rule
@@ -13293,6 +13319,9 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 inp.items = plane_sel(s, neutral).into_iter().collect();
             }
             d.extra.insert("pull".into(), pt3(pull.0));
+            if let Some(inp) = d.inputs.get_mut(2) {
+                inp.items = pull_vector.as_ref().and_then(|v| pull_pick(s, &v.method)).into_iter().collect();
+            }
             crate::chain_between_ui::store_face_segments(&mut d.extra, face_chain_between);
             if !face_chain_between.is_empty() {
                 d.extra.insert("chain_between_on".into(), json!(true));

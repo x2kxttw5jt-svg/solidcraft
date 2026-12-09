@@ -22,7 +22,7 @@ use super::types::{
     PlaneParam, Point3, PointExpr3, ProfilesParam, ScaleFactors, SketchRef, StringList, ThinSideParam, ThreadFromPoint, ToObject, ToPoint,
     ToolFacesParam, TouchingParam, feature_common, present,
 };
-use super::types::{RevolveAxis, RevolveConventionParam, RevolveDirection, RevolveToPoint};
+use super::types::{PullParam, RevolveAxis, RevolveConventionParam, RevolveDirection, RevolveToPoint};
 use crate::params::MAX_STRING_LIST;
 
 /// Add a box primitive. Its corner or centre and its sizes are in world coordinates, also while a
@@ -2336,9 +2336,11 @@ pub struct DraftParams {
     #[serde(default, deserialize_with = "neutral_plane")]
     #[schemars(with = "PlaneParam")]
     pub neutral: Option<PlaneParam>,
-    /// The pull direction, [x, y, z]. Default: the neutral plane's normal.
+    /// The pull direction: [x, y, z], or `{"vector": {...}}` by one of the shared vector methods
+    /// (along a line, edge or axis; square to a plane…), found again on each rebuild. Default:
+    /// the neutral plane's normal.
     #[serde(default)]
-    pub pull: Option<Direction3>,
+    pub pull: Option<PullParam>,
     /// The body the faces are on, by name. Default: the body at each face.
     #[serde(default)]
     pub body: Option<String>,

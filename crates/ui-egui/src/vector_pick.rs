@@ -55,9 +55,18 @@ const VIEWED: &str = "vector_viewed";
 /// What the first pick of `method` may be; nothing for a method that takes no pick.
 pub(crate) fn first_accepts(method: usize) -> Accept {
     match method {
-        INFERRED => POINTS | selection::FACES | selection::EDGES | selection::AXES | selection::PLANES | selection::SKETCH_LINES | selection::CURVES,
+        INFERRED => {
+            POINTS
+                | selection::FACES
+                | selection::EDGES
+                | selection::AXES
+                | selection::PLANES
+                | selection::SKETCH_LINES
+                | selection::CURVES
+                | selection::MODEL_CURVES
+        }
         TWO_POINTS => POINTS,
-        ALONG => selection::AXES | selection::EDGES | selection::FACES | selection::SKETCH_LINES,
+        ALONG => selection::AXES | selection::EDGES | selection::FACES | selection::SKETCH_LINES | selection::MODEL_CURVES,
         TANGENT => selection::EDGES | selection::CURVES | selection::SKETCH_LINES,
         NORMAL => selection::FACES | selection::PLANES,
         _ => 0,
