@@ -178,6 +178,7 @@ pub fn path_chain_rule_key(extra: &serde_json::Map<String, Value>) -> &'static s
         Some("connected") => "connected",
         Some("adjacent") => "adjacent",
         Some("face_edges") => "face_edges",
+        Some("feature_curves") => "feature_curves",
         _ => "tangent",
     }
 }
@@ -237,6 +238,7 @@ fn path_chain_rule_key_str(s: &str) -> &'static str {
         "connected" => "connected",
         "adjacent" => "adjacent",
         "face_edges" => "face_edges",
+        "feature_curves" => "feature_curves",
         "single" => "single",
         _ => "tangent",
     }

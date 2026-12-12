@@ -181,5 +181,9 @@ fn lit_button(ui: &mut egui::Ui, rect: egui::Rect, icon: &str, tip: &str, lit: b
         ui.painter().rect_filled(rect, t.control_radius, t.accent_soft);
     }
     let ink = if enabled { None } else { Some(t.text_dim.gamma_multiply(0.5)) };
-    crate::ui_kit::icon_button_colored(ui, rect, icon, tip, ink).on_hover_text(tip)
+    let response = crate::ui_kit::icon_button_colored(ui, rect, icon, tip, ink);
+    if lit {
+        ui.painter().rect_stroke(rect, t.control_radius, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
+    }
+    crate::ui_kit::BackingTooltipExt::backing_on_hover_text(response, tip)
 }

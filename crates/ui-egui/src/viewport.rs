@@ -8303,7 +8303,8 @@ fn candidate_with_profile_behind(app: &SolveApp, hits: &[Hit]) -> (Option<(Hit, 
             d.candidate_on(&app.session, h, snap.as_ref())
                 .map(|s| (h.clone(), crate::dialogs_assembly::woken_pick(app, snaps, crate::dialogs_move::component_pick(app, h, s))))
         };
-        let first = hits.iter().filter(|h| snap_allowed(app, snaps, h)).find_map(take);
+        let accept = d.active_input().map_or(0, |i| i.accept);
+        let first = hits.iter().filter(|h| snap_allowed(app, snaps, h) && crate::selection_mode::dialog_allows(app, accept, h)).find_map(take);
         // A profile a body's face hides is still the profiles input's pick (`Dialog::profile_behind`),
         // when its fill is shown: a profile with Show Profile off is not taken through the face.
         let shown_profile = |h: &Hit| matches!(h, Hit::Profile { sketch, .. } if profile_fill_shown(app, *sketch));
@@ -8370,9 +8371,10 @@ pub fn candidates(app: &SolveApp, hits: &[Hit]) -> Vec<(Hit, Sel)> {
         // snap to, before Select Other caps its rows.
         let snap = d.face_snap(&app.session, hits);
         let snaps = crate::dialogs_assembly::takes_snaps(d);
+        let accept = d.active_input().map_or(0, |i| i.accept);
         return hits
             .iter()
-            .filter(|h| snap_allowed(app, snaps, h))
+            .filter(|h| snap_allowed(app, snaps, h) && crate::selection_mode::dialog_allows(app, accept, h))
             .filter_map(|h| {
                 d.candidate_on(&app.session, h, snap.as_ref())
                     .map(|s| (h.clone(), crate::dialogs_assembly::woken_pick(app, snaps, crate::dialogs_move::component_pick(app, h, s))))

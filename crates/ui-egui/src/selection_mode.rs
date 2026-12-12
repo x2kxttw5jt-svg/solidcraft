@@ -69,6 +69,25 @@ pub(crate) const SKETCH_FILTERS: [(&str, &str, bool); 5] = [
     ("constraints", "navbar.filter.constraints", false),
 ];
 
+/// What the selection filter lets a tool window's active input take (`accept`): a face, an edge
+/// or a vertex whose filter is off is passed over when the input also takes another kind that is
+/// on. An input that takes only one of the three kinds, or only kinds that are all off, keeps
+/// taking them, so the filter never leaves a tool with nothing to pick.
+pub(crate) fn dialog_allows(app: &SolveApp, accept: crate::selection::Accept, h: &Hit) -> bool {
+    use crate::selection::{EDGES, FACES, PLANAR_FACES, VERTICES};
+    let off = |k: &str| app.ui.pick_off.iter().any(|x| x == k);
+    let kinds = [("faces", accept & (FACES | PLANAR_FACES) != 0), ("edges", accept & EDGES != 0), ("vertices", accept & VERTICES != 0)];
+    if kinds.iter().filter(|(_, takes)| *takes).count() < 2 || !kinds.iter().any(|(kind, takes)| *takes && !off(kind)) {
+        return true;
+    }
+    match h {
+        Hit::Face { .. } => !off("faces"),
+        Hit::Edge { .. } => !off("edges"),
+        Hit::Vertex { .. } => !off("vertices"),
+        _ => true,
+    }
+}
+
 /// The icon of a pick filter's row, by filter id; none for an unknown id.
 pub(crate) fn filter_icon(id: &str) -> &'static str {
     match id {

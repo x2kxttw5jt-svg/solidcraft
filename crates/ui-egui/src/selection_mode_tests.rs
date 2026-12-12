@@ -313,3 +313,31 @@ fn pick_filters_count_toggle_and_reset_without_changing_the_mode() {
     super::reset_filters(&mut app);
     assert_eq!((super::filters_off(&app), app.ui.lasso_select, app.ui.pick_mode), (0, false, PickMode::Bodies));
 }
+
+/// In a tool window the filter narrows an input that takes several kinds (#P1): Fillet's Edges
+/// input takes edges and faces, so Faces off leaves it edges; an input of one kind keeps it.
+#[test]
+fn the_filter_narrows_a_tool_windows_input_of_several_kinds() {
+    use crate::selection::{EDGES, FACES, VERTICES};
+    let mut h = Harness::new();
+    stacked(&mut h);
+    let top = face(&h, "Base", true);
+    let edge = Hit::Edge { body: "Base".into(), index: 0, mid: Vec3::ZERO, point: Vec3::ZERO };
+    let allows = |h: &Harness, accept, hit: &Hit| crate::selection_mode::dialog_allows(&h.app, accept, hit);
+    h.app.ui.pick_off = vec!["faces".into()];
+    assert!(!allows(&h, EDGES | FACES, &top) && allows(&h, EDGES | FACES, &edge));
+    assert!(allows(&h, FACES, &top), "the only kind an input takes is never filtered out");
+    h.app.ui.pick_off = vec!["edges".into()];
+    assert!(allows(&h, EDGES, &edge), "an Edges-only input still takes edges");
+    assert!(!allows(&h, EDGES | FACES, &edge) && allows(&h, EDGES | FACES, &top));
+    h.app.ui.pick_off = vec!["faces".into(), "edges".into()];
+    assert!(allows(&h, EDGES | FACES, &edge) && allows(&h, EDGES | FACES, &top), "all its kinds off: the input is left as it is");
+    assert!(allows(&h, EDGES | FACES | VERTICES, &Hit::Vertex { body: "Base".into(), point: Vec3::ZERO }));
+    // Through the viewport: Fillet's Edges input with Faces off passes the face by.
+    h.app.ui.pick_off = vec!["faces".into()];
+    h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+    h.frames(2);
+    assert!(picks(&h, &top).is_none(), "a face with Faces off");
+    h.app.ui.pick_off.clear();
+    assert!(picks(&h, &top).is_some(), "the face once Faces is back on");
+}
