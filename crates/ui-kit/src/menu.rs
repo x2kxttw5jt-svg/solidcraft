@@ -138,6 +138,10 @@ pub struct Item {
     pub radio: bool,
     pub selected: bool,
     pub danger: bool,
+    /// Drawn muted while not hot (label and icon in the dim ink), such as a filter that is off,
+    /// so an off toggle stands apart from the rows that are on, not only by its missing tick.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
     pub accent: Option<String>,
     /// Additional complete control-channel handles, independent of translated labels.
     pub aliases: Vec<String>,
@@ -189,6 +193,7 @@ impl Default for Item {
             radio: false,
             selected: false,
             danger: false,
+            muted: false,
             accent: None,
             aliases: Vec::new(),
             secondary: None,
@@ -581,6 +586,8 @@ pub struct MenuItem<'a> {
     pub checked: Option<bool>,
     pub swatch: Option<Color32>,
     pub danger: bool,
+    /// See [`Item::muted`].
+    pub muted: bool,
     pub submenu: bool,
     pub radio: bool,
     pub accent: Option<&'a str>,
@@ -603,6 +610,7 @@ impl<'a> MenuItem<'a> {
             checked: None,
             swatch: None,
             danger: false,
+            muted: false,
             submenu: false,
             radio: false,
             accent: None,
@@ -625,6 +633,7 @@ impl<'a> MenuItem<'a> {
             enabled: item.enabled,
             highlighted: lit || item.selected,
             danger: item.danger || item.icon == "delete",
+            muted: item.muted,
             checked: item.checked.or_else(|| (item.shortcut == "current").then_some(true)),
             swatch: item.swatch.map(|c| Color32::from_rgb(c[0], c[1], c[2])),
             submenu: item.lazy_children || !item.children.is_empty(),
@@ -671,6 +680,8 @@ impl<'a> MenuItem<'a> {
             t.form_error
         } else if hot {
             t.form_primary
+        } else if self.muted {
+            t.form_dim
         } else {
             t.form_ink
         };
@@ -708,6 +719,7 @@ impl<'a> MenuItem<'a> {
                 Icon::Kit(name) if self.danger => icons::paint_danger(&painter, icon, name, 1.0),
                 Icon::Kit(name) if self.accent.is_some() => icons::paint_accented(&painter, icon, name, self.accent, 1.0),
                 Icon::Kit(name) if hot => icons::paint_ink(&painter, icon, name, dim),
+                Icon::Kit(name) if self.muted => icons::paint_ink(&painter, icon, name, t.form_dim),
                 plain => plain.paint_plain(&painter, icon, 1.0),
             }
         }
@@ -963,6 +975,32 @@ pub fn rename_menu(ui: &mut Ui, value: &mut String, focused: &mut bool) -> Optio
 mod tests {
     use super::*;
     use crate::test_support::{key, pointer};
+
+    /// A muted row (an off filter) draws its label in the dim ink, apart from the rows beside it.
+    #[test]
+    fn a_muted_row_draws_its_label_dimmed() {
+        let ctx = crate::test_support::context();
+        let mut on = Item::action("on", "Lit row", "");
+        on.checked = Some(true);
+        let mut off = Item::action("off", "Muted row", "");
+        off.checked = Some(false);
+        off.muted = true;
+        let items = [on, off];
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            Menu::items(ui, egui::Id::unique("muted-row-test"), &items, false);
+        });
+        output.textures_delta.clear();
+        let ink = |label: &str| {
+            output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => text.galley.job.sections.first().map(|s| s.format.color),
+                _ => None,
+            })
+        };
+        let t = Tokens::get();
+        assert_eq!(ink("Muted row"), Some(t.form_dim));
+        assert_eq!(ink("Lit row"), Some(t.form_ink));
+        assert_ne!(t.form_dim, t.form_ink);
+    }
 
     #[test]
     fn a_large_row_draws_its_label_badge_and_description_lines_at_its_own_height() {

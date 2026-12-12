@@ -514,7 +514,9 @@ fn pick_filters_row(app: &SolveApp) -> ui_kit::Item {
     let off = crate::selection_mode::filters_off(app);
     let filter = |id: &str, label: &str, indent: bool| {
         let mut row = menu_row(format!("filter:{id}"), label, crate::selection_mode::filter_icon(id), format!("nav:filter:{id}"));
-        row.checked = Some(!app.ui.pick_off.iter().any(|x| x == id));
+        let on = !app.ui.pick_off.iter().any(|x| x == id);
+        row.checked = Some(on);
+        row.muted = !on;
         row.indent = usize::from(indent);
         row
     };
@@ -722,6 +724,18 @@ mod tests {
     use crate::navigation_bar::*;
     use crate::navigation_slots::CATALOGUE;
     use serde_json::json;
+
+    /// An off filter in Pick filters is drawn muted (dim label and greyed icon), not only
+    /// without its tick, so it stands apart from the filters that are on.
+    #[test]
+    fn an_off_pick_filter_row_is_muted() {
+        let mut app = SolveApp::new(Default::default(), Default::default());
+        app.ui.pick_off = vec!["faces".into()];
+        let row = pick_filters_row(&app);
+        let filter = |id: &str| row.children.iter().find(|item| item.id == format!("filter:{id}")).unwrap();
+        assert!(filter("faces").muted && filter("faces").checked == Some(false));
+        assert!(["edges", "vertices", "sketch"].iter().all(|id| !filter(id).muted && filter(id).checked == Some(true)));
+    }
 
     #[test]
     fn default_slots_and_canvas_availability_preserve_navigation() {

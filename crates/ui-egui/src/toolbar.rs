@@ -3298,7 +3298,9 @@ fn selection_filter_items(app: &SolveApp) -> Vec<ui_kit::Item> {
             solidcraft_ui_text::tr_label(label),
             crate::selection_mode::filter_icon(filter),
         );
-        item.checked = Some(!app.ui.pick_off.iter().any(|value| value == filter));
+        let on = !app.ui.pick_off.iter().any(|value| value == filter);
+        item.checked = Some(on);
+        item.muted = !on;
         item.keep_open = true;
         items.push(item);
     }
@@ -4013,6 +4015,18 @@ mod header_report_tests {
             dispatch_command_menu(&mut app, &item, None);
             assert_eq!(app.ui.pick_mode, to);
         }
+    }
+
+    /// An off filter's row is drawn muted, not only without its tick (the Pick filters menu's
+    /// rows do the same, `navigation_bar_view::tests`).
+    #[test]
+    fn an_off_selection_filter_row_is_muted() {
+        let mut app = SolveApp::new(Default::default(), Default::default());
+        app.ui.pick_off = vec!["edges".into()];
+        let items = selection_filter_items(&app);
+        let row = |id: &str| items.iter().find(|item| item.id == format!("selection_filter:{id}")).unwrap();
+        assert!(row("edges").muted && row("edges").checked == Some(false));
+        assert!(!row("faces").muted && row("faces").checked == Some(true));
     }
 
     #[test]
