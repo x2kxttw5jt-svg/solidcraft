@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-12 21:48 UTC · T01 · PROGRESS
+Branch: grok/T01-measure-feature-window @ 5a811a8ca2
+Implementation committed: Dialog::for_command for inspect.measure_feature, ribbon command id when save_param, regression test added. Running cargo test and clippy next.
+
 ### 2026-12-12 21:22 UTC · T01 · STARTED
 Branch: grok/T01-measure-feature-window @ (not yet pushed)
 Beginning T01: wire Measure Feature toolbar/palette to open the Measure dialog with save-as-parameter, plus regression test.
