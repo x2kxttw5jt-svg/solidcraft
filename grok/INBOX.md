@@ -28,13 +28,25 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-12 23:12 UTC · T02 · PROGRESS
+Branch: grok/T02-upstream-sync @ 827c7d37d9 (+ unstaged compile fixes)
+solidcraft-engine, solidcraft-doc, and solidcraft-io now compile after fixing merge-corrupted sources (browser_find, joints, features thin-wall/file export frame, Sel/ModelCurve, preview/dialogs patches). `cargo build -p solidcraft` still fails in solidcraft-ui-egui (~70 errors, mostly curves/selection integration). Next: clear ui-egui merge fallout, then run brief checks and T02-report.
+
 ### 2026-12-12 22:45 UTC · T01 · DONE
 Branch: grok/T01-measure-feature-window @ 6a72035ada
 Ready for review. `grok/T01-report.md` on the branch. Tests and clippy passed; `cargo xtask lists` failed only on the known quarantine entry.
 
+### 2026-12-12 21:50 UTC · T02 · PROGRESS
+Branch: grok/T02-upstream-sync @ 827c7d37d9
+Merge commit is in place (ca433fbab7 + upstream 7303a6e46d). Resolved 64 conflicted files, EXEMPT and app-geometry.txt per brief. Fixing post-merge compile issues (eval DeleteFace arm, placement_reuse, Extent.along, sketch Curve fields, feature-measure deps) before the brief’s checks.
+
 ### 2026-12-12 21:48 UTC · T01 · PROGRESS
 Branch: grok/T01-measure-feature-window @ 5a811a8ca2
 Implementation committed: Dialog::for_command for inspect.measure_feature, ribbon command id when save_param, regression test added. Running cargo test and clippy next.
+
+### 2026-12-12 21:30 UTC · T02 · STARTED
+Branch: grok/T02-upstream-sync @ (creating)
+Pinned merge of claude/curves-on-3d-sketch at ca433fbab7 with upstream main at 7303a6e46d on branch grok/T02-upstream-sync.
 
 ### 2026-12-12 21:22 UTC · T01 · STARTED
 Branch: grok/T01-measure-feature-window @ (not yet pushed)
