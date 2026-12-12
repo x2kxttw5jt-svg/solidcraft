@@ -813,6 +813,9 @@ fn copy_through(sk: &mut Sketch, cs: &[usize], ps: &[usize], f: &dyn Fn(Vec2) ->
             infinite,
             spline_handle_of: cu.spline_handle_of,
             spline_control_polygon_of: cu.spline_control_polygon_of,
+            color: cu.color,
+            weight: cu.weight,
+            line_style: cu.line_style,
             cut_from: None,
         });
     }

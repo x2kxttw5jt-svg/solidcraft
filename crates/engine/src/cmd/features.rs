@@ -2436,22 +2436,16 @@ fn active_scope<'a>(s: &Session, st: &'a solidcraft_doc::ModelState) -> Vec<&'a 
 /// A thin extrude's wall from its parameters: the sketch's curves it follows (every drawn
 /// curve when none are given), its thickness and which side of them it lies on.
 pub(super) fn thin_wall_param(s: &Session, p: &Value, sketch: u64, curves: &[String], cmd: &str) -> Result<ThinWall> {
-    let st = s.model.state();
-    let ss = st.sketch(sketch).ok_or_else(|| bad(cmd, "the sketch is not evaluated"))?;
-    let mut picked = string_list(cmd, p, "curves")?;
-    if picked.is_empty() {
-        picked = curves.to_vec();
+    let mut params = match p {
+        Value::Object(m) => m.clone(),
+        _ => serde_json::Map::new(),
+    };
+    if params.get("curves").is_none_or(Value::is_null) && !curves.is_empty() {
+        params.insert("curves".into(), json!(curves));
     }
-    if picked.is_empty() {
-        picked =
-            ss.sketch.curves.iter().filter(|c| !c.construction && !c.centerline && !c.infinite && c.link.is_none()).map(|c| c.id.clone()).collect();
-    }
-    thin_wall_from_curves(s, ss, p, picked, cmd)
+    thin_param(s, &Value::Object(params), sketch, cmd, None)
 }
 
-fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str) -> Result<ThinWall> {
-    let st = s.model.state();
-    let ss = st.sketch(sketch).ok_or_else(|| bad(cmd, "the sketch is not evaluated"))?;
 /// The profiles whose outline a thin extrude walls (#29484): its `profiles`, when given. They
 /// take the place of `curves`, so the two are not given together.
 fn thin_outline(s: &Session, p: &Value, sketch: u64, cmd: &str) -> Result<Option<ProfileSel>> {
@@ -2478,10 +2472,6 @@ fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str, outline: Option<&P
         curves =
             ss.sketch.curves.iter().filter(|c| !c.construction && !c.centerline && !c.infinite && c.link.is_none()).map(|c| c.id.clone()).collect();
     }
-    thin_wall_from_curves(s, ss, p, curves, cmd)
-}
-
-fn thin_wall_from_curves(s: &Session, ss: &solidcraft_doc::SolvedSketch, p: &Value, curves: Vec<String>, cmd: &str) -> Result<ThinWall> {
     if curves.is_empty() || curves.len() > 1000 {
         return Err(bad(cmd, "a thin extrude needs 1…1000 sketch curves (`curves`)"));
     }
@@ -2504,10 +2494,6 @@ fn thin_wall_from_curves(s: &Session, ss: &solidcraft_doc::SolvedSketch, p: &Val
         (Some(_), _) => return Err(bad(cmd, "`thickness2` goes with `side: two_sides`")),
         (None, _) => {}
     }
-    let thin = ThinWall { curves, thickness, side, thickness2 };
-    thin_regions(s, ss, &thin).map_err(|e| bad(cmd, e))?;
-    Ok(thin)
-}
     let whole_curves = match p.get("whole_curves").filter(|v| !v.is_null()) {
         None => true,
         Some(v) => v.as_bool().ok_or_else(|| bad(cmd, "`whole_curves` must be true or false"))?,
@@ -2650,6 +2636,7 @@ pub(super) fn extent_param(s: &Session, p: &Value, cmd: &str) -> Result<Extent> 
         extend_to_face: extend,
         to_snapped_face: false,
         to_next: false,
+        along: None,
     })
 }
 
@@ -2923,7 +2910,7 @@ fn along_from_axis(profile: u64, axis: AxisRef, cmd: &str) -> Result<ExtrudeAlon
             ExtrudeAlong::Vector { dir: solidcraft_doc::dir_expr(d) }
         }
         AxisRef::Line { dir, .. } => ExtrudeAlong::Vector { dir: solidcraft_doc::dir_expr(dir.0) },
-        AxisRef::Construction { name } => ExtrudeAlong::Model { geo: GeoRef::Axis { name } },
+        AxisRef::Construction { feature } => ExtrudeAlong::Model { geo: GeoRef::Axis { feature } },
         AxisRef::Model { geo } => ExtrudeAlong::Model { geo },
         AxisRef::SketchLine { curve, sketch } => {
             ExtrudeAlong::Model { geo: GeoRef::SketchCurve { sketch: sketch.unwrap_or(profile), curve: curve.to_string() } }
@@ -4011,6 +3998,9 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
         setbacks,
         turn,
         tangent_chain,
+        edge_chain_rule,
+        edge_chain_options,
+        edge_chain_between: curve_chain_between_param(p, cmd)?,
         edge_radii,
         overflow,
     };
@@ -5091,13 +5081,15 @@ fn finish_pattern(
         let skips_members = match &pattern {
             solidcraft_doc::PatternKind::Rectangular { skip_members, .. }
             | solidcraft_doc::PatternKind::Circular { skip_members, .. }
-            | solidcraft_doc::PatternKind::Path { skip_members, .. } => !skip_members.is_empty(),
+            | solidcraft_doc::PatternKind::Path { skip_members, .. }
+            | solidcraft_doc::PatternKind::PointCsys { skip_members, .. } => !skip_members.is_empty(),
         };
         if is_comp_pattern && (!pattern.skips().is_empty() || skips_members) {
             let command = match &pattern {
                 solidcraft_doc::PatternKind::Rectangular { .. } => RECTANGULAR_PATTERN,
                 solidcraft_doc::PatternKind::Circular { .. } => CIRCULAR_PATTERN,
                 solidcraft_doc::PatternKind::Path { .. } => PATH_PATTERN,
+                solidcraft_doc::PatternKind::PointCsys { .. } => "pattern.point_csys",
             };
             return Err(bad(command, "skipping instances is available for features and bodies"));
         }

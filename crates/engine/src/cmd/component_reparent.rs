@@ -234,6 +234,12 @@ pub(super) fn reparent(s: &mut Session, p: &Value) -> Result<Value> {
                         skip_members
                     }
                     solidcraft_doc::PatternKind::Path { skip_members, .. } => skip_members,
+                    solidcraft_doc::PatternKind::PointCsys { locations, skip_members, .. } => {
+                        for loc in locations {
+                            nested_too_deep |= !geo_paths(loc, &mut rebase, 0);
+                        }
+                        skip_members
+                    }
                 };
                 for member in skip_members {
                     if let solidcraft_doc::PatternMemberKey::Stable(solidcraft_doc::PatternMemberIdentity::Body { path, .. }) = &mut member.2 {

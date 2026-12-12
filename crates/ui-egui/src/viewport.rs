@@ -14489,9 +14489,6 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
     }
     // The ring a part Alt-dragged in Assemble mode turns on.
     crate::occurrence_rotate::paint(app, painter, proj);
-/// Screen-space dots: the origin point, and hovered or selected body vertices.
-fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: bool) {
-    crate::snap_wake::draw(app, painter, proj);
     crate::curve_points::draw_tags(app, painter, proj);
     let t = Tokens::get();
     // An Origin point whose Browser row is under the pointer: lit like a hovered dot, and drawn

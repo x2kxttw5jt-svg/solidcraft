@@ -1639,6 +1639,13 @@ fn curve_length(ctx: &Ctx, g: &GeoRef) -> Result<f64> {
                 total += measure(e.parameters(), e.interval)?;
             }
         }
+        PathRun::SketchChain(pieces) => {
+            for piece in &pieces {
+                for (c, interval) in &piece.curves {
+                    total += measure(c, *interval)?;
+                }
+            }
+        }
     }
     Ok(total)
 }
@@ -1823,7 +1830,7 @@ pub(crate) enum PathRun<'a> {
 
 /// One sketch curve of a [`PathRun::SketchChain`] as it is walked: its record curves, whether
 /// it runs against its own direction, and its exact length.
-struct ChainCurve {
+pub(crate) struct ChainCurve {
     curves: Vec<(Curve, [f64; 2])>,
     reversed: bool,
     length: f64,
@@ -2748,8 +2755,19 @@ pub fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Valu
         GeoRef::Point { p } => Ok(json!({"type": "point", "position": p})),
         GeoRef::Plane { plane } => Ok(json!({"type": "plane", "name": measure_plane_name(st, plane)?})),
         GeoRef::World { axis } => Ok(json!({"type": "axis", "name": axis})),
-        GeoRef::Axis { name } => Ok(json!({"type": "axis", "name": name})),
-        GeoRef::ConstructPoint { name } => Ok(json!({"type": "construction_point", "name": name})),
+        GeoRef::Axis { feature } => {
+            let name = st.construct.iter().find(|c| c.feature == feature.0).map(|c| c.name.clone()).unwrap_or_else(|| format!("axis {}", feature.0));
+            Ok(json!({"type": "axis", "name": name}))
+        }
+        GeoRef::ConstructPoint { feature } => {
+            let name = st
+                .construct
+                .iter()
+                .find(|c| c.feature == feature.0)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| format!("point {}", feature.0));
+            Ok(json!({"type": "construction_point", "name": name}))
+        }
         GeoRef::SketchPoint { sketch, point } => Ok(json!({"type": "sketch_point", "sketch": sketch, "id": point})),
         GeoRef::SketchCurve { sketch, curve } => Ok(json!({"type": "sketch_curve", "sketch": sketch, "id": curve})),
         GeoRef::ModelCurve { feature } => Ok(json!({"type": "model_curve", "feature": feature})),

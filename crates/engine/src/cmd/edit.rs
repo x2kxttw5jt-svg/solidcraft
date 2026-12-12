@@ -2796,6 +2796,7 @@ fn sel_hash(x: &Sel) -> u64 {
     match x {
         Sel::Occurrence { path } => path.hash(&mut h),
         Sel::Plane { name, feature } | Sel::ConstructionPoint { name, feature } | Sel::Axis { name, feature } => (name, feature).hash(&mut h),
+        Sel::ModelCurve { name } => name.hash(&mut h),
         Sel::Body { name } | Sel::SketchPoint { id: name } | Sel::SketchMidpoint { id: name } | Sel::SketchConstraint { id: name } => {
             name.hash(&mut h)
         }

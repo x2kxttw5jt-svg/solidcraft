@@ -6731,8 +6731,9 @@ dependencies = [
 
 [[package]]
 name = "solidcraft-feature-measure"
-version = "0.58.1"
+version = "0.62.0"
 dependencies = [
+ "cad-geom",
  "cad-values",
  "serde",
  "serde_json",

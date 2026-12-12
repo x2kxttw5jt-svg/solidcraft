@@ -774,6 +774,11 @@ pub struct Extent {
     /// design saved before it (`format/v85/extrude-to-next.rs`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub to_next: bool,
+    /// Extrude along this direction instead of the profile normal. Absent: the normal, as every
+    /// extrude saved before this field. The distance is measured along the direction. A picked
+    /// edge, round face, sketch line or construction axis is found again on each rebuild.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<ExtrudeAlong>,
 }
 
 impl Extent {

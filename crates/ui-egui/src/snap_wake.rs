@@ -441,19 +441,6 @@ pub fn draw(app: &SolveApp, painter: &Painter, proj: &Proj) {
     for (at, p) in shown(app) {
         if let Some(c) = proj.to_screen(at) {
             glyph(painter, c, p.kind);
-            SnapKind::End => {
-                painter.rect(egui::Rect::from_center_size(c, egui::vec2(r * 1.6, r * 1.6)), 0.0, t.hover_edge_halo, line, egui::StrokeKind::Middle);
-            }
-            SnapKind::Quadrant => {
-                let pts = vec![c + egui::vec2(0.0, -r), c + egui::vec2(r, 0.0), c + egui::vec2(0.0, r), c + egui::vec2(-r, 0.0)];
-                painter.add(egui::Shape::convex_polygon(pts, t.hover_edge_halo, line));
-            }
-            SnapKind::Control => {
-                painter.circle(c, r * 0.8, t.hover_edge_halo, line);
-                painter.line_segment([c - egui::vec2(r * 0.55, r * 0.55), c + egui::vec2(r * 0.55, r * 0.55)], line);
-                painter.line_segment([c - egui::vec2(r * 0.55, -r * 0.55), c + egui::vec2(r * 0.55, -r * 0.55)], line);
-            }
-            SnapKind::Vertex => {}
         }
     }
 }

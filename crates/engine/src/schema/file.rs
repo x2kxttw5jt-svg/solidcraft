@@ -508,6 +508,10 @@ pub struct ExportParams {
     /// complete design, so they refuse a list.
     #[serde(default)]
     pub bodies: Option<StringList>,
+    /// Write the bodies in a coordinate system's frame (#14644), by name (`CS1`) or datum key,
+    /// not the world's. Default: none (the world). Applies to STEP, STL, 3MF and OBJ.
+    #[serde(default)]
+    pub frame: Option<String>,
     /// How closely the mesh follows curved faces (STL, OBJ, 3MF, GLB, OpenUSD, Rhino, URDF and
     /// SDF). Default: standard.
     #[serde(default)]
@@ -745,6 +749,7 @@ impl<'de> Deserialize<'de> for ExportParams {
             options: None,
             overwrite: None,
             bodies: None,
+            frame: None,
             quality: None,
             chord: None,
             objects: None,

@@ -406,16 +406,12 @@ pub enum Sel {
     /// A construction point, by feature name, and by `feature` id when it was picked (#28984).
     ConstructionPoint {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feature: Option<u64>,
     },
     /// A model curve (a line, spline or arc that belongs to no sketch), by feature name.
     ModelCurve {
         name: String,
-    },
-    /// An origin axis (X, Y, Z) or a construction axis (by feature name).
-    Axis {
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        feature: Option<u64>,
     },
     /// An origin axis (X, Y, Z) or a construction axis (by feature name). A pick of a
     /// construction axis also carries its `feature` id (#28984).

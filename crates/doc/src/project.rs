@@ -1330,7 +1330,7 @@ fn origin_axis_line(doc: &Document, name: &str, frame: Option<&(u64, crate::Mat)
         _ => {}
     }
     let datum = crate::construct::DatumRef::parse_key(name).ok_or_else(|| DocError::Unknown(format!("axis `{name}`")))?;
-    let resolved = crate::construct::resolve_datum(doc, &datum)?;
+    let resolved = crate::construct::resolve_datum(doc, None, &datum)?;
     let geom = match frame {
         Some((_, frame_mat)) => {
             let inverse = crate::mat_inverse(frame_mat).ok_or_else(|| DocError::Invalid("the sketch's frame cannot be inverted".into()))?;

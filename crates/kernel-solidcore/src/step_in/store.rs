@@ -617,6 +617,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
     };
     Ok(StepImport {
         bodies,
+        wire_curves: Vec::new(),
         tree: kept.tree,
         warnings: kept.warnings,
         report: ImportReport { checks, ..kept.report },

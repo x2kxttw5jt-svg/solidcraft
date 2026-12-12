@@ -2303,7 +2303,9 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
                         Field::toggle("preview", "Preview", &mut d.preview_enabled).with_help(tr!("ui.fillet_options_tip")),
                         Field::toggle("color_edges", "ui.fillet_color_edges", &mut app.preferences.hover_edge_lit)
                             .with_help(tr!("ui.fillet_color_edges_tip")),
-                    vec![Field::toggle("new_component", "New Component", &mut new_component), Field::toggle("keep_tools", "Keep Tools", keep_tools)],
+                        Field::toggle("new_component", "New Component", &mut new_component),
+                        Field::toggle("keep_tools", "Keep Tools", keep_tools),
+                    ],
                 )],
             );
             if before != new_component {

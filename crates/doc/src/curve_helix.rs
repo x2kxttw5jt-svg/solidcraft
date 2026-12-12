@@ -136,7 +136,7 @@ pub(crate) fn resolve_axis(ctx: &Ctx, base: &GeoRef, axis_ref: &Option<AxisRef>,
 
 fn resolve_axis_ref(ctx: &Ctx, aref: &AxisRef, base_hint: Vec3) -> Result<(Vec3, Vec3)> {
     let (origin, direction) = match aref {
-        AxisRef::Construction { name } => construction_axis_in(Some(ctx.doc), ctx.st, name, ctx.component)?,
+        AxisRef::Construction { feature } => construction_axis_in(Some(ctx.doc), ctx.st, *feature, ctx.component)?,
         AxisRef::Model { geo } => construct::coil_model_axis(ctx.st, geo)?,
         AxisRef::World { axis } => {
             let d = match axis.to_ascii_uppercase().as_str() {

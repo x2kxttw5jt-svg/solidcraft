@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 cad-values = { workspace = true }
+cad-geom = { workspace = true }
 solidcraft-geom = { workspace = true }
 solidcraft-kernel = { workspace = true }
 solidcraft-math = { workspace = true }

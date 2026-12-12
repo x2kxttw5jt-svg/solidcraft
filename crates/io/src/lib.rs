@@ -157,6 +157,7 @@ pub mod safe_zip;
 pub mod sdf;
 mod sketch2d;
 mod step_pmi;
+pub mod step_wire;
 mod svg;
 mod svg_out;
 /// Explicit development-test seams; absent from ordinary production builds.
@@ -2487,7 +2488,6 @@ pub fn export_with_parts_as_noted(
             let (bytes, notes, _) = export_step_bodies(&sel, name, meta, None, None)?;
             (bytes, notes)
         }
-        Format::Step => export_step_bodies(&sel, name, meta, None, Some(state), None, true)?,
         Format::Iges => {
             let (exact, notes) = exact_bodies(&sel, "IGES")?;
             let bs: Vec<solidcraft_kernel::ExportBody> =

@@ -486,15 +486,17 @@ impl Document {
 
     /// The names of the sketches' named driven dimensions (read-only parameters).
     fn driven_names(&self) -> impl Iterator<Item = &str> {
-        self.features
-            .iter()
-            .flat_map(|f| match &f.kind {
-                FeatureKind::Sketch { sketch, .. } => sketch.driven_dimension_params().into_iter().map(|n| n.as_str()).collect::<Vec<_>>(),
-                FeatureKind::Measure { .. } => f.param_names.first().filter(|n| !n.is_empty()).map(|n| n.as_str()).into_iter().collect(),
-                _ => Vec::new(),
-            })
-            .flatten()
-            .map(String::as_str)
+        self.features.iter().flat_map(|f| match &f.kind {
+            FeatureKind::Sketch { sketch, .. } => sketch.driven_dimension_params().into_iter().map(|n| n.as_str()).collect::<Vec<_>>(),
+            FeatureKind::Measure { .. } => f
+                .param_names
+                .first()
+                .filter(|n| !n.is_empty())
+                .map(|n| n.as_str())
+                .into_iter()
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
     }
 
     /// Give a feature's inputs parameter names (keeping existing names in place).

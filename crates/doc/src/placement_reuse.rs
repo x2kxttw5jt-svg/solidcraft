@@ -139,7 +139,18 @@ pub(super) fn local_geometry(f: &Feature, components: &HashMap<u64, u64>) -> boo
         | FeatureKind::Import { file: _, step: _, components: _, skip: _, records: _, body_index: _ }
         | FeatureKind::MeshImport { file: _, meshes: _ } => true,
         FeatureKind::Sketch { plane, sketch } => sketch.links.is_empty() && sketch.wires.is_empty() && local_plane(plane, 0),
-        FeatureKind::Extrude { sketch, profiles: _, extent, operation: Operation::NewBody, .. } => {
+        FeatureKind::Extrude {
+            sketch,
+            profiles: _,
+            extent,
+            operation: Operation::NewBody,
+            targets: _,
+            thin: _,
+            profile_body: _,
+            profile_edges: _,
+            surface: _,
+            profile_region_flip: _,
+        } => {
             let crate::Extent {
                 distance: _,
                 convention: _,
@@ -172,23 +183,15 @@ pub(super) fn local_geometry(f: &Feature, components: &HashMap<u64, u64>) -> boo
                 extend_to_face: _,
                 to_snapped_face: _,
                 to_next,
+                along,
             } = extent;
-            to.is_none()
-                && from.is_none()
-                && !through_all
-                && !through_all2
-                && to2.is_none()
-                && along_follows_only_parameters(along)
-                && components.get(&sketch.0) == Some(&f.component)
-        }
-        _ => false,
-    }
             to.is_none()
                 && from.is_none()
                 && !through_all
                 && !through_all2
                 && !to_next
                 && to2.is_none()
+                && along_follows_only_parameters(along)
                 && components.get(&sketch.0) == Some(&f.component)
         }
         _ => false,
@@ -213,9 +216,6 @@ fn along_follows_only_parameters(along: &Option<crate::ExtrudeAlong>) -> bool {
     matches!(along, None | Some(crate::ExtrudeAlong::Vector { .. }))
 }
 
-fn body_owned_by(doc: &Document, st: &ModelState, name: &str, own: u64) -> bool {
-    st.body(name).is_some_and(|b| b.component == own && doc.model_body_component(b) == own)
-}
 /// [`Document::model_body_component`] of `body`, its feature's component taken from `components`
 /// (every feature of `doc`, the first of an id as [`Document::feature`] finds it) instead of
 /// searching the timeline: [`placement_local_feature`] asks it of every body of every state.
@@ -535,6 +535,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                 to_next,
                 through_all_to_corner: _,
                 through_all_by_direction: _,
+                along,
             } = extent;
             no_attachments(f)
                 && to.is_none()
@@ -624,6 +625,9 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
             setbacks: _,
             turn: _,
             tangent_chain: _,
+            edge_chain_rule: _,
+            edge_chain_options: _,
+            edge_chain_between: _,
             edge_radii: _,
             overflow: _,
         }
@@ -1150,6 +1154,7 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         name,
         units,
         certify_geometry,
+        helix_step_fit_tolerance_mm: _,
         metadata,
         params,
         features,

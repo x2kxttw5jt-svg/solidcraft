@@ -5759,11 +5759,6 @@ fn stored_input_reference_key(d: &Dialog, index: usize) -> Option<&'static str> 
             | "construct.plane.three_points"
             | "construct.plane.perpendicular"
             | "construct.plane.square_to_line"
-            | "construct.point.along_path"
-            | "construct.coordinate_system",
-        keys,
-        ..
-    } = &d.kind
             | "construct.point.vertex"
             | "construct.point.two_edges"
             | "construct.point.three_planes"
@@ -5775,7 +5770,8 @@ fn stored_input_reference_key(d: &Dialog, index: usize) -> Option<&'static str> 
             | "construct.axis.normal_to_face"
             | "construct.axis.two_planes"
             | "construct.axis.two_points"
-            | "construct.axis.edge",
+            | "construct.axis.edge"
+            | "construct.coordinate_system",
         keys,
         ..
     } = &d.kind
@@ -10632,9 +10628,6 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 }
                 return Ok(vec![("solid.extrude".to_string(), with(edge_params))]);
             }
-            if *thin {
-                // The picked curves, and the outlines (outer and holes) of picked profiles.
-                let st = crate::open_meshing::session_world(s);
             // Areas of one sketch alone: the wall follows their outline, the pieces of the curves
             // that bound them, and the extrude keeps the areas as its pick (#29484).
             let areas = sels(d, 0).profiles();

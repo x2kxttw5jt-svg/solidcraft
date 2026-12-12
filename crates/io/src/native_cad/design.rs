@@ -465,6 +465,7 @@ impl Builder {
                 extend_to_face: false,
                 to_snapped_face: false,
                 to_next: false,
+                along: None,
             },
             operation,
             targets,
@@ -807,6 +808,9 @@ impl Builder {
                     turn: Default::default(),
                     // As the commands pick an edge: round its whole tangent chain.
                     tangent_chain: true,
+                    edge_chain_rule: None,
+                    edge_chain_options: Default::default(),
+                    edge_chain_between: Vec::new(),
                     // As a new fillet: keep the edges past a face the round is bigger than.
                     overflow: solidcraft_doc::FilletOverflow::NEW,
                 }

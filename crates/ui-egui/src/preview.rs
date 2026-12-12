@@ -1611,7 +1611,13 @@ pub(crate) fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Color
     // What the features warn of while they build: the sheet metal hardware dialog says so.
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
-    b.tapered = features().find_map(|id| p.after.tapered(id)).map(<[_]>::to_vec).unwrap_or_default();
+    b.tapered = features()
+        .find_map(|id| Some((id, result(id)?.tapered(id)?)))
+        .map(|(id, tapers)| {
+            let frame = feature_frame(&shown, &p.doc, id);
+            tapers.iter().map(|(at, taper)| (frame.as_ref().map_or(*at, |m| solidcraft_engine::doc::apply_point(m, *at)), taper.clone())).collect()
+        })
+        .unwrap_or_default();
     // The curves of a feature being edited: the same as the ones it saved (which the scene
     // leaves out as unchanged), but the view hides those while the dialog is open.
     let ids: Vec<u64> = features().collect();
@@ -1621,16 +1627,6 @@ pub(crate) fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Color
             b.scene.line(w[0].to_f32(), w[1].to_f32(), curve_color, 2.0, true);
         }
     }
-    if let Some((id, grown)) = features().find_map(|id| Some((id, p.after.grown_faces(id)?))) {
-        mark_grown(&mut b.scene, &p.model.state_before(id), grown, colors);
-        b.grown = Some(grown.clone());
-    b.tapered = features()
-        .find_map(|id| Some((id, result(id)?.tapered(id)?)))
-        .map(|(id, tapers)| {
-            let frame = feature_frame(&shown, &p.doc, id);
-            tapers.iter().map(|(at, taper)| (frame.as_ref().map_or(*at, |m| solidcraft_engine::doc::apply_point(m, *at)), taper.clone())).collect()
-        })
-        .unwrap_or_default();
     if let Some((id, grown)) = features().find_map(|id| Some((id, result(id)?.grown_faces(id)?))) {
         let before = p.model.state_before(id);
         mark_grown(&mut b.scene, &before, grown, colors, world_frame(&shown, &before, &grown.body));
@@ -1929,20 +1925,6 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
             }
         }
     }
-    // Model curves the previewed feature makes or moves (a 3D line, arc, spline, helix or
-    // intersection curve), drawn along their sampled polylines.
-    for curve in &after.model_curves {
-        if before.model_curves.iter().any(|old| old == curve) {
-            continue;
-        }
-        for w in curve.samples.windows(2) {
-            // Over the bodies, as the view draws saved curves: a curve lies on faces.
-            sc.line(w[0].to_f32(), w[1].to_f32(), added_color, 2.0, true);
-        }
-    }
-    for a in &after.bodies {
-        let am = a.mesh();
-        let old_body = before.body(&a.name);
     Built {
         interaction: None,
         scene: sc,

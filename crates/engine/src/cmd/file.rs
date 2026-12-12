@@ -4779,6 +4779,7 @@ fn export_to(
     bodies: &[String],
     parts: &[(String, Vec<String>)],
     quality: solidcraft_io::MeshOptions,
+    frame: Option<solidcraft_doc::Mat>,
     hierarchy: bool,
 ) -> Result<Value> {
     export_to_stamped(s, cmd, path, format, bodies, parts, quality, frame, hierarchy, false)
@@ -4803,6 +4804,7 @@ fn export_to_stamped(
     bodies: &[String],
     parts: &[(String, Vec<String>)],
     quality: solidcraft_io::MeshOptions,
+    frame: Option<solidcraft_doc::Mat>,
     hierarchy: bool,
     stamp: bool,
 ) -> Result<Value> {
@@ -5321,7 +5323,8 @@ fn export_step(s: &mut Session, p: &Value) -> Result<Value> {
         let (bytes, stamped) = if stamp { stamp_step(s, cmd, bytes)? } else { (bytes, None) };
         return write_export_reply(path, Format::Step, &bytes, warnings, proof_notes, stamped);
     }
-    export_to_stamped(s, cmd, path, Format::Step, &bodies, &[], solidcraft_io::MeshQuality::default().into(), true, stamp)
+    let frame = export_frame(s, p, cmd)?;
+    export_to_stamped(s, cmd, path, Format::Step, &bodies, &[], solidcraft_io::MeshQuality::default().into(), frame, true, stamp)
 }
 
 fn export_stl(s: &mut Session, p: &Value) -> Result<Value> {
@@ -5394,6 +5397,7 @@ fn export_3mf(s: &mut Session, p: &Value) -> Result<Value> {
     let path = path_arg(p, cmd)?;
     let parts = mesh_parts(s, p, cmd, Format::ThreeMf)?;
     let (bodies, quality) = (named_bodies(s, cmd, p)?, mesh_quality(p, cmd)?);
+    let frame = export_frame(s, p, cmd)?;
     if lay_on_print_faces(p, cmd, Format::ThreeMf)? {
         if frame.is_some() {
             return Err(bad(cmd, "a body laid on its print face has no frame of its own: give `frame` or `lay_on_print_faces`, not both"));
@@ -5406,7 +5410,17 @@ fn export_3mf(s: &mut Session, p: &Value) -> Result<Value> {
 fn export_obj_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_obj";
     let path = path_arg(p, cmd)?;
-    export_to(s, cmd, path, Format::Obj, &named_bodies(s, cmd, p)?, &[], mesh_quality(p, cmd)?, true)
+    export_to(
+        s,
+        cmd,
+        path,
+        Format::Obj,
+        &named_bodies(s, cmd, p)?,
+        &[],
+        mesh_quality(p, cmd)?,
+        export_frame(s, p, cmd)?,
+        true,
+    )
 }
 
 fn export_urdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
@@ -5432,7 +5446,7 @@ fn export_sdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 /// The OBJ export: the mesh file and the material library beside it, with the colours of the
 /// bodies. Every path is checked before anything is written; the library goes first and the
 /// mesh file last, so a mesh file never names a library that is not there.
-fn export_obj(s: &Session, path: &str, bodies: &[String], quality: solidcraft_io::MeshOptions) -> Result<Value> {
+fn export_obj(s: &Session, path: &str, bodies: &[String], quality: solidcraft_io::MeshOptions, frame: Option<solidcraft_doc::Mat>) -> Result<Value> {
     let mtl_path = std::path::Path::new(path).with_extension("mtl");
     let mtl_name = mtl_path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| String::from("model.mtl"));
     let files = solidcraft_io::export_obj(&in_frame(&s.doc, s.doc.painted(&*s.world_state()?), frame)?, bodies, &mtl_name, quality)?;

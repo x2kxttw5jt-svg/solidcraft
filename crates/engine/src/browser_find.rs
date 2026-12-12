@@ -226,11 +226,6 @@ impl Search {
     /// `MAX_PLACEMENTS` placements.
     pub fn complete(&self) -> bool {
         !self.incomplete && self.found.len() == self.total
-    match f.kind {
-        FeatureKind::ConstructionPoint { .. } => Sel::ConstructionPoint { name },
-        FeatureKind::ConstructionAxis { .. } => Sel::Axis { name },
-        FeatureKind::ModelCurve { .. } => Sel::ModelCurve { name },
-        _ => Sel::Plane { name },
     }
 }
 

@@ -2059,6 +2059,7 @@ impl ModelState {
             dogbones,
             tab_slots,
             mating,
+            measure_params,
             grown,
         } = self;
         ModelState {
@@ -2095,6 +2096,7 @@ impl ModelState {
             dogbones: dogbones.clone(),
             tab_slots: tab_slots.clone(),
             mating: mating.clone(),
+            measure_params: measure_params.clone(),
             grown: grown.clone(),
         }
     }
@@ -19940,6 +19942,11 @@ fn feature_tools_with_constructor(
             // middle of the profiles. The points are in this feature's component frame, so the
             // model is seen from there: a target in another, moved component where it is shown.
             let n = ss.plane.normal();
+            let along = extent
+                .along
+                .as_ref()
+                .map(|spec| resolve_extrude_along(doc, vals, st, f.component, spec, n))
+                .transpose()?;
             let tst = if extent.to.is_some() || extent.from.is_some() || extent.to2.is_some() || extent.to_next {
                 state_in_frame_pinned_to(doc, st, f.component, &extent.picked_placements)?
             } else {
@@ -20860,7 +20867,7 @@ fn feature_tools_with_constructor(
                 // Each side-two tool with the profile it stands on.
                 let mut second = Vec::new();
                 for r in &regions {
-                    let side = centered_extrude(&ss.plane, r, s_lo + off, s_hi + off, Some(&ss), thin_roles.as_ref(), CapRoles::TwoSided, None)
+                    let side = centered_extrude(&ss.plane, r, s_lo + off, s_hi + off, Some(&ss), thin_roles.as_ref(), CapRoles::TwoSided, None, None)
                         .map_err(|e| match e {
                             // An internal error keeps its class, so the evaluator retries it.
                             e @ DocError::Kernel(solidcraft_kernel::KernelError::Internal(_)) => e,
@@ -24747,7 +24754,15 @@ fn source_pattern_transforms(
             let (mut segs, normal) = match path_body {
                 Some(body) => {
                     let start = path_edges.first().map(|p| p.0).unwrap_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN));
-                    let segs = kernel::PathSeg::flattened(&edge_path_segments(st, body, path_edges, start, None)?);
+                    let segs = kernel::PathSeg::flattened(&edge_path_segments(
+                        st,
+                        body,
+                        path_edges,
+                        start,
+                        None,
+                        *path_chain_rule,
+                        *path_chain_options,
+                    )?);
                     let normal = kernel::path_plane_normal(&segs, 1e-6);
                     if *orient && normal.is_none() {
                         return Err(DocError::Invalid("copies turn with the path only along a path in one plane".into()));
@@ -27921,7 +27936,7 @@ fn replay_planned(
                     *p = *q;
                 }
             }
-            if let FeatureKind::DeleteFace { faces, body, heal, grow } = &found.kind {
+            if let FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule: _ } = &found.kind {
                 let picked: Vec<Vec3> = crate::plain(faces);
                 let picks = PickFrames::new(doc, st, own, src);
                 let named = |b: &ModelBody, q: Vec3| body.as_ref().is_none_or(|n| *n == b.name).then(|| box_dist(b, q));
@@ -29332,7 +29347,7 @@ fn extrude_to_next(
     let mut out = Vec::new();
     for (r, region) in regions.iter().enumerate() {
         let which = if regions.len() > 1 { format!("profile region {}", r + 1) } else { "the profile".to_string() };
-        for tool in centered_extrude(&ss.plane, region, start, far, Some(ss), None, CapRoles::ByHeight, None)? {
+        for tool in centered_extrude(&ss.plane, region, start, far, Some(ss), None, CapRoles::ByHeight, None, None)? {
             let refused = |why: String| Err(DocError::Invalid(why));
             match kernel::extrude_to_next(&tool.body, &kernel_bodies, along)? {
                 kernel::ToNextEnd::Stopped { body, hit, inside } => {
@@ -32818,11 +32833,20 @@ fn eval_feature_kind(
                 if !picked.contains(&fi) {
                     picked.push(fi);
                 }
-            let (left, grown) = deleted_faces(&mb, &crate::plain(faces), *heal, *grow)?;
-            st.grown_pick.remove(&f.id);
-            if let Some(grown) = grown {
-                st.grown_pick.insert(f.id, grown);
             }
+            let all = kernel::with_same_surface(&mb.body, &picked);
+            st.grown_pick.remove(&f.id);
+            let left = match (*heal, *grow) {
+                (true, true) => {
+                    let grown = kernel::delete_faces_grown(&mb.body, &all)?;
+                    if let Some(growth) = grown.growth.filter(|_| !grown.added.is_empty()) {
+                        st.grown_pick.insert(f.id, GrownFaces { body: mb.name.clone(), faces: grown.added, growth });
+                    }
+                    grown.body
+                }
+                (true, false) => kernel::delete_faces(&mb.body, &all)?,
+                (false, _) => kernel::remove_faces(&mb.body, &all)?,
+            };
             let nb = Traced::step(left, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);

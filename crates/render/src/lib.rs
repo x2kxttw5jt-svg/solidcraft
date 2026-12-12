@@ -68,6 +68,7 @@ pub use curve_display::SamplingBudget;
 pub use curve_display::SamplingQuality;
 pub use curve_display::dash_pattern;
 pub use curve_display::dash_phase;
+pub use curve_display::stroke_segments;
 pub use curve_display::sample_segment;
 pub use curve_display::sample_segment_unclipped;
 pub use curve_display::sample_segment_unclipped_within;
