@@ -213,7 +213,7 @@ fn edges_in_plane(
             continue;
         }
         let [t0, t1] = e.interval;
-        let at = |t: f64| crate::kernel::curves::curve_point(e.parameters(), t).map(Vec3::from);
+        let at = |t: f64| crate::kernel::curves::curve_point(e.parameters(), t);
         let (Some(a), Some(m), Some(b)) = (at(t0), at(0.5 * (t0 + t1)), at(t1)) else { continue };
         if [a, m, b].into_iter().any(|q| !q.is_finite() || off(q) > tol) {
             continue;
