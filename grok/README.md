@@ -9,13 +9,20 @@ It only adds files under `grok/`. It is never merged and never goes upstream.
 2. **Start your branch.** Branch from the latest `claude/curves-on-3d-sketch` on this fork, and name it `grok/T<nn>-<short-slug>`, for example `grok/T01-measure-feature-window`.
 3. **Do the work, commit and push.**
    - Make small commits with clear messages written for a newcomer.
-   - Push only your own `grok/T<nn>-...` branch.
+   - Push only your own `grok/T<nn>-...` branch, and the `grok/inbox` branch (step 4b).
    - Never push to `main`, `develop`, any `claude/*` branch or `grok/tasks`.
    - Never open a pull request against the upstream project (`tangency-labs/solidcraft`).
 4. **Add a report.** As the last commit on your branch, add `grok/T<nn>-report.md` with:
    - what you changed and why, file by file;
    - what you ran, and its results (build, tests, clippy). If you could not run something, say so plainly; do not guess the results;
    - anything you were unsure about.
+4b. **Post status to the inbox.** Add an entry to `grok/INBOX.md` on the `grok/inbox` branch, and push it:
+   - when you start (STARTED);
+   - after each big step (PROGRESS);
+   - when you need a decision (QUESTION);
+   - when you're stuck (BLOCKED);
+   - when it's ready (DONE).
+   The format is in `grok/INBOX.md`. Claude reads the inbox every hour, and answers questions in `grok/REPLIES.md` on `grok/tasks`.
 5. **Wait for the review.** Claude fetches your branch, builds and tests it, and checks it in the app.
    The verdict goes on this branch as `grok/T<nn>-review.md`:
    - **PASS:** Claude commits the work to the main branch and credits you.
