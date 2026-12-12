@@ -144,18 +144,27 @@ fn resolve_seed_edges(body: &solidcraft_kernel::Body, seeds: &[Vec3]) -> Result<
 }
 
 fn feature_curve_indices(mb: &ModelBody, seeds: &[usize]) -> Result<Vec<usize>, String> {
-    let names = crate::naming::edge_names(mb);
-    let feature = seeds.first().and_then(|&i| names.get(i)).and_then(|n| crate::persistent_name::made_by(n));
+    let made = edge_features(mb);
+    let feature = seeds.first().and_then(|&i| made.get(i).copied().flatten());
     let Some(feature) = feature else {
         return Ok(seeds.to_vec());
     };
     let mut set = std::collections::BTreeSet::from_iter(seeds.iter().copied());
-    for (i, name) in names.iter().enumerate() {
-        if crate::persistent_name::made_by(name) == Some(feature) {
-            set.insert(i);
-        }
-    }
+    set.extend(made.iter().enumerate().filter(|(_, f)| **f == Some(feature)).map(|(i, _)| i));
     Ok(set.into_iter().collect())
+}
+
+/// The feature that made each edge of `mb`, by its exact edge index: the latest of the features
+/// that made the faces it bounds (by face name), as an edge comes into being with the later of
+/// its faces: a hole's rim belongs to the hole, not to the plate whose top it cuts. `None` where
+/// no face of the edge names a feature.
+fn edge_features(mb: &ModelBody) -> Vec<Option<u64>> {
+    let faces = crate::naming::face_names(mb);
+    mb.body
+        .edge_faces_and_points()
+        .into_iter()
+        .map(|(fs, _)| fs.iter().filter_map(|&f| faces.get(f as usize).and_then(|n| crate::persistent_name::made_by(n))).max())
+        .collect()
 }
 
 #[cfg(test)]
@@ -169,7 +178,12 @@ mod tests {
         let p = Vec3::new(5.0, 0.0, 10.0);
         let i = edge_at_pick(&body, p).unwrap();
         let connected = expand_edge_indices(&body, &[p], EdgeChainRule::Connected, EdgeChainOptions::default(), true).unwrap();
-        assert_eq!(connected, vec![i], "a box corner is a branch, so connected stops on one edge");
+        assert_eq!(connected.len(), 4, "a rim edge runs on round one face's rim: {connected:?}");
+        assert!(connected.contains(&i));
+        let middles: Vec<Vec3> = connected.iter().map(|&e| edge_middle(&body, e).unwrap().unwrap()).collect();
+        let on_top = middles.iter().all(|m| (m.z - 10.0).abs() < 1e-6);
+        let on_front = middles.iter().all(|m| m.y.abs() < 1e-6);
+        assert!(on_top || on_front, "the four edges keep to one face: {middles:?}");
         let adjacent = expand_edge_indices(&body, &[p], EdgeChainRule::Adjacent, EdgeChainOptions::default(), true).unwrap();
         assert!(adjacent.contains(&i));
         assert_eq!(adjacent.len(), 5, "a rim edge yields its two endpoints and every other edge at each: {adjacent:?}");
@@ -177,5 +191,55 @@ mod tests {
         assert!(face_loop.contains(&i));
         assert_eq!(face_loop.len(), 4, "{face_loop:?}");
         assert!(edge_middle(&body, i).unwrap().is_some());
+    }
+
+    /// On a block with rounded upright corners, a top edge runs on through each rounded corner
+    /// (the least turn) round the whole top outline, and not down the corners' smooth edges.
+    #[test]
+    fn connected_runs_round_a_rounded_outline() {
+        let block = box_solid(Vec3::ZERO, Vec3::new(20.0, 10.0, 10.0)).unwrap();
+        let corners = [Vec3::new(0.0, 0.0, 5.0), Vec3::new(20.0, 0.0, 5.0), Vec3::new(20.0, 10.0, 5.0), Vec3::new(0.0, 10.0, 5.0)];
+        let body = solidcraft_kernel::fillet(&block, &corners, 2.0).unwrap();
+        let outline = expand_edge_indices(&body, &[Vec3::new(10.0, 0.0, 10.0)], EdgeChainRule::Connected, EdgeChainOptions::default(), true).unwrap();
+        assert_eq!(outline.len(), 8, "four sides and four rounds: {outline:?}");
+        for e in outline {
+            let m = edge_middle(&body, e).unwrap().unwrap();
+            assert!((m.z - 10.0).abs() < 1e-6, "edge {e} at {m:?} is not on the top outline");
+        }
+    }
+
+    /// Feature curves takes the edges of the feature that made the picked edge, by exact
+    /// topology and face names: a cut's rim gives only the cut's edges, not every edge that
+    /// touches a face of the block it cuts (all of which once read as the block's).
+    #[test]
+    fn feature_curves_takes_the_edges_of_the_feature_that_made_the_pick() {
+        use crate::{Document, Model};
+        let mut doc = Document::new("feature curves");
+        let block = doc
+            .add_feature(
+                serde_json::from_value(serde_json::json!({"type":"box","corner":["0","0","0"],"length":"20","width":"12","height":"10","operation":"new_body"})).unwrap(),
+                Some("Block"),
+            )
+            .unwrap();
+        doc.feature_mut(block).unwrap().body_names = vec!["Block".into()];
+        let cut = doc
+            .add_feature(
+                serde_json::from_value(serde_json::json!({"type":"cylinder","base":["10","6","-1"],"axis":[0.0,0.0,1.0],"radius":"3","height":"12","operation":"cut"})).unwrap(),
+                Some("Bore"),
+            )
+            .unwrap();
+        doc.feature_mut(cut).unwrap().participants = vec!["Block".into()];
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        let state = model.state();
+        let mb = state.body("Block").unwrap();
+        let count = mb.body.edge_faces_and_points().len();
+        let rule = |p: Vec3| expand_edge_chain_on_model(mb, &[p], EdgeChainRule::FeatureCurves, EdgeChainOptions::default(), false).unwrap();
+        let block_edges = rule(Vec3::new(10.0, 0.0, 10.0));
+        assert_eq!(block_edges.len(), 12, "the block's own twelve edges: {block_edges:?}");
+        assert_eq!(rule(Vec3::new(20.0, 0.0, 5.0)), block_edges, "an upright edge of the block gives the same set");
+        let rim = rule(Vec3::new(13.0, 6.0, 10.0));
+        assert!(!rim.is_empty() && rim.iter().all(|e| !block_edges.contains(e)), "the bore's rim gives only the bore's edges: {rim:?}");
+        assert_eq!(rim.len() + block_edges.len(), count, "every edge is the block's or the bore's");
     }
 }

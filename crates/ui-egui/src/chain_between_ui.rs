@@ -15,7 +15,13 @@ pub(crate) fn status_hint(d: &Dialog) -> &'static str {
     if !is_on(d) {
         return "ui.chain_between_off_tip";
     }
-    if d.extra.contains_key("chain_between_start") { "ui.chain_between_pick_end" } else { "ui.chain_between_pick_start" }
+    if d.extra.contains_key("chain_between_start") {
+        "ui.chain_between_pick_end"
+    } else if d.extra.contains_key("chain_between_no_route") {
+        "ui.chain_between_no_route"
+    } else {
+        "ui.chain_between_pick_start"
+    }
 }
 
 pub(crate) fn alt_path(d: &Dialog) -> bool {
@@ -48,6 +54,7 @@ pub(crate) fn try_pick(d: &mut Dialog, s: &Session, sel: Sel) -> bool {
     }
     let start = d.extra.get("chain_between_start");
     if start.is_none() {
+        d.extra.remove("chain_between_no_route");
         if let Ok(v) = serde_json::to_value(&sel) {
             d.extra.insert("chain_between_start".into(), v);
         }
@@ -59,11 +66,17 @@ pub(crate) fn try_pick(d: &mut Dialog, s: &Session, sel: Sel) -> bool {
         clear_pending(d);
         return true;
     };
-    if let Some(path) = build_path(s, d, &start_sel, &sel, caps) {
-        d.chain_between_preview = path.clone();
-        commit_segment(d, &start_sel, &sel, caps);
-        for item in path {
-            dialogs::push_chain_between_item(d, s, item);
+    match build_path(s, d, &start_sel, &sel, caps) {
+        Some(path) if !path.is_empty() => {
+            d.chain_between_preview = path.clone();
+            commit_segment(d, &start_sel, &sel, caps);
+            for item in path {
+                dialogs::push_chain_between_item(d, s, item);
+            }
+        }
+        // Said under the control, so a pair with no route does not just go back to Pick start.
+        _ => {
+            d.extra.insert("chain_between_no_route".into(), json!(true));
         }
     }
     clear_pending(d);

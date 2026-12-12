@@ -90,8 +90,14 @@ pub fn chain(body: &Body, at: &[Vec3]) -> Result<Chain> {
 /// order), then every edge that continues one of them within `angle` radians at a shared vertex,
 /// and so on, stopping at a branch (`solidcore_ops::tangent::curve_chain_ordered`). Unlike a
 /// blend's chain ([`crate::tangent_chain_edges`]) the faces play no part.
-/// The edges of `body` that share vertices with the seed edges, walking from each seed and
-/// stopping where a vertex has more than one unused continuation (a branch).
+/// The edges of `body` that run on from the seed edges, end to end, walking both ways from each
+/// seed. Where a vertex has one unused continuation the walk takes it. Where it has several (every
+/// corner of a solid), it takes the one that turns least from the way the walk arrives, by the
+/// edges' exact tangents at the vertex, among those on a face the chain keeps to: the arriving
+/// edge's faces at first, narrowed to the face of each such turn, so a box's rim edge gives that
+/// face's rim and a plate's top edge runs on round its rounded corners. Two equal turns onto
+/// different faces take the lower face index, once, so the chain keeps to one face; two equal
+/// turns on one face, or none on a kept face, stop the walk. It stops where it closes a loop.
 pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
     body.require_brep("an edge chain")?;
     let r = body.record();
@@ -107,16 +113,53 @@ pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usiz
     }
     let mut in_chain = std::collections::BTreeSet::new();
     let mut ordered = Vec::new();
-    let walk_from = |start_e: usize, from_v: u32, in_chain: &mut std::collections::BTreeSet<usize>, r: &solidcore_record::brep::Brep| -> Vec<usize> {
+    // The faces of an edge, each once.
+    let faces = |e: usize| -> std::collections::BTreeSet<u32> { r.edges.get(e).map(|x| x.uses.iter().map(|u| u.face).collect()).unwrap_or_default() };
+    // Walks from `start_e` out of its vertex `from_v`, keeping to the faces in `keep`.
+    let walk_from = |start_e: usize,
+                     from_v: u32,
+                     keep: &mut std::collections::BTreeSet<u32>,
+                     in_chain: &mut std::collections::BTreeSet<usize>|
+     -> Vec<usize> {
         let mut out = Vec::new();
         let mut prev_e = start_e;
         let mut v = from_v;
         while let Some(edges) = at_vertex.get(&v) {
-            let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
-            if candidates.len() != 1 {
-                break;
+            if edges.iter().any(|&e| e != prev_e && in_chain.contains(&e)) {
+                break; // the chain has closed into a loop, here or from its other leg
             }
-            let e = candidates[0];
+            let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
+            let e = match candidates.as_slice() {
+                [] => break,
+                [only] => {
+                    let shared: std::collections::BTreeSet<u32> = faces(prev_e).intersection(&faces(*only)).copied().collect();
+                    let narrowed: std::collections::BTreeSet<u32> = keep.intersection(&shared).copied().collect();
+                    if !narrowed.is_empty() {
+                        *keep = narrowed;
+                    }
+                    *only
+                }
+                many => {
+                    let Some(arriving) = crate::blend::leaving(r, prev_e, v).map(|d| d * -1.0) else { break };
+                    // (turn, face it keeps to, edge) for each continuation on a kept face.
+                    let mut turns: Vec<(f64, u32, usize)> = Vec::new();
+                    for &c in many {
+                        let Some(out_dir) = crate::blend::leaving(r, c, v) else { continue };
+                        let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).acos();
+                        let on = faces(prev_e).intersection(&faces(c)).copied().filter(|f| keep.contains(f)).min();
+                        if let (true, Some(face)) = (turn.is_finite(), on) {
+                            turns.push((turn, face, c));
+                        }
+                    }
+                    let Some(least) = turns.iter().map(|t| t.0).min_by(f64::total_cmp) else { break };
+                    let best: Vec<&(f64, u32, usize)> = turns.iter().filter(|t| t.0 - least < 1e-6).collect();
+                    let Some(face) = best.iter().map(|t| t.1).min() else { break };
+                    let on_face: Vec<usize> = best.iter().filter(|t| t.1 == face).map(|t| t.2).collect();
+                    let [e] = on_face.as_slice() else { break };
+                    keep.retain(|f| *f == face);
+                    *e
+                }
+            };
             if !in_chain.insert(e) {
                 break;
             }
@@ -132,9 +175,10 @@ pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usiz
             continue;
         }
         let Some(edge) = r.edges.get(seed) else { return Err(KernelError::Invalid("a seed edge reference".into())) };
-        let mut leg_backward = walk_from(seed, edge.vertices[0], &mut in_chain, r);
+        let mut keep = faces(seed);
+        let mut leg_backward = walk_from(seed, edge.vertices[0], &mut keep, &mut in_chain);
         leg_backward.reverse();
-        let leg_forward = walk_from(seed, edge.vertices[1], &mut in_chain, r);
+        let leg_forward = walk_from(seed, edge.vertices[1], &mut keep, &mut in_chain);
         let mut chain = leg_backward;
         chain.push(seed);
         chain.extend(leg_forward);

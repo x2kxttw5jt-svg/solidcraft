@@ -43,7 +43,9 @@ pub struct FaceChainBetween {
 /// Edge indices along the shortest walk by length from `start` to `end` under `rule`: round
 /// the face loop with `face_edges`, along the start's tangent chain with `tangent` (with
 /// `options.follow_fillet` as the tangent rule takes it), through any shared vertex with
-/// `connected` or `adjacent`. The other rules make no walk between two edges and are refused.
+/// `connected` or `adjacent`. `single` and `feature_curves` have no walk of their own, so they
+/// route as `connected` does: the picks name both ends, and the route joins them. The sheet and
+/// region boundary rules are refused.
 pub fn edge_chain_between(
     body: &solidcraft_kernel::Body,
     start: Vec3,
@@ -62,9 +64,9 @@ pub fn edge_chain_between(
             return solidcraft_kernel::face_loop_chain_between(body, start_e, end_e, alt_path).map_err(|e| e.to_string());
         }
         EdgeChainRule::Tangent => Some(crate::edge_chain::expand_edge_indices(body, &[start], rule, options, true)?),
-        EdgeChainRule::Connected | EdgeChainRule::Adjacent => None,
-        EdgeChainRule::Single | EdgeChainRule::FeatureCurves | EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => {
-            return Err("chain between needs the connected, adjacent, tangent or face edges rule".into());
+        EdgeChainRule::Connected | EdgeChainRule::Adjacent | EdgeChainRule::Single | EdgeChainRule::FeatureCurves => None,
+        EdgeChainRule::SheetBoundary | EdgeChainRule::RegionBoundary => {
+            return Err("chain between does not take the sheet or region boundary rule".into());
         }
     };
     solidcraft_kernel::chain_between_edges(body, start_e, end_e, allowed.as_deref(), alt_path).map_err(|e| e.to_string())
@@ -112,6 +114,20 @@ mod tests {
         let path = edge_chain_between(&body, p0, p1, EdgeChainRule::Connected, EdgeChainOptions::default(), false).unwrap();
         assert!(path.len() >= 2);
         assert_eq!(*path.first().unwrap(), edge_at_pick(&body, p0).unwrap());
+    }
+
+    /// Single and Feature curves have no walk of their own, so Chain between routes them as
+    /// Connected does instead of giving nothing.
+    #[test]
+    fn single_and_feature_curves_route_like_connected() {
+        let body = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+        let p0 = top_rim_pick(&body);
+        let p1 = Vec3::new(10.0, 5.0, 10.0);
+        let route = |rule| edge_chain_between(&body, p0, p1, rule, EdgeChainOptions::default(), false).unwrap();
+        let connected = route(EdgeChainRule::Connected);
+        assert_eq!(route(EdgeChainRule::Single), connected);
+        assert_eq!(route(EdgeChainRule::FeatureCurves), connected);
+        assert!(edge_chain_between(&body, p0, p1, EdgeChainRule::SheetBoundary, EdgeChainOptions::default(), false).is_err());
     }
 
     #[test]

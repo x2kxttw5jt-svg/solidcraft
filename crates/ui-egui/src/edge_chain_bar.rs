@@ -102,6 +102,7 @@ fn apply_curve_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engi
         }
         d.extra.remove("tangent_chain");
         d.extra.remove("chain_between_on");
+        d.extra.remove("chain_between_no_route");
         crate::chain_between_ui::clear_pending(d);
         d.sync_fillet_chain(session);
         d.sync_chain_pick_highlight(session);
@@ -246,6 +247,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 apply_face_segment(d, session, face_segment);
             }
             if chain_between_changed {
+                d.extra.remove("chain_between_no_route");
                 if chain_between_on {
                     d.extra.insert("chain_between_on".into(), json!(true));
                 } else {
@@ -424,6 +426,54 @@ mod tests {
         let d = h.app.dialog.as_ref().unwrap();
         assert!(!matches!(d.kind, Kind::Fillet { chain: true, .. }));
         assert!(d.extra.get("edge_chain_rule").is_none());
+    }
+
+    /// Chain between with the Single rule routes through connected edges, and a pair
+    /// with no route between them says so under the control instead of going quietly back.
+    #[test]
+    fn chain_between_with_single_routes_and_says_when_there_is_no_route() {
+        use solidcraft_engine::Sel;
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 800}));
+        h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Base"})).unwrap();
+        h.app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [80, 0, 0], "body_name": "Far"})).unwrap();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(4);
+        h.step(&json!({"widget":"single"})).unwrap();
+        h.frames(2);
+        h.step(&json!({"widget":"chain_between"})).unwrap();
+        h.frames(2);
+        let edge = |h: &Harness, body: &str, point: [f64; 3]| {
+            let world = crate::open_meshing::session_world(&h.app.session);
+            let point = solidcraft_kernel::api::record::Vec3::new(point[0], point[1], point[2]);
+            let index = solidcraft_kernel::edge_at_pick(&world.body(body).unwrap().body, point).unwrap();
+            Sel::Edge { body: body.into(), index, point }
+        };
+        let pick = |h: &mut Harness, sel: Sel| {
+            let s = &h.app.session;
+            h.app.dialog.as_mut().unwrap().pick(s, sel);
+        };
+        let (a, b) = (edge(&h, "Base", [20.0, 0.0, 20.0]), edge(&h, "Base", [40.0, 15.0, 20.0]));
+        pick(&mut h, a);
+        pick(&mut h, b);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(d.inputs[0].items.len() >= 2, "the route between two rim edges: {:?}", d.inputs[0].items);
+        assert_eq!(crate::chain_between_ui::status_hint(d), "ui.chain_between_pick_start");
+        // Two faces on different bodies have no route between them: handed to the chain-between
+        // step directly, as the input itself keeps to one body.
+        let face = |body: &str, point: [f64; 3]| Sel::Face {
+            body: body.into(),
+            index: 0,
+            point: solidcraft_kernel::api::record::Vec3::new(point[0], point[1], point[2]),
+        };
+        let s = &h.app.session;
+        let d = h.app.dialog.as_mut().unwrap();
+        assert!(crate::chain_between_ui::try_pick(d, s, face("Base", [20.0, 15.0, 20.0])));
+        assert_eq!(crate::chain_between_ui::status_hint(d), "ui.chain_between_pick_end");
+        assert!(crate::chain_between_ui::try_pick(d, s, face("Far", [82.5, 2.5, 5.0])));
+        assert_eq!(crate::chain_between_ui::status_hint(d), "ui.chain_between_no_route");
+        crate::chain_between_ui::try_pick(d, s, face("Base", [20.0, 15.0, 20.0]));
+        assert_eq!(crate::chain_between_ui::status_hint(d), "ui.chain_between_pick_end", "a new start clears the note");
     }
 
     #[test]
