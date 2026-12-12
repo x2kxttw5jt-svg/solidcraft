@@ -1032,6 +1032,8 @@ pub struct Dialog {
     pub(crate) opened: u64,
     /// What the window put in its Target Bodies by itself ([`targets::sync`]). UI state only.
     pub(crate) auto_targets: AutoTargets,
+    /// A standalone curve window's points (`curve_points`). UI state only.
+    pub(crate) curve_points: crate::curve_points::Points,
 }
 
 /// A new [`Dialog::opened`].
@@ -1422,6 +1424,7 @@ impl Dialog {
             profile_invert_sketch: None,
             auto: None,
             auto_targets: AutoTargets::default(),
+            curve_points: Default::default(),
             new_sketch: false,
             drag_undo: Default::default(),
             loft_shape: Default::default(),
@@ -3004,6 +3007,11 @@ impl Dialog {
             set_hole_placement(self, true);
         }
         if self.active_input().is_some_and(|i| i.rejects(&sel)) {
+            return;
+        }
+        if crate::curve_points::take_pick(self, &sel) {
+            self.focus = true;
+            self.error = None;
             return;
         }
         if crate::chain_between_ui::try_pick(self, s, sel.clone()) {
@@ -10523,7 +10531,13 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         Kind::Construct { command, .. } if *command == "construct.coordinate_system" => (*command, crate::coordinate_system_dialog::params(app, d)?),
         Kind::Construct { command, keys, t, chain, .. } => {
             let mut p = serde_json::Map::new();
+            // A standalone curve's points, each as its section in the window has it.
+            crate::curve_points::params(app, d, &mut p)?;
+            let points = crate::curve_points::point_keys(command);
             for (i, key) in keys.iter().enumerate() {
+                if points.contains(key) {
+                    continue;
+                }
                 let input = d.inputs.get(i).map_or("", |inp| inp.label);
                 if sels(d, i).is_empty() && d.extra.get(*key).is_none() && construct_optional(command, key) {
                     continue;
@@ -12567,7 +12581,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
 /// A snap point picked for a construction (#11228), as a reference that follows the model: a
 /// centre, middle or quadrant as `{type: snap}` on the edge, face or sketch curve that offered it, an end
 /// as the vertex or sketch point there.
-fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {
+pub(crate) fn snap_ref(app: &SolveApp, item: &Sel, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {
     use solidcraft_engine::snap::SnapKind;
     if let Sel::ModelCurve { name } = item {
         return model_curve_snap_ref(app, name, snap);

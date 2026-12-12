@@ -328,6 +328,12 @@ pub(super) fn geo(s: &Session, v: Option<&Value>, cmd: &str, what: &str) -> Resu
     geo_in(s, v, cmd, what, &s.model.state())
 }
 
+/// A reference from its JSON form, as the construction and curve commands read it: for a window
+/// that shows what a pick will save (its kind, what it is on, where it is) before it is saved.
+pub fn point_reference(s: &Session, v: &Value) -> Result<GeoRef> {
+    geo(s, Some(v), "reference", "point")
+}
+
 /// [`geo`], with its picked faces and edges named in `st`: the state the reference is found in.
 fn geo_in(s: &Session, v: Option<&Value>, cmd: &str, what: &str, st: &solidcraft_doc::ModelState) -> Result<GeoRef> {
     let v = v.ok_or_else(|| bad(cmd, format!("`{what}` is required: {REF}")))?;

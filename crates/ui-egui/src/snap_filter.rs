@@ -47,15 +47,37 @@ pub(crate) fn active(app: &SolveApp) -> bool {
     crate::model_curve_pick::active_param_key(d).is_some() && d.active_input().is_some_and(|i| i.accept & crate::selection::SNAP_POINTS != 0)
 }
 
-/// Whether point snapping is on and kind `key` is not turned off, whatever window is open.
+/// The only kind of point the point being picked takes, when its Type names one
+/// (`curve_points::only_kind`): then the grid does not apply.
+fn only(app: &SolveApp) -> Option<&'static str> {
+    app.dialog.as_ref().filter(|_| active(app)).and_then(crate::curve_points::only_kind)
+}
+
+/// Whether point snapping is on and kind `key` is not turned off, whatever window is open; in
+/// a standalone curve window whose point being picked takes one kind, whether `key` is it.
 pub(crate) fn on(app: &SolveApp, key: &str) -> bool {
+    match only(app) {
+        Some(only) => only == key,
+        None => grid_on(app, key),
+    }
+}
+
+/// [`on`] for window `d` while it is taken out of the app (a viewport click hands it on).
+pub(crate) fn on_in(app: &SolveApp, d: &crate::dialogs::Dialog, key: &str) -> bool {
+    match crate::curve_points::only_kind(d) {
+        Some(only) => only == key,
+        None => grid_on(app, key),
+    }
+}
+
+fn grid_on(app: &SolveApp, key: &str) -> bool {
     !app.preferences.curve_snap_off && !app.preferences.snap_types_off.iter().any(|k| k == key)
 }
 
 /// Whether points of kind `key` may be snapped to (always, outside a standalone curve window):
-/// point snapping is on and the kind is not turned off.
+/// point snapping is on and the kind is not turned off, or it is the one kind the point takes.
 pub(crate) fn allows(app: &SolveApp, key: &str) -> bool {
-    !active(app) || (!app.preferences.curve_snap_off && !app.preferences.snap_types_off.iter().any(|k| k == key))
+    !active(app) || on(app, key)
 }
 
 /// Whether a viewport hit stays a candidate under the filter: a woken snap point by its kind, a
@@ -117,7 +139,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             let width = cell * 3.0 + t.space_2 * 2.0;
             let (rect, _) = ui.allocate_exact_size(egui::vec2(width, cell * 0.9), egui::Sense::hover());
             let tip = solidcraft_ui_text::tr(if snapping { "ui.snap_toggle_on" } else { "ui.snap_toggle_off" });
-            let toggle = lit_button(ui, rect, "snap_toggle", &tip, snapping, true);
+            let toggle = lit_button(ui, rect, "snap_toggle", tip, snapping, true);
             crate::scenario::publish_rect("snap:toggle", rect);
             if toggle.clicked() {
                 snapping = !snapping;

@@ -319,6 +319,60 @@ pub(super) fn show(ui: &mut egui::Ui, id: &str, control: Accessory<'_>, control_
         Accessory::LabeledToggle { label, caption, value } => {
             *control_rect = Some(kit::row(ui, label, |ui| kit::checkbox(ui, caption, value)).rect);
         }
+        Accessory::IconValue { label, icon, text } => {
+            let t = solidcraft_theme::Tokens::get();
+            *control_rect = Some(
+                kit::row(ui, label, |ui| {
+                    ui.horizontal(|ui| {
+                        let (glyph, _) = ui.allocate_exact_size(egui::Vec2::splat(t.space_16), egui::Sense::hover());
+                        if !icon.is_empty() {
+                            kit::icons::paint_icon(ui.painter(), glyph, icon, 1.0);
+                        }
+                        ui.add(egui::Label::new(egui::RichText::new(text).size(t.font_label).color(t.form_ink)).truncate());
+                    })
+                })
+                .response
+                .rect,
+            );
+        }
+        Accessory::PointTable { id: table_id, columns, rows, clicked, removed, add: (add_label, add_clicked) } => {
+            let t = solidcraft_theme::Tokens::get();
+            let [number, reference] = columns.map(solidcraft_ui_text::tr_label);
+            // A window is too narrow for X, Y and Z columns: a typed point's follow its
+            // reference, in the same cell.
+            let widths = [kit::Column::new(number, 0.3), kit::Column::new(reference, 3.0).flex(), kit::Column::new("", 0.3).icon_only()];
+            kit::table_fitted(ui, table_id, &widths, "", |ui, table| {
+                table.compact();
+                table.headers(ui, |_, _| false);
+                for (k, row) in rows.iter().enumerate() {
+                    let response = table.row(ui, &format!("{table_id}:{k}"), row.selected, |cells| {
+                        cells.cell(|ui| kit::text(ui, &row.number, kit::Text::Cell));
+                        cells.cell(|ui| {
+                            if !row.icon.is_empty() {
+                                let (glyph, _) = ui.allocate_exact_size(egui::Vec2::splat(t.space_16), egui::Sense::hover());
+                                kit::icons::paint_icon(ui.painter(), glyph, row.icon, 1.0);
+                            }
+                            match &row.xyz {
+                                Some([x, y, z]) => kit::text(ui, &format!("{} · {x}, {y}, {z}", row.reference), kit::Text::Cell),
+                                None => kit::text(ui, &row.reference, kit::Text::Cell),
+                            };
+                        });
+                        cells.cell(|ui| {
+                            if row.removable && kit::bin_button(ui, solidcraft_ui_text::tr_label("Delete")).clicked() {
+                                *removed = Some(k);
+                            }
+                        });
+                    });
+                    crate::scenario::publish_target(&format!("dialog:{table_id}:{k}"), response.rect);
+                    // The cells' text sits over the row and takes its clicks: a click anywhere on it counts.
+                    let hit = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| response.rect.contains(p)));
+                    if (response.clicked() || hit) && removed.is_none() {
+                        *clicked = Some(k);
+                    }
+                }
+                *add_clicked = table.add_prompt(ui, add_label, add_label).clicked();
+            });
+        }
         Accessory::BelowNote { label, text } => {
             *control_rect = Some(kit::below_row_control(ui, label, ui.available_width(), |ui| kit::text(ui, text, kit::Text::Note(id))).rect);
         }

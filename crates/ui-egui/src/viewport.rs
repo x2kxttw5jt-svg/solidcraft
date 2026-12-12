@@ -504,6 +504,10 @@ pub struct ViewportState {
     /// Points a standalone curve window took on a curve or a face (`model_curve_pick`), with the
     /// reference each is saved as, so it keeps its place on that curve or face.
     pub on_picks: Vec<(Vec3, serde_json::Value)>,
+    /// A standalone curve window's tag for the point under the pointer, and what it was found for
+    /// (`curve_points::track_hover`).
+    pub(crate) curve_tag: Option<crate::curve_points::Tag>,
+    pub(crate) curve_tag_key: Option<crate::curve_points::HoverKey>,
     pub mouse: Option<Pos2>,
     /// The live pointer while a camera drag is captured, including outside the viewport. Unlike
     /// `mouse` (cleared when the pointer leaves), this stays valid for arcball projection, where
@@ -11302,6 +11306,8 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         ));
         crate::snap_wake::update(app, &hits, keep, hover.filter(|_| inside).map(|p| (&proj, p)));
     }
+    let snapped = cand.as_ref().and_then(|(_, sel)| sel.clone());
+    crate::curve_points::track_hover(app, &proj, hover.filter(|_| inside && !navigating), &hits, snapped.as_ref());
     // Select Other: a press held still opens the list of everything under it; while the list is
     // open its row under the pointer is what lights up. A mode lit in the navigation bar or a
     // held Space owns drags, not a still press, so only a navigation that has started cancels
@@ -13931,6 +13937,7 @@ fn origin_hidden_by_body(app: &SolveApp, proj: &Proj, feedback: Option<&egui::Co
 /// Screen-space dots: the origin point, and hovered or selected body vertices.
 fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: bool) {
     crate::snap_wake::draw(app, painter, proj);
+    crate::curve_points::draw_tags(app, painter, proj);
     let t = Tokens::get();
     // An Origin point whose Browser row is under the pointer: lit like a hovered dot, and drawn
     // for the hover only when it is hidden (#15658).

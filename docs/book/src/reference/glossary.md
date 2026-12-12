@@ -926,6 +926,19 @@ design, which then keeps a copy of its own. It is an app setting, not part of a 
 - **Elsewhere:** rule library, sheet metal style library.
 - **For translators:** "personal" as in the user's own, not private or confidential.
 
+### point type (of a model curve's point)
+
+What kind of point a model curve's point is, chosen in its section of the 3D Line, 3D Arc, 3D
+Spline or 3D Helix window: Predicted (the window guesses the kind from what is picked), Any snap
+(whatever the snap filter allows), one kind of point (End point, Middle, Center, Quadrant,
+Intersection, Control point, Existing point, On curve, On face) or Typed coordinates.
+
+- **In SolidCraft:** the window's Type list (`curve_points`); the point is saved as the
+  reference its kind makes, such as `{"type": "snap", "kind": "end"}` or `{"type": "crossing"}`.
+- **Don't use:** snap mode, inference.
+- **Elsewhere:** point type, point definition, reference type.
+- **For translators:** the kind of a point, not a font or a typed text.
+
 ### pose (of a flexible occurrence)
 
 The arrangement of the components inside one flexible occurrence of a linked subassembly.

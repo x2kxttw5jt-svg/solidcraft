@@ -1276,3 +1276,67 @@ fn curve_arc_with_a_tangent_start_continues_the_curve_clicked() {
         sk.wire_constraints.iter().any(|c| matches!(&c.kind, solidcraft_engine::sketch::WireConstraintKind::Tangent { line: l, .. } if *l == line))
     );
 }
+
+/// The 3D Line window's points: a point snapped to a curve's end says what it is (End point, on
+/// the curve, where), an unset point shows no coordinates, typing X, Y and Z makes a typed point
+/// in place of the reference, and a point that stops following its reference is saved where it
+/// is. The window's state is its own: the command gets one reference per point.
+#[test]
+fn curve_line_points_show_their_reference_and_only_set_coordinates() {
+    let mut h = crate::scenario::Harness::new();
+    let made = h.app.run("curve.line", json!({"start": {"point": [0, 0, -10]}, "end": {"point": [0, 0, 30]}, "name": "Die"})).unwrap();
+    h.frames(2);
+    let feature = h.app.session.doc.find_feature("Die").map(|f| f.id).expect("the curve was made");
+    let _ = made;
+    h.app.start("curve.line");
+    h.frames(2);
+    let top = Vec3::new(0.0, 0.0, 30.0);
+    let snap = json!({"type": "snap", "of": {"type": "model_curve", "feature": feature}, "kind": "end", "at": [0.0, 0.0, 30.0], "end": 1});
+    h.app.viewport.on_picks.push((top, snap.clone()));
+    {
+        let session = &h.app.session;
+        let d = h.app.dialog.as_mut().expect("the 3D Line window is open");
+        d.pick(session, solidcraft_engine::Sel::Vertex { body: String::new(), point: top });
+    }
+    h.frames(2);
+    let d = h.app.dialog.as_ref().expect("still open");
+    let points = crate::curve_points::inspect(d);
+    assert_eq!(points[0]["kind"], "end", "{points}");
+    assert_eq!(points[0]["type"], "predicted", "{points}");
+    assert_eq!(points[0]["objects"], json!(["Die"]), "{points}");
+    assert_eq!(points[0]["at"], json!([0.0, 0.0, 30.0]), "{points}");
+    assert_eq!(points[0]["summary"], "Predicted: End point · Die", "{points}");
+    assert_eq!(points[1]["set"], false, "{points}");
+    assert!(points[1]["at"].is_null(), "an unset point has no coordinates: {points}");
+    assert!(points[1]["picking"].as_bool().unwrap(), "the end is picked next: {points}");
+    assert!(crate::dialogs::apply_commands(&h.app, d).is_err(), "no end yet");
+
+    // Typed X, Y and Z: the end is a typed point.
+    let d = h.app.dialog.as_mut().unwrap();
+    crate::curve_points::set_typed(d, 1, Vec3::new(10.0, 0.0, 0.0));
+    h.frames(2);
+    let d = h.app.dialog.as_ref().unwrap();
+    let points = crate::curve_points::inspect(d);
+    assert_eq!(points[1]["kind"], "typed", "{points}");
+    assert_eq!(points[1]["type"], "typed", "{points}");
+    let runs = crate::dialogs::apply_commands(&h.app, d).expect("both points are set");
+    assert_eq!(runs[0].1["start"], snap, "the start follows the curve's end");
+    assert_eq!(runs[0].1["end"], json!({"point": [10.0, 0.0, 0.0]}));
+
+    // Not following its reference: saved where it is.
+    let d = h.app.dialog.as_mut().unwrap();
+    d.curve_points.slot_mut(0).unwrap().frozen = true;
+    let runs = crate::dialogs::apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
+    assert_eq!(runs[0].1["start"], json!({"point": [0.0, 0.0, 30.0]}));
+
+    // A point limited to one kind takes no other, nor a click in empty space.
+    let d = h.app.dialog.as_mut().unwrap();
+    d.curve_points.slot_mut(0).unwrap().frozen = false;
+    d.curve_points.slot_mut(0).unwrap().mode = 3;
+    d.active = 0;
+    assert_eq!(crate::curve_points::only_kind(d), Some("middle"));
+    assert!(crate::snap_filter::allows(&h.app, "middle") && !crate::snap_filter::allows(&h.app, "end"));
+    // Still so while a viewport click has the window taken out of the app.
+    let d = h.app.dialog.take().unwrap();
+    assert!(crate::snap_filter::on_in(&h.app, &d, "middle") && !crate::snap_filter::on_in(&h.app, &d, "on_curve"));
+}

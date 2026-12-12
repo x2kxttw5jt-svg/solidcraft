@@ -218,6 +218,7 @@ fn dialog_state(app: &SolveApp) -> Value {
         "error": d.error,
         "commands": runs.as_ref().ok().map(|cmds| cmds.iter().map(|(command, params)| json!({"command": command, "params": params})).collect::<Vec<_>>()),
         "waiting": runs.err(),
+        "points": crate::curve_points::inspect(d),
     })
 }
 

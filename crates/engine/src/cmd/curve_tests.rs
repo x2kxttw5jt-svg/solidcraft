@@ -458,3 +458,69 @@ fn an_intersection_round_trips() {
     assert_eq!(curves_of(&reopened, "Meet").len(), 2);
     assert!(matches!(reopened.doc.find_feature("Meet").unwrap().kind, FeatureKind::ModelCurve { def: ModelCurveDef::Intersection { .. }, .. }));
 }
+
+/// The end of the model line `name`.
+fn line_end(s: &Session, name: &str) -> cad_values::Vec3 {
+    match curves_of(s, name).first().map(|c| c.shape.clone()) {
+        Some(solidcraft_doc::curve::CurveShape::Line { b, .. }) => b,
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_point_along_a_curve_keeps_its_arc_length_or_its_fraction_from_either_end() {
+    let mut s = Session::default();
+    // A half circle of radius 10 round the origin, from +X through +Y to -X.
+    let half = |s: &mut Session, r: f64| {
+        let id = s.doc.find_feature("Half").map(|f| f.id);
+        let def = ModelCurveDef::Arc {
+            start: solidcraft_doc::construct::GeoRef::Point { p: cad_values::Vec3::new(r, 0.0, 0.0) },
+            through: solidcraft_doc::construct::GeoRef::Point { p: cad_values::Vec3::new(0.0, r, 0.0) },
+            end: solidcraft_doc::construct::GeoRef::Point { p: cad_values::Vec3::new(-r, 0.0, 0.0) },
+        };
+        match id {
+            None => {
+                run(
+                    s,
+                    "curve.arc",
+                    json!({"name": "Half", "start": point([r, 0.0, 0.0]), "through": point([0.0, r, 0.0]), "end": point([-r, 0.0, 0.0])}),
+                );
+            }
+            Some(id) => {
+                if let FeatureKind::ModelCurve { def: d, .. } = &mut s.doc_mut().feature_mut(id).unwrap().kind {
+                    *d = def;
+                }
+                s.refresh();
+            }
+        }
+    };
+    half(&mut s, 10.0);
+    let arc = s.doc.find_feature("Half").unwrap().id;
+    let on = |extra: Value| {
+        let mut v = json!({"type": "on_curve", "of": {"type": "model_curve", "feature": arc}, "t": 0.25});
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+    run(&mut s, "curve.line", json!({"name": "ByLength", "start": point([0.0, 0.0, 5.0]), "end": on(json!({"length": 10.0}))}));
+    run(&mut s, "curve.line", json!({"name": "FromEnd", "start": point([0.0, 0.0, 5.0]), "end": on(json!({"from_end": true}))}));
+    run(
+        &mut s,
+        "curve.line",
+        json!({"name": "LengthFromEnd", "start": point([0.0, 0.0, 5.0]), "end": on(json!({"length": 10.0, "from_end": true}))}),
+    );
+    run(&mut s, "curve.line", json!({"name": "PastEnd", "start": point([0.0, 0.0, 5.0]), "end": on(json!({"length": 1000.0}))}));
+    let near = |p: cad_values::Vec3, q: [f64; 3]| (p.x - q[0]).abs() < 1e-6 && (p.y - q[1]).abs() < 1e-6 && (p.z - q[2]).abs() < 1e-6;
+    // 10 mm round a radius of 10 is one radian; a quarter from the end is three quarters round.
+    let at = |r: f64, angle: f64| [r * angle.cos(), r * angle.sin(), 0.0];
+    assert!(near(line_end(&s, "ByLength"), at(10.0, 1.0)), "{:?}", line_end(&s, "ByLength"));
+    assert!(near(line_end(&s, "FromEnd"), at(10.0, 0.75 * PI)), "{:?}", line_end(&s, "FromEnd"));
+    assert!(near(line_end(&s, "LengthFromEnd"), at(10.0, PI - 1.0)), "{:?}", line_end(&s, "LengthFromEnd"));
+    assert!(near(line_end(&s, "PastEnd"), [-10.0, 0.0, 0.0]), "{:?}", line_end(&s, "PastEnd"));
+    // Twice the radius: still 10 mm round (half a radian), and still three quarters round.
+    half(&mut s, 20.0);
+    assert!(near(line_end(&s, "ByLength"), at(20.0, 0.5)), "{:?}", line_end(&s, "ByLength"));
+    assert!(near(line_end(&s, "FromEnd"), at(20.0, 0.75 * PI)), "{:?}", line_end(&s, "FromEnd"));
+    // A negative length is refused in words.
+    let refused = fail(&mut s, "curve.line", json!({"start": point([0.0, 0.0, 5.0]), "end": on(json!({"length": -1.0}))}));
+    assert!(refused.contains("0 or more"), "{refused}");
+}

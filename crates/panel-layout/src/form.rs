@@ -18,6 +18,9 @@ pub struct Field<'a> {
     /// The geometry picks this control shows, by their labels (Extent Type shows To Object). The
     /// host presents each one right under the control, not among the tool's other picks.
     pub reveals: &'a [&'a str],
+    /// Drawn in the dimmed text colour: a value the window writes itself, which typing into
+    /// changes what it means (a point's coordinates while it follows a picked object).
+    pub dimmed: bool,
 }
 
 /// The dimension of a bound expression. Hosts use the same label, value and unit semantics.
@@ -79,6 +82,8 @@ pub enum Element<'a> {
         label: &'a str,
         expanded: bool,
         reveal: bool,
+        /// Close the section this frame (the host remembers it open or closed otherwise).
+        fold: bool,
         children: Vec<Field<'a>>,
     },
     /// Expandable editor scoped to a selected reference. The field ID identifies the reference across reordering.
@@ -107,11 +112,16 @@ impl<'a> Field<'a> {
         self.enabled = enabled;
         self
     }
+    /// Draw the field's text dimmed (see [`Field::dimmed`]); it stays editable.
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
+    }
     pub fn content(id: &'a str, value: Content<'a>) -> Self {
         Self::new(id, Element::Content(value))
     }
     fn new(id: &'a str, element: Element<'a>) -> Self {
-        Self { id, element, enabled: true, help: None, target: None, reveals: &[] }
+        Self { id, element, enabled: true, help: None, target: None, reveals: &[], dimmed: false }
     }
     /// The geometry picks this control shows (see [`Field::reveals`]).
     pub fn reveals(mut self, picks: &'a [&'a str]) -> Self {
@@ -188,12 +198,19 @@ impl<'a> Field<'a> {
         Self::new(id, Element::Value(label, text))
     }
     pub fn section(id: &'a str, label: &'a str, expanded: bool, children: Vec<Self>) -> Self {
-        Self::new(id, Element::Section { label, expanded, reveal: false, children })
+        Self::new(id, Element::Section { label, expanded, reveal: false, fold: false, children })
     }
     /// Open a disclosure once when a command specifically requests its contents.
     pub fn reveal(mut self, requested: bool) -> Self {
         if let Element::Section { reveal, .. } = &mut self.element {
             *reveal = requested;
+        }
+        self
+    }
+    /// Close a [`Field::section`] this frame, as [`Field::reveal`] opens one.
+    pub fn fold(mut self, requested: bool) -> Self {
+        if let Element::Section { fold, .. } = &mut self.element {
+            *fold = requested;
         }
         self
     }
@@ -495,6 +512,25 @@ pub enum Accessory<'a> {
         label: &'a str,
         text: &'a str,
     },
+    /// A read-only value led by an icon, such as what kind of point a reference is.
+    IconValue {
+        label: &'a str,
+        icon: &'a str,
+        text: &'a str,
+    },
+    /// Points as a table, one row each: its number and what it is (an icon and words, and X, Y
+    /// and Z for a typed point). Clicking a row asks for it; a row can be removed; the last line
+    /// adds one.
+    PointTable {
+        id: &'a str,
+        /// Headings: number, reference.
+        columns: [&'a str; 2],
+        rows: Vec<PointTableRow>,
+        clicked: &'a mut Option<usize>,
+        removed: &'a mut Option<usize>,
+        /// The add line's label and whether it was clicked.
+        add: (&'a str, &'a mut bool),
+    },
     Removable {
         label: &'a str,
         summary: &'a str,
@@ -507,6 +543,17 @@ pub enum Accessory<'a> {
         count: usize,
         children: Vec<Field<'a>>,
     },
+}
+
+/// A row of [`Accessory::PointTable`].
+pub struct PointTableRow {
+    pub number: String,
+    pub icon: &'static str,
+    pub reference: String,
+    pub xyz: Option<[String; 3]>,
+    /// The row whose point is shown below the table.
+    pub selected: bool,
+    pub removable: bool,
 }
 
 /// Status, editable source text, and structured validation reports.

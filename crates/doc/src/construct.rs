@@ -89,8 +89,18 @@ pub enum GeoRef {
     },
     /// A point on an edge, sketch curve or standalone curve: the fraction `t` (0…1) of the way
     /// along it by length, found again on the curve as it is now, so it keeps its place along
-    /// the curve when the curve changes.
-    OnCurve { of: Box<GeoRef>, t: f64 },
+    /// the curve when the curve changes. With `length` (mm), the point that far along the curve
+    /// by exact arc length instead, so it keeps its distance when the curve changes length (past
+    /// the curve's end it sits at the end); `t` then records only where it was when picked.
+    /// Both are measured from the curve's start, or from its end with `from_end`.
+    OnCurve {
+        of: Box<GeoRef>,
+        t: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Option<f64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_end: bool,
+    },
     /// Where curve `a` (an edge, sketch curve or standalone curve) crosses curve or face `b`:
     /// of the points where they meet, found again from the exact geometry as it is now, the one
     /// nearest `at`, so it follows both when either changes.
@@ -620,6 +630,18 @@ fn edge_pick<'a>(st: &'a ModelState, at: Vec3, name: &Option<String>) -> Result<
     }
 }
 
+/// The body a face, edge or body corner reference lies on as the model is now, with the face's
+/// or edge's index there (for a corner, an edge that ends at it): what a window names the pick
+/// by. `None` for any other reference, or one that finds nothing.
+pub fn picked_on(st: &ModelState, g: &GeoRef) -> Option<(String, usize)> {
+    match g {
+        GeoRef::Face { at, name } => face_of(st, *at, name).ok().map(|(b, i, _)| (b.name.clone(), i)),
+        GeoRef::Edge { at, name } => edge_pick(st, *at, name).ok().map(|(b, i, _)| (b.name.clone(), i)),
+        GeoRef::Vertex { at, .. } => edge_pick(st, *at, &None).ok().map(|(b, i, _)| (b.name.clone(), i)),
+        _ => None,
+    }
+}
+
 /// The body and edge index a saved edge reference (`at`, `name`) finds, the way the feature
 /// itself finds it; `None` when it finds none. A dialog editing the feature shows this edge
 /// picked, so it lights up again (#26900).
@@ -892,12 +914,7 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
         // A round edge or face: its centre.
         GeoRef::Edge { .. } | GeoRef::Face { .. } | GeoRef::SketchCurve { .. } | GeoRef::ModelCurve { .. } => centre(ctx, g),
         GeoRef::Snap { of, kind, at, end } => snap_point(ctx.st, of, *kind, *at, *end).or_else(|_| snap_point_ctx(ctx, of, *kind, *at, *end)),
-        GeoRef::OnCurve { of, t } => {
-            if !(0.0..=1.0).contains(t) {
-                return Err(bad("a point along a curve is 0 to 1 of the way along it"));
-            }
-            Ok(along(ctx, of, *t, false)?.0)
-        }
+        GeoRef::OnCurve { of, t, length, from_end } => Ok(along(ctx, of, on_curve_fraction(ctx, of, *t, *length, *from_end)?, false)?.0),
         GeoRef::Crossing { a, b, at } => nearest(crossings_of(ctx, a, b)?, *at).map(|(_, p)| p).ok_or_else(|| bad("the curves do not meet")),
         GeoRef::Datum { datum } => match resolve_datum_in(ctx.doc, Some(ctx.st), datum, ctx.component)? {
             ConstructGeom::Point(p) => Ok(p),
@@ -1521,6 +1538,60 @@ fn along(ctx: &Ctx, g: &GeoRef, t: f64, chain: bool) -> Result<(Vec3, Vec3)> {
         return arc_at(&arc, t);
     }
     path_at(&resolve_path(ctx, g, chain)?, t)
+}
+
+/// How far along curve `of` (0…1 from its start, by length) a [`GeoRef::OnCurve`] is: `t`, or
+/// `length` mm by exact arc length (held at the end past it), measured from the start or, with
+/// `from_end`, from the end.
+fn on_curve_fraction(ctx: &Ctx, of: &GeoRef, t: f64, length: Option<f64>, from_end: bool) -> Result<f64> {
+    let t = match length {
+        Some(l) if !(l.is_finite() && l >= 0.0) => return Err(bad("a length along a curve is 0 or more")),
+        Some(l) => {
+            let total = curve_length(ctx, of)?;
+            if total > 0.0 { (l / total).min(1.0) } else { 0.0 }
+        }
+        None if !(0.0..=1.0).contains(&t) => return Err(bad("a point along a curve is 0 to 1 of the way along it")),
+        None => t,
+    };
+    Ok(if from_end { 1.0 - t } else { t })
+}
+
+/// The exact length of the edge, sketch curve or standalone curve `g`: by angle on a standalone
+/// arc, else the kernel's exact arc length of each piece (an intersection edge, which has no
+/// exact curve, along its drawn points).
+fn curve_length(ctx: &Ctx, g: &GeoRef) -> Result<f64> {
+    if let GeoRef::ModelCurve { feature } = g
+        && let Some(arc) = model_curve_arc(ctx, *feature)
+    {
+        return Ok(arc.radius * solidcraft_sketch::arc_sweep(&arc));
+    }
+    let measure = |c: &Curve, interval: [f64; 2]| {
+        kernel::curves::arc_length(c, Some(interval)).ok().filter(|l| l.is_finite() && *l >= 0.0).ok_or_else(|| bad("the curve has no length"))
+    };
+    let mut total = 0.0;
+    match resolve_path(ctx, g, false)? {
+        PathRun::Curves(curves) => {
+            for (c, interval) in &curves {
+                total += measure(c, *interval)?;
+            }
+        }
+        PathRun::Edges { b, pieces } => {
+            let record = b.body.record();
+            for piece in &pieces {
+                let e = record.edges.get(piece.edge).ok_or_else(|| bad("the edge is gone"))?;
+                total += measure(e.parameters(), e.interval)?;
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// The exact length of the curve `of` in the model `st` ([`GeoRef::OnCurve`]'s `length` runs
+/// to it).
+pub fn curve_length_now(doc: &Document, st: &ModelState, of: &GeoRef) -> Result<f64> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component: 0 };
+    curve_length(&ctx, of)
 }
 
 /// The point `t` (0…1) of the way along a standalone arc and its unit tangent. On a circle a

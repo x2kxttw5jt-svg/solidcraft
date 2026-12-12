@@ -66,6 +66,7 @@ pub mod control_switch;
 mod coordinate_system_color;
 mod coordinate_system_dialog;
 pub mod crash_ui;
+mod curve_points;
 mod curve_sketch;
 pub mod deferred;
 pub mod delete;

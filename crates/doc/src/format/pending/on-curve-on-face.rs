@@ -18,7 +18,7 @@ mod tests {
     fn on_curve_and_on_face_round_trip() {
         let on_curve = serde_json::json!({"type": "on_curve", "of": {"type": "model_curve", "feature": 4}, "t": 0.25});
         let g: GeoRef = serde_json::from_value(on_curve.clone()).unwrap();
-        assert_eq!(g, GeoRef::OnCurve { of: Box::new(GeoRef::ModelCurve { feature: 4 }), t: 0.25 });
+        assert_eq!(g, GeoRef::OnCurve { of: Box::new(GeoRef::ModelCurve { feature: 4 }), t: 0.25, length: None, from_end: false });
         assert_eq!(serde_json::to_value(&g).unwrap(), on_curve);
         let on_face = serde_json::json!({"type": "snap", "of": {"type": "face", "at": [1.0, 2.0, 3.0]}, "kind": "on_face", "at": [1.0, 2.0, 3.5]});
         let g: GeoRef = serde_json::from_value(on_face.clone()).unwrap();

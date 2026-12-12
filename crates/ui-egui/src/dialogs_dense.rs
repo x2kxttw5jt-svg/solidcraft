@@ -828,10 +828,14 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Construct { command: "construct.coordinate_system", .. }) {
         crate::coordinate_system_dialog::render_picks(app, d, host, &app.session);
-    } else if matches!(d.kind, Kind::Construct { command: "curve.helix", .. }) {
-        let range = 0..d.inputs.len();
-        picks_range(host, d, &app.session, range, PickLayout::Group);
-        crate::helix_fields::rows(d, host, &app.session);
+    } else if matches!(&d.kind, Kind::Construct { command, .. } if crate::model_curve_pick::is_curve_command(command)) {
+        // A section for each point; a helix's axis direction is a pick of its own.
+        enter |= crate::curve_points::rows(app, d, host);
+        if matches!(d.kind, Kind::Construct { command: "curve.helix", .. }) {
+            let range = 1..d.inputs.len();
+            picks_range(host, d, &app.session, range, PickLayout::Group);
+            crate::helix_fields::rows(d, host, &app.session);
+        }
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
@@ -926,9 +930,6 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             enter |= crate::dialogs_shaft_spline::rows(app, host, k, &d.inputs)
         }
         Kind::InsertDesign(f) => crate::dialogs_insert_design::rows(host, f),
-        Kind::Construct { command, .. } if crate::model_curve_pick::is_curve_command(command) => {
-            enter |= crate::model_curve_pick::rows(host, app, d);
-        }
         Kind::Sketch => {
             let edge_on = edge_on_origin_planes(&app.cam);
             if !edge_on.is_empty() {

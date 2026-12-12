@@ -115,6 +115,7 @@ pub(crate) use construct::is_model_axis;
 pub(crate) use construct::is_sketch_curve_ref;
 pub(crate) use construct::picked_plane;
 pub use construct::picked_plane_refs;
+pub use construct::point_reference;
 pub use construct_auto::construct_method;
 pub use construct_auto::construct_methods;
 pub use construct_auto::is_construct_tool;

@@ -54,7 +54,7 @@ fn render_fields<'a>(ui: &mut egui::Ui, fields: impl IntoIterator<Item = Field<'
         }
         fields
     };
-    for Field { id, mut element, help, target, enabled, .. } in fields {
+    for Field { id, mut element, help, target, enabled, dimmed, .. } in fields {
         // The kit already publishes each editor. Only look up its subrectangle when a
         // caller requests an additional target, after the editor has actually been drawn.
         let scoped = match parent {
@@ -74,6 +74,9 @@ fn render_fields<'a>(ui: &mut egui::Ui, fields: impl IntoIterator<Item = Field<'
         let row = ui.scope_builder(egui::UiBuilder::new().scope_id(host_id), |ui| {
             if !enabled {
                 ui.disable();
+            }
+            if dimmed {
+                ui.visuals_mut().override_text_color = Some(solidcraft_theme::Tokens::get().text_dim);
             }
             if let (Element::Expression { label, value, hint: "", positive: false, .. }, Some(handle)) =
                 (&mut element, target.and_then(|key| key.strip_prefix("dialog:")))
@@ -227,9 +230,9 @@ fn show(
             kit::value_row(ui, label, text);
             false
         }
-        Element::Section { label, expanded, reveal, children } => {
-            if reveal {
-                ui.ctx().data_mut(|data| data.insert_persisted(host_id, true));
+        Element::Section { label, expanded, reveal, fold, children } => {
+            if reveal || fold {
+                ui.ctx().data_mut(|data| data.insert_persisted(host_id, reveal));
             }
             kit::section_with_key(ui, host_id, label, expanded, |ui| render_fields(ui, children, scoped)).unwrap_or(false)
         }
