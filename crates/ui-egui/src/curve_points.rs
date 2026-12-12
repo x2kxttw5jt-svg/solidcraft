@@ -264,7 +264,7 @@ pub(crate) fn take_pick(d: &mut Dialog, sel: &Sel) -> bool {
 
 /// A reference from its JSON form: a saved one as it is, a short one as the command reads it.
 fn geo_of(app: &SolveApp, v: &Value) -> Option<GeoRef> {
-    serde_json::from_value::<GeoRef>(v.clone()).ok().or_else(|| solidcraft_engine::cmd::construct::point_reference(&app.session, v).ok())
+    serde_json::from_value::<GeoRef>(v.clone()).ok().or_else(|| solidcraft_engine::cmd::point_reference(&app.session, v).ok())
 }
 
 /// Where a point reference is in the model now.
@@ -288,7 +288,9 @@ fn object_name(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, g: &GeoR
             .unwrap_or_default(),
         GeoRef::Vertex { .. } => solidcraft_engine::doc::construct::picked_on(st, g).map(|(body, _)| body).unwrap_or_default(),
         GeoRef::SketchPoint { sketch: s, point: p } | GeoRef::SketchCurve { sketch: s, curve: p } => format!("{} {p}", sketch(*s)),
-        GeoRef::ConstructPoint { name } | GeoRef::Axis { name } => name.to_string(),
+        GeoRef::ConstructPoint { feature } | GeoRef::Axis { feature } => {
+            doc.feature(feature.0).map(|f| f.name.clone()).unwrap_or_else(|| feature.0.to_string())
+        }
         GeoRef::World { axis } => axis.clone(),
         GeoRef::Origin | GeoRef::Datum { .. } => tr("ui.curve_point_origin").to_string(),
         GeoRef::Snap { of, .. } | GeoRef::OnCurve { of, .. } => object_name(app, st, of),

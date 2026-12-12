@@ -7087,13 +7087,13 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
     // Coordinate systems, as the model scene draws them: a triad picked anywhere on its three
     // arms stands for the coordinate system, as its Browser row does (a plane of its name).
     let triad = origin_axis_size_at(app, Vec3::ZERO) * 1.2;
-    for (_, name, o, x, y, z) in
+    for (id, name, o, x, y, z) in
         solidcraft_engine::view::construction_frames(shown_session.get()).into_iter().filter(|f| app.session.construction_visible(&f.1))
     {
         let Some(so) = proj.to_screen(o) else { continue };
         let dd = [x, y, z].into_iter().filter_map(|d| proj.to_screen(o + d * triad)).map(|e| seg_dist(pos, so, e)).fold(so.distance(pos), f32::min);
         if dd < 6.0 && best.wants((dd, prefer_free)) {
-            best.offer((dd, prefer_free), Hit::Plane { name, point: o });
+            best.offer((dd, prefer_free), Hit::Plane { name, point: o, feature: Some(id) });
         }
     }
     // The nearest sketch or construction point: a woken point further off yields to it.
@@ -8507,6 +8507,7 @@ pub fn hit_sel(h: &Hit) -> Option<Sel> {
         Hit::Plane { name, feature, .. } => Sel::Plane { name: name.clone(), feature: *feature },
         Hit::Axis { name, feature } => Sel::Axis { name: name.clone(), feature: *feature },
         Hit::ConstructionPoint { name, feature } => Sel::ConstructionPoint { name: name.clone(), feature: *feature },
+        Hit::ModelCurve { name } => Sel::ModelCurve { name: name.clone() },
         Hit::PointCloudPoint { cloud, index, point, .. } => Sel::PointCloudPoint { cloud: *cloud, index: *index, point: *point },
         // Only the Frame Member dialog's path takes one (`dialogs_frame::end_pick`).
         Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. } => return None,
@@ -10318,6 +10319,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         }));
         let through = app.picking_plane() || app.preferences.reference_geometry_through_bodies;
         for (name, feature, q, base) in &planes {
+            let mut edge = t.origin_plane_edge;
             let (selected, hovered) = plane_state(name, *feature);
             let fill = if hovered {
                 t.origin_plane_hover
@@ -10491,7 +10493,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         for (id, name, o, x, y, z) in
             solidcraft_engine::view::construction_frames(&app.session).into_iter().filter(|f| app.session.construction_visible(&f.1))
         {
-            let on = sel.iter().any(|s| matches!(s, Sel::Plane { name: n } if *n == name));
+            let on = sel.iter().any(|s| matches!(s, Sel::Plane { name: n, .. } if *n == name));
             let (len, w) = (size * 1.2, if on { 3.5 } else { 2.5 });
             let tint = app
                 .session

@@ -53,7 +53,7 @@ impl Targets {
             .filter_map(|item| match item {
                 Sel::Body { name } => Some(json!({"body":name})),
                 Sel::Face { body, index, .. } => Some(json!({"body":body,"face":index})),
-                Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => Some(json!({"construction":name})),
+                Sel::Plane { name, .. } | Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. } => Some(json!({"construction":name})),
                 _ => None,
             })
             .chain(self.components.iter().map(|id| json!({"component":id})))
@@ -124,7 +124,7 @@ pub(super) fn targets(app: &SolveApp, step: LookStep) -> Targets {
     targets.items.retain(|item| match item {
         Sel::Body { name } => unique.insert((name.clone(), None)),
         Sel::Face { body, index, .. } => unique.insert((body.clone(), Some(*index))),
-        Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => unique.insert((name.clone(), None)),
+        Sel::Plane { name, .. } | Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. } => unique.insert((name.clone(), None)),
         _ => false,
     });
     targets.components.sort_unstable();

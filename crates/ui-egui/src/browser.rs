@@ -846,7 +846,7 @@ pub(crate) fn sketches_folder_shown(app: &SolveApp, component: u64, scope: &str)
             .iter()
             .filter(|g| g.component == component && g.folder == "sketches")
             .all(|g| !app.session.folder_hidden(&format!("{scope}/g{}", g.id)))
-        && model_feature_indices(app, component, true).into_iter().filter_map(|i| doc.features.get(i)).all(|f| sketch_visible(app, f.id))
+        && model_feature_indices(app, component, "sketches").into_iter().filter_map(|i| doc.features.get(i)).all(|f| sketch_visible(app, f.id))
 }
 
 /// Show every sketch in a Sketches folder, or hide them all when all of them show, as one undo
@@ -1773,6 +1773,12 @@ impl Lit {
                 Sel::Plane { name, .. } => Thing::Plane(name.clone()),
                 Sel::Axis { name, .. } => Thing::Axis(name.clone()),
                 Sel::ConstructionPoint { name, .. } => Thing::Point(name.clone()),
+                Sel::ModelCurve { name } => app
+                    .session
+                    .doc
+                    .find_feature(name)
+                    .map(|f| if matches!(f.kind, FeatureKind::Sketch { .. }) { Thing::Sketch(f.id) } else { Thing::Feature(f.id) })
+                    .unwrap_or_else(|| Thing::Feature(0)),
                 Sel::Occurrence { path } if !path.is_empty() => {
                     if follows {
                         paths.push(path.clone());
@@ -1796,6 +1802,7 @@ impl Lit {
             Some(Hit::Plane { name, .. }) => Some(Thing::Plane(name.clone())),
             Some(Hit::Axis { name, .. }) => Some(Thing::Axis(name.clone())),
             Some(Hit::ConstructionPoint { name, .. }) => Some(Thing::Point(name.clone())),
+            Some(Hit::ModelCurve { name }) => app.session.doc.find_feature(name).map(|f| Thing::Feature(f.id)),
             Some(Hit::PointCloudPoint { .. }) => None,
             Some(Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. }) => None,
             None => {

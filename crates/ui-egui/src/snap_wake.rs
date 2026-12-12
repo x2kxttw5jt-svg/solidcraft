@@ -469,6 +469,9 @@ pub(crate) fn glyph(painter: &Painter, c: Pos2, kind: SnapKind) {
             painter.rect(egui::Rect::from_center_size(c, egui::vec2(r * 1.6, r * 1.6)), 0.0, t.hover_edge_halo, line, egui::StrokeKind::Middle);
         }
         SnapKind::Vertex => {}
+        SnapKind::Quadrant | SnapKind::Control => {
+            painter.circle(c, r, t.hover_edge_halo, line);
+        }
     }
 }
 

@@ -265,7 +265,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             Sel::Face { body, index, .. } => state
                 .body(body)
                 .and_then(|b| app.session.doc.face_colors(b).into_iter().find(|(i, _)| i == index).map(|(_, look)| look).or_else(|| body_look(b))),
-            Sel::Plane { name } | Sel::Axis { name } | Sel::ConstructionPoint { name } => {
+            Sel::Plane { name, .. } | Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. } => {
                 app.session.doc.appearances.construction.get(name).map(solidcraft_engine::doc::appearance::construction_primary_look)
             }
             _ => None,
@@ -419,10 +419,10 @@ fn reference_lists(targets: &[Sel], session: &solidcraft_engine::Session) -> (Ve
     let mut coordinate_systems = Vec::new();
     for x in targets {
         match x {
-            Sel::Plane { name } if coordinate_system_feature(session, name) => coordinate_systems.push(name.clone()),
-            Sel::Plane { name } => planes.push(name.clone()),
-            Sel::Axis { name } => axes.push(name.clone()),
-            Sel::ConstructionPoint { name } => points.push(name.clone()),
+            Sel::Plane { name, .. } if coordinate_system_feature(session, name) => coordinate_systems.push(name.clone()),
+            Sel::Plane { name, .. } => planes.push(name.clone()),
+            Sel::Axis { name, .. } => axes.push(name.clone()),
+            Sel::ConstructionPoint { name, .. } => points.push(name.clone()),
             Sel::Feature { id } => {
                 if let Some(f) = session.doc.feature(*id)
                     && matches!(f.kind, FeatureKind::CoordinateSystem { .. })
@@ -863,7 +863,7 @@ fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: 
 
 /// The dialog's rows (after the Objects input); applies drops and Apply at once, and previews a
 /// changed look on the picked objects.
-pub(crate) fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &[SelInput]) -> bool {
+pub(crate) fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput]) -> bool {
     let before = look_state(k);
     if k.curves {
         return curve_rows(app, host, k, inputs, &before);

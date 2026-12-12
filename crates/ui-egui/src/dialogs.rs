@@ -1784,27 +1784,7 @@ impl Dialog {
                 },
                 vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
-            "inspect.measure" => Dialog::new(
-                Kind::Measure { dual_units: false, spacing: false, result: None, of: Vec::new(), at: None, show: None, labels: Default::default() },
-                vec![SelInput::new(
-                    "Items",
-                    FACES
-                        | EDGES
-                        | selection::VERTICES
-                        | CURVES
-                        | selection::POINTS
-                        | PROFILES
-                        | selection::SKETCH_LINES
-                        | selection::EXTERNAL_POINTS
-                        | PLANES
-                        | AXES
-                        | selection::CONSTRUCTION_POINTS
-                        | selection::ORIGIN
-                        | selection::SNAP_POINTS
-                        | selection::CLOUD_POINTS,
-                    true,
-                )],
-            ),
+            "inspect.measure" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
                     count: "3".into(),
@@ -3603,7 +3583,7 @@ impl Dialog {
         }
         let mut accepted = false;
         for x in sels {
-            if self.inputs.get(active).is_some_and(|inp| inp.rejects(&x)) {
+            if self.inputs.get(self.active).is_some_and(|inp| inp.rejects(&x)) {
                 continue;
             }
             if takes_components {
@@ -3614,7 +3594,7 @@ impl Dialog {
                 };
                 if let Some(occ) = occ {
                     accepted = true;
-                    if let Some(inp) = self.inputs.get_mut(active)
+                    if let Some(inp) = self.inputs.get_mut(self.active)
                         && !inp.items.contains(&occ)
                     {
                         inp.items.push(occ);
@@ -3627,7 +3607,7 @@ impl Dialog {
                 accepted = true;
                 continue;
             }
-            let Some(inp) = self.inputs.get_mut(active) else { return };
+            let Some(inp) = self.inputs.get_mut(self.active) else { return };
             if !fits(inp.accept, &x) {
                 continue;
             }
@@ -5728,6 +5708,7 @@ pub(crate) fn selection_label(s: &Session, names: crate::prefs::OriginPlaneNames
                 _ => crate::snap_wake::label(*point),
             }
         }
+        Sel::ModelCurve { name } => s.doc.find_feature(name).map(|f| f.name.clone()).unwrap_or_else(|| name.clone()),
     }
 }
 
@@ -9801,7 +9782,7 @@ fn kept_edge_radii(d: &Dialog, radius: &str, lone_edges: bool, edges: &Value) ->
     Some(Value::Array(radii.collect()))
 }
 
-fn edges_by_body(s: &Session, picks: &[Sel]) -> Vec<(String, Vec<Vec3>)> {
+fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str) -> Vec<(String, Vec<Vec3>)> {
     let st = crate::open_meshing::session_world(s);
     let mut groups: Vec<(String, Vec<Vec3>)> = Vec::new();
     let mut add = |body: &str, p: Vec3| {
@@ -11560,7 +11541,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     .and_then(|r| saved_pick(&app.session, &r));
                 let unchanged = pick.zip(saved.as_ref()).is_some_and(|(a, b)| selection::same_item(a, b));
                 let axis = match pick {
-                    Some(Sel::Axis { name }) => Some(json!(name)),
+                    Some(Sel::Axis { name, .. }) => Some(json!(name)),
                     Some(Sel::Edge { point, .. }) => Some(json!({"edge": pt(*point)})),
                     _ => None,
                 };
@@ -13012,7 +12993,7 @@ pub(crate) fn sketch_curve_axis(app: &SolveApp, sel: &Sel, profile_sketch: Optio
 /// The extrude's Along pick as `solid.extrude`'s `along`: a live reference, not a frozen vector.
 fn along_pick_param(app: &SolveApp, sel: &Sel, profile_sketch: Option<u64>) -> Result<Value, String> {
     match sel {
-        Sel::Axis { name } => Ok(json!(name)),
+        Sel::Axis { name, .. } => Ok(json!(name)),
         Sel::SketchCurve { id, sketch } => {
             let owner = sketch.or(profile_sketch).or_else(|| picks_sketch(app, std::slice::from_ref(sel), None));
             match owner {
