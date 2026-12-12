@@ -30,7 +30,7 @@ use crate::dialogs::tool_body::{ToolBody, render};
 use crate::dialogs::{Dialog, Kind};
 use crate::tool_form::{Accessory, Control, Field};
 use crate::viewport::{Hit, Proj};
-use solidcraft_panel_layout::form::PointTableRow;
+use solidcraft_ui_intent::form::PointTableRow;
 
 /// Each type a point can be, in the Type list's order: its key (the snap filter's for a kind
 /// of point), its icon (the snap grid's) and its label.
@@ -264,7 +264,7 @@ pub(crate) fn take_pick(d: &mut Dialog, sel: &Sel) -> bool {
 
 /// A reference from its JSON form: a saved one as it is, a short one as the command reads it.
 fn geo_of(app: &SolveApp, v: &Value) -> Option<GeoRef> {
-    serde_json::from_value::<GeoRef>(v.clone()).ok().or_else(|| solidcraft_engine::cmd::point_reference(&app.session, v).ok())
+    serde_json::from_value::<GeoRef>(v.clone()).ok().or_else(|| solidcraft_engine::cmd::construct::point_reference(&app.session, v).ok())
 }
 
 /// Where a point reference is in the model now.

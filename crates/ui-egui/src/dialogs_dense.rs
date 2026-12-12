@@ -1242,7 +1242,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 }
             }
         }
-        Kind::Fillet { radius, chamfer, chain: _, ctype, distance2, angle, flip, setback } => {
+        Kind::Fillet { radius, chamfer, chain, ctype, distance2, angle, flip, setback } => {
             if *chamfer {
                 render(host, [Field::choice("ch_type", "Chamfer Type", ctype, &CHAMFER_TYPES)]);
             }

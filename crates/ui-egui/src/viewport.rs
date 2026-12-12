@@ -755,6 +755,10 @@ pub enum Hit {
         name: String,
         feature: Option<u64>,
     },
+    /// A model curve (a line, spline or arc that belongs to no sketch), by feature name.
+    ModelCurve {
+        name: String,
+    },
     /// A visible sampled point of a point cloud (#8933).
     PointCloudPoint {
         cloud: u64,
@@ -6667,11 +6671,7 @@ pub fn same_target(a: &Hit, b: &Hit) -> bool {
         (Hit::Plane { name: a, feature: f, .. }, Hit::Plane { name: b, feature: g, .. })
         | (Hit::Axis { name: a, feature: f }, Hit::Axis { name: b, feature: g })
         | (Hit::ConstructionPoint { name: a, feature: f }, Hit::ConstructionPoint { name: b, feature: g }) => a == b && f == g,
-        (Hit::Profile { sketch: s, index: i }, Hit::Profile { sketch: t, index: j }) => s == t && i == j,
-        (Hit::Plane { name: a, .. }, Hit::Plane { name: b, .. })
-        | (Hit::Axis { name: a }, Hit::Axis { name: b })
-        | (Hit::ConstructionPoint { name: a }, Hit::ConstructionPoint { name: b })
-        | (Hit::ModelCurve { name: a }, Hit::ModelCurve { name: b }) => a == b,
+        (Hit::ModelCurve { name: a }, Hit::ModelCurve { name: b }) => a == b,
         (Hit::PointCloudPoint { cloud: a, index: i, .. }, Hit::PointCloudPoint { cloud: b, index: j, .. }) => a == b && i == j,
         (Hit::MemberEnd { feature: f, line: l, end: e, .. }, Hit::MemberEnd { feature: g, line: m, end: k, .. }) => f == g && l == m && e == k,
         _ => false,
