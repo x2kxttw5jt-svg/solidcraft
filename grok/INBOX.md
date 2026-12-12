@@ -35,7 +35,6 @@ solidcraft-engine, solidcraft-doc, and solidcraft-io now compile after fixing me
 ### 2026-12-12 22:45 UTC · T01 · DONE
 Branch: grok/T01-measure-feature-window @ 6a72035ada
 Ready for review. `grok/T01-report.md` on the branch. Tests and clippy passed; `cargo xtask lists` failed only on the known quarantine entry.
-
 ### 2026-12-12 21:50 UTC · T02 · PROGRESS
 Branch: grok/T02-upstream-sync @ 827c7d37d9
 Merge commit is in place (ca433fbab7 + upstream 7303a6e46d). Resolved 64 conflicted files, EXEMPT and app-geometry.txt per brief. Fixing post-merge compile issues (eval DeleteFace arm, placement_reuse, Extent.along, sketch Curve fields, feature-measure deps) before the brief’s checks.
