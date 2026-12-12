@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Single face rule</title>
+  <path d="M26 15 L51.98 30 L26 45 L0.02 30Z" fill="#328bd3" stroke="#328bd3" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38 30 L38 53.65 L43.77 48.42 L47.62 56.95 L51.75 55.03 L47.9 46.78 L55.6 46.78Z" fill="none" stroke="#ffffff" stroke-width="5.75" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38 30 L38 53.65 L43.77 48.42 L47.62 56.95 L51.75 55.03 L47.9 46.78 L55.6 46.78Z" fill="currentColor" stroke="currentColor" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

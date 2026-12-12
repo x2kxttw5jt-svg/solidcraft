@@ -513,7 +513,7 @@ fn selection_menu(app: &SolveApp) -> Menu {
 fn pick_filters_row(app: &SolveApp) -> ui_kit::Item {
     let off = crate::selection_mode::filters_off(app);
     let filter = |id: &str, label: &str, indent: bool| {
-        let mut row = menu_row(format!("filter:{id}"), label, "", format!("nav:filter:{id}"));
+        let mut row = menu_row(format!("filter:{id}"), label, crate::selection_mode::filter_icon(id), format!("nav:filter:{id}"));
         row.checked = Some(!app.ui.pick_off.iter().any(|x| x == id));
         row.indent = usize::from(indent);
         row

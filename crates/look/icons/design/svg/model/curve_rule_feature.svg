@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Feature curves rule</title>
+  <path d="M32 5 L55.38 18.5 L55.38 45.5 L32 59 L8.62 45.5 L8.62 18.5Z" fill="none" stroke="currentColor" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M8.62 18.5 L32 32 L55.38 18.5" fill="none" stroke="currentColor" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 32 L32 59" fill="none" stroke="currentColor" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <defs><clipPath id="curve_rule_feature-clip"><path d="M32 7.25 L51.49 18.5 L32 29.75 L12.51 18.5Z"/></clipPath></defs>
+  <g clip-path="url(#curve_rule_feature-clip)">
+  <path d="M51.49 28.62 L32 17.38 L12.51 28.62" fill="none" stroke="#328bd3" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 7.25 L32 17.38" fill="none" stroke="#328bd3" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.49 18.5 L51.49 28.62" fill="none" stroke="#328bd3" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12.51 18.5 L12.51 28.62" fill="none" stroke="#328bd3" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <path d="M32 7.25 L51.49 18.5 L32 29.75 L12.51 18.5Z" fill="none" stroke="#328bd3" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

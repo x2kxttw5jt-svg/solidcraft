@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Single curve rule</title>
+  <path d="M10 44 L40 14" fill="none" stroke="#328bd3" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="10" cy="44" r="4.4" fill="currentColor"/>
+  <circle cx="40" cy="14" r="4.4" fill="currentColor"/>
+  <path d="M34 26 L34 52.66 L40.51 46.77 L44.85 56.38 L49.5 54.21 L45.16 44.91 L53.84 44.91Z" fill="none" stroke="#ffffff" stroke-width="5.75" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34 26 L34 52.66 L40.51 46.77 L44.85 56.38 L49.5 54.21 L45.16 44.91 L53.84 44.91Z" fill="currentColor" stroke="currentColor" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Chain between the other way round</title>
+  <path d="M10 32C10 14 54 14 54 32" fill="none" stroke="#6f879c" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <path d="M10 32C10 50 54 50 54 32" fill="none" stroke="#328bd3" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38 45.2 L28 50.7 L28 39.7Z" fill="#328bd3" stroke="#328bd3" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="10" cy="32" r="7" fill="#ffffff"/>
+  <circle cx="10" cy="32" r="5" fill="currentColor"/>
+  <circle cx="10" cy="32" r="2.4" fill="#ffffff"/>
+  <circle cx="54" cy="32" r="7" fill="#ffffff"/>
+  <circle cx="54" cy="32" r="5" fill="currentColor"/>
+</svg>

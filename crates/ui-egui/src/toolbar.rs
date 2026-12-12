@@ -3293,7 +3293,11 @@ fn selection_filter_items(app: &SolveApp) -> Vec<ui_kit::Item> {
         ("dimensions", "Sketch dimensions"),
         ("constraints", "Sketch constraints"),
     ] {
-        let mut item = ui_kit::Item::action(&format!("selection_filter:{filter}"), solidcraft_ui_text::tr_label(label), "");
+        let mut item = ui_kit::Item::action(
+            &format!("selection_filter:{filter}"),
+            solidcraft_ui_text::tr_label(label),
+            crate::selection_mode::filter_icon(filter),
+        );
         item.checked = Some(!app.ui.pick_off.iter().any(|value| value == filter));
         item.keep_open = true;
         items.push(item);

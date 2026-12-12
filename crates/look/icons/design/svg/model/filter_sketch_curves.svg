@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sketch curves filter</title>
+  <path d="M10 50L30 30" fill="none" stroke="#328bd3" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30 30A14 14 0 0 1 54 40" fill="none" stroke="#328bd3" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="10" cy="50" r="3.6" fill="#328bd3"/>
+  <circle cx="54" cy="40" r="3.6" fill="#328bd3"/>
+</svg>

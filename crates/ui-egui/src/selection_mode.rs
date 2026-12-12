@@ -69,6 +69,21 @@ pub(crate) const SKETCH_FILTERS: [(&str, &str, bool); 5] = [
     ("constraints", "navbar.filter.constraints", false),
 ];
 
+/// The icon of a pick filter's row, by filter id; none for an unknown id.
+pub(crate) fn filter_icon(id: &str) -> &'static str {
+    match id {
+        "faces" => "filter_faces",
+        "edges" => "filter_edges",
+        "vertices" => "filter_vertices",
+        "sketch" => "filter_sketch",
+        "sketch_curves" => "filter_sketch_curves",
+        "sketch_points" => "filter_sketch_points",
+        "dimensions" => "filter_dimensions",
+        "constraints" => "filter_constraints",
+        _ => "",
+    }
+}
+
 /// How many pick filters are switched off; the Selection mode slot shows a dot while any is.
 pub(crate) fn filters_off(app: &SolveApp) -> usize {
     let off = |id: &str| app.ui.pick_off.iter().any(|x| x == id);

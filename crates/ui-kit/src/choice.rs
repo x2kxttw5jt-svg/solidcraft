@@ -293,7 +293,7 @@ pub struct IconSegment {
 
 /// A row of equal icon segments in the segmented control's frame. `states` says which segments are on
 /// (several may be, for a mixed selection); without it `selected` is. True when a segment was clicked.
-/// Equal icon choices with mixed state. Tokens: `segmented tokens, space_4/12, icon/fill, accent; icon palette`.
+/// Equal icon choices with mixed state. Tokens: `segmented tokens, space_4/12, icon/fill, selected_bg + accent outline when on; icon palette`.
 pub fn segmented_icons(ui: &mut Ui, selected: &mut usize, options: &[IconSegment], states: &[bool]) -> bool {
     let t = Tokens::get();
     let catalog = super::layout::in_catalog(ui);
@@ -343,6 +343,10 @@ pub fn segmented_icons(ui: &mut Ui, selected: &mut usize, options: &[IconSegment
             crate::icons::paint_icon(ui.painter(), icon_rect, option.icon, f32::from(t.icon.a()) / 255.0);
         }
         t.button_bevel_with_radius(ui, &response, on, rounding);
+        // The fill alone is close to the hover shade: an accent outline says which is on.
+        if on && !catalog {
+            ui.painter().rect_stroke(segment, rounding, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
+        }
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, option.key));
         solidcraft_ui_registry::publish_handle(&format!("dialog:{}:{}", label(ui), option.key), segment.center());
         solidcraft_ui_registry::publish_target(option.key, segment);

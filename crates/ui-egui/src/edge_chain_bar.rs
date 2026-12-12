@@ -40,29 +40,36 @@ fn bar_caps(app: &SolveApp) -> Option<ChainRuleCaps> {
 }
 
 const CURVE_SEGMENTS: [(&str, &str, &str, bool); 7] = [
-    ("single", "select", "ui.curve_rule_single_tip", true),
-    ("adjacent", "corner_join", "ui.curve_rule_adjacent_tip", true),
-    ("connected", "chain", "ui.curve_rule_connected_tip", true),
-    ("tangent", "weld_tangent_chain", "ui.curve_rule_tangent_tip", true),
-    ("face_edges", "select_faces_edges", "ui.curve_rule_face_edges_tip", true),
-    ("feature_curves", "select_features", "ui.curve_rule_feature_tip", true),
+    ("single", "curve_rule_single", "ui.curve_rule_single_tip", true),
+    ("adjacent", "curve_rule_adjacent", "ui.curve_rule_adjacent_tip", true),
+    ("connected", "curve_rule_connected", "ui.curve_rule_connected_tip", true),
+    ("tangent", "curve_rule_tangent", "ui.curve_rule_tangent_tip", true),
+    ("face_edges", "curve_rule_face_edges", "ui.curve_rule_face_edges_tip", true),
+    ("feature_curves", "curve_rule_feature", "ui.curve_rule_feature_tip", true),
     ("sheet_boundary", "sheet", "ui.curve_rule_sheet_boundary_deferred_tip", false),
 ];
 
 const FACE_SEGMENTS: [(&str, &str, &str); 5] = [
-    ("single", "select", "ui.face_rule_single_tip"),
-    ("adjacent", "corner_join", "ui.face_rule_adjacent_tip"),
-    ("tangent", "weld_tangent_chain", "ui.face_rule_tangent_tip"),
-    ("feature", "select_features", "ui.face_rule_feature_tip"),
-    ("body", "select_bodies", "ui.face_rule_body_tip"),
+    ("single", "face_rule_single", "ui.face_rule_single_tip"),
+    ("adjacent", "face_rule_adjacent", "ui.face_rule_adjacent_tip"),
+    ("tangent", "face_rule_tangent", "ui.face_rule_tangent_tip"),
+    ("feature", "face_rule_feature", "ui.face_rule_feature_tip"),
+    ("body", "face_rule_body", "ui.face_rule_body_tip"),
 ];
 
-fn curve_segment_index(extra: &Map<String, Value>, edge_key: &str, path_key: &str, chain_on: bool) -> usize {
-    if !chain_on {
+/// The lit curve rule: the one the chain walk uses, read through the same keys, so an input
+/// without a stored rule lights Tangent as the walk does rather than another segment.
+fn curve_segment_index(d: &crate::dialogs::Dialog, input: usize) -> usize {
+    if !curve_chain_on(d, input) {
         return 0;
     }
-    let rule = extra.get(edge_key).or_else(|| extra.get(path_key)).and_then(Value::as_str);
-    CURVE_SEGMENTS.iter().position(|(name, .., on)| *on && rule == Some(*name)).unwrap_or(4)
+    let rule = if matches!(d.kind, Kind::Fillet { .. }) && input == 0 {
+        crate::dialogs::fillet_rule_key(true, &d.extra)
+    } else {
+        crate::dialogs_sweep::path_chain_rule_key(&d.extra)
+    };
+    let at = |name: &str| CURVE_SEGMENTS.iter().position(|(key, .., on)| *on && *key == name);
+    at(rule).or_else(|| at("tangent")).unwrap_or(0)
 }
 
 fn face_segment_index(extra: &Map<String, Value>) -> usize {
@@ -141,9 +148,13 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         app.shell.chain_rule_bar_rect = None;
         return;
     };
-    let Some(viewport) = app.viewport.rect else { return };
+    let Some(viewport) = app.viewport.rect else {
+        app.shell.chain_rule_bar_rect = None;
+        return;
+    };
     let content = crate::shell::workspace_content(app, crate::shell::panel_bounds(app, viewport));
     if !content.is_positive() {
+        app.shell.chain_rule_bar_rect = None;
         return;
     }
     let t = Tokens::get();
@@ -155,7 +166,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         let input = d.active;
         (
             input,
-            curve_segment_index(&d.extra, "edge_chain_rule", "path_chain_rule", curve_chain_on(d, input)),
+            curve_segment_index(d, input),
             face_segment_index(&d.extra),
             crate::chain_between_ui::is_on(d),
             crate::chain_between_ui::alt_path(d),
@@ -202,6 +213,8 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 })
                 .inner
             };
+            // One row: the rules, then Chain between, so the card is only as wide and tall as
+            // its controls and never a band across the view.
             ui.horizontal(|ui| {
                 if caps.curve {
                     let (changed, rect) = group(ui, "curve_rule", "ui.curve_rule_title", &mut curve_segment, &curve_segments);
@@ -214,9 +227,9 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     let (changed, rect) = group(ui, "face_rule", "ui.face_rule_title", &mut face_segment, &face_segments);
                     (face_changed, face_rect) = (changed, Some(rect));
                 }
+                ui.add_space(t.space_4);
+                chain_between_changed = chain_between_controls(ui, segment_w, &mut chain_between_on, &mut chain_between_alt, status_hint);
             });
-            ui.add_space(t.space_2);
-            chain_between_changed = chain_between_controls(ui, caps, &mut chain_between_on, &mut chain_between_alt, status_hint);
             if let Some(d) = app.dialog.as_mut()
                 && crate::chain_between_ui::segments_panel(ui, d, &app.session, caps)
             {
@@ -255,34 +268,75 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
 }
 
-fn chain_between_controls(ui: &mut egui::Ui, caps: ChainRuleCaps, on: &mut bool, alt: &mut bool, status: &'static str) -> bool {
-    let mut changed = false;
-    ui.separator();
-    ui.horizontal(|ui| {
-        let label = solidcraft_ui_text::tr("ui.chain_between");
-        let tip = solidcraft_ui_text::tr(if *on { "ui.chain_between_on_tip" } else { "ui.chain_between_off_tip" });
-        if ui.selectable_label(*on, label).on_hover_text(tip).clicked() {
-            *on = !*on;
-            changed = true;
-        }
-        if *on {
-            ui.label(solidcraft_ui_text::tr(status));
-            if caps.curve || caps.face {
-                let flip_tip = solidcraft_ui_text::tr("ui.chain_between_alt_tip");
-                if ui.selectable_label(*alt, solidcraft_ui_text::tr("ui.chain_between_alt")).on_hover_text(flip_tip).clicked() {
-                    *alt = !*alt;
-                    changed = true;
+/// Chain between and, while it is on, the other way round: two toggles in the shared segmented
+/// control, so they show their state like the rules beside them. Its hint follows underneath.
+fn chain_between_controls(ui: &mut egui::Ui, segment_w: f32, on: &mut bool, alt: &mut bool, status: &'static str) -> bool {
+    let t = Tokens::get();
+    let mut segments = vec![ui_kit::IconSegment {
+        key: "chain_between",
+        icon: "chain_between",
+        tip: solidcraft_ui_text::tr(if *on { "ui.chain_between_on_tip" } else { "ui.chain_between_off_tip" }).to_string(),
+    }];
+    if *on {
+        segments.push(ui_kit::IconSegment {
+            key: "chain_between_flip",
+            icon: "chain_between_flip",
+            tip: solidcraft_ui_text::tr("ui.chain_between_alt_tip").to_string(),
+        });
+    }
+    let states = [*on, *alt];
+    let mut picked = usize::MAX;
+    let changed = ui
+        .push_id("chain_between", |ui| {
+            ui.vertical(|ui| {
+                ui.label(solidcraft_ui_text::tr("ui.chain_between"));
+                let w = (segment_w * segments.len() as f32).min(ui.available_width());
+                let clicked = ui
+                    .allocate_ui(egui::vec2(w, t.control_height), |ui| {
+                        ui.set_width(w);
+                        ui_kit::segmented_icons(ui, &mut picked, &segments, states.get(..segments.len()).unwrap_or(&states))
+                    })
+                    .inner;
+                if *on {
+                    ui.label(solidcraft_ui_text::tr(status));
                 }
-            }
-        }
-    });
-    changed
+                clicked
+            })
+            .inner
+        })
+        .inner;
+    match (changed, picked) {
+        (true, 0) => *on = !*on,
+        (true, 1) => *alt = !*alt,
+        _ => return false,
+    }
+    true
 }
 
+/// Below the ribbon, centred in the room the Browser and the other panels leave at that height
+/// (the card itself is left out of what covers the view).
 fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
     let t = Tokens::get();
     let y = app.shell.ribbon_overlay.filter(|r| r.is_positive()).map(|r| r.bottom() + t.space_4).unwrap_or_else(|| free.top() + t.space_4);
-    egui::pos2(free.center().x, y)
+    let height = app.shell.chain_rule_bar_rect.map_or(t.control_height * 3.0, |r| r.height());
+    let band = egui::Rect::from_min_max(egui::pos2(free.left(), y), egui::pos2(free.right(), y + height));
+    let own = app.shell.chain_rule_bar_rect;
+    let covers: Vec<Rect> = crate::shell::covered_rects(app)
+        .into_iter()
+        .chain(app.shell.browser)
+        .filter(|r| r.is_positive() && Some(*r) != own && r.intersects(band))
+        .collect();
+    let (left, right) = room_between(free, &covers);
+    egui::pos2((left + right) / 2.0, y)
+}
+
+/// The free span of `free` between the covers left and right of its centre.
+fn room_between(free: Rect, covers: &[Rect]) -> (f32, f32) {
+    let gap = Tokens::get().space_8;
+    let mid = free.center().x;
+    let left = covers.iter().filter(|r| r.center().x < mid).map(|r| r.right() + gap).fold(free.left(), f32::max);
+    let right = covers.iter().filter(|r| r.center().x >= mid).map(|r| r.left() - gap).fold(free.right(), f32::min);
+    if right > left { (left, right) } else { (free.left(), free.right()) }
 }
 
 #[cfg(test)]
@@ -370,5 +424,53 @@ mod tests {
         let d = h.app.dialog.as_ref().unwrap();
         assert!(!matches!(d.kind, Kind::Fillet { chain: true, .. }));
         assert!(d.extra.get("edge_chain_rule").is_none());
+    }
+
+    #[test]
+    fn a_chain_without_a_stored_rule_lights_the_rule_the_walk_uses() {
+        let mut h = Harness::new();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(2);
+        let d = h.app.dialog.as_mut().unwrap();
+        if let Kind::Fillet { chain, .. } = &mut d.kind {
+            *chain = true;
+        }
+        d.extra.remove("edge_chain_rule");
+        let tangent = CURVE_SEGMENTS.iter().position(|(key, ..)| *key == "tangent").unwrap();
+        assert_eq!(curve_segment_index(h.app.dialog.as_ref().unwrap(), 0), tangent);
+        assert_eq!(dialogs::fillet_rule_key(true, &h.app.dialog.as_ref().unwrap().extra), "tangent");
+    }
+
+    #[test]
+    fn the_rule_card_is_one_row_beside_the_browser() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 720}));
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(4);
+        let card = h.app.shell.chain_rule_bar_rect.expect("rule card");
+        let t = Tokens::get();
+        assert!(card.height() < t.control_height * 4.0, "one row, not a band: {card:?}");
+        if let Some(browser) = h.app.shell.browser.filter(|r| r.is_positive()) {
+            assert!(!card.intersects(browser), "card {card:?} covers the Browser {browser:?}");
+        }
+        let viewport = h.app.viewport.rect.unwrap();
+        assert!(card.width() < viewport.width() * 0.9, "not a full-width band: {card:?}");
+    }
+
+    #[test]
+    fn chain_between_is_a_toggle_in_the_bar() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 800}));
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(4);
+        h.step(&json!({"widget":"chain_between"})).unwrap();
+        h.frames(2);
+        assert!(crate::chain_between_ui::is_on(h.app.dialog.as_ref().unwrap()));
+        h.step(&json!({"widget":"chain_between_flip"})).unwrap();
+        h.frames(2);
+        assert!(crate::chain_between_ui::alt_path(h.app.dialog.as_ref().unwrap()));
+        h.step(&json!({"widget":"chain_between"})).unwrap();
+        h.frames(2);
+        assert!(!crate::chain_between_ui::is_on(h.app.dialog.as_ref().unwrap()));
     }
 }
