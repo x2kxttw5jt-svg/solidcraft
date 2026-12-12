@@ -84,6 +84,7 @@ pub const MODIFIERS: &[ToolModifiers] = &[
     ToolModifiers { tool: "material.assign", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "inspect.section", scopes: SELECT_MANIP, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "inspect.measure", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
+    ToolModifiers { tool: "inspect.measure_feature", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.loft", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.sweep", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     // Move: no Alt-copy / inventable chords; inherits Selection + Manipulator only.
@@ -1706,6 +1707,7 @@ impl Dialog {
                 vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
             "inspect.measure" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
+            "inspect.measure_feature" => Dialog::new(default_measure_feature_kind(), measure_dialog_inputs()),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
                     count: "3".into(),
@@ -6589,6 +6591,15 @@ pub(crate) fn default_measure_kind() -> Kind {
         direction_of: Vec::new(),
         of_direction_kind: 0,
     }
+}
+
+/// Measure dialog that creates a timeline Measure feature on OK (`inspect.measure_feature`).
+pub(crate) fn default_measure_feature_kind() -> Kind {
+    let mut kind = default_measure_kind();
+    if let Kind::Measure { save_param, .. } = &mut kind {
+        *save_param = true;
+    }
+    kind
 }
 
 pub(crate) fn measure_dialog_inputs() -> Vec<SelInput> {

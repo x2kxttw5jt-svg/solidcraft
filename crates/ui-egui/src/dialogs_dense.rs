@@ -39,6 +39,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::Text(_) => Some("sketch.edit_text"),
         Kind::TextMove(_) => Some("sketch.move"),
         Kind::EditParam { .. } => Some("parameters.change"),
+        Kind::Measure { save_param: true, .. } => Some("inspect.measure_feature"),
         Kind::Measure { .. } => Some("inspect.measure"),
         Kind::Section { .. } => Some("inspect.section"),
         Kind::Rename { .. } => Some("timeline.rename"),

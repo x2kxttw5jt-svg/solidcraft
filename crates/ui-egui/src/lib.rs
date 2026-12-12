@@ -3577,7 +3577,7 @@ impl SolveApp {
         // already is (#10540).
         // Measure only reads the model, so it opens where the user is, the Sketch tab in a sketch
         // included, and leaves the ribbon there (#25368).
-        if id != "inspect.measure" {
+        if !matches!(id, "inspect.measure" | "inspect.measure_feature") {
             self.command_tab_before_start = Some(self.ui.tab.clone());
             workspace::select_command_tab(self, id);
         }
