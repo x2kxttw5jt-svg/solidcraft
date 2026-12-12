@@ -261,6 +261,13 @@ impl<'a> Context<'a> {
                 }
             }
         }
+        // A model curve: its start, where a note can sit.
+        Sel::ModelCurve { name } => {
+            crate::view::model_curves(s).into_iter().find(|(_, n, _, _, _, _)| n == name).and_then(|(_, _, pts, _, _, _)| pts.first().copied())
+        }
+        // A datum plane or axis: the point it passes through.
+        Sel::Plane { name } => super::measure_sel::plane_named(s, name).map(|(p, _)| p),
+        Sel::Axis { name } => super::measure_sel::axis_named(s, name).map(|(p, _)| p),
     }
 }
 
@@ -292,20 +299,10 @@ fn anchor_of(s: &Session, sel: &Sel) -> Option<Vec3> {
             st.body(name).map(|b| b.outline_bounds().center())
         }
         // A construction or origin point: where it sits.
-        Sel::ConstructionPoint { name } => {
-            if let Some(p) = s.origin_point(name) {
-                Some(p)
-            } else {
-                crate::view::construction_points(s).into_iter().find(|(_, n, _)| n == name).map(|(_, _, p)| p)
-            }
-        }
-        // A model curve: its start, where a note can sit.
-        Sel::ModelCurve { name } => {
-            crate::view::model_curves(s).into_iter().find(|(_, n, _, _, _, _)| n == name).and_then(|(_, _, pts, _, _, _)| pts.first().copied())
-        }
+        Sel::ConstructionPoint { name, feature } => super::measure_sel::construction_point_at(s, name, *feature),
         // A datum plane or axis: the point it passes through.
-        Sel::Plane { name } => super::measure_sel::plane_named(s, name).map(|(p, _)| p),
-        Sel::Axis { name } => super::measure_sel::axis_named(s, name).map(|(p, _)| p),
+        Sel::Plane { name, feature } => super::measure_sel::plane_named(s, name, *feature).map(|(p, _)| p),
+        Sel::Axis { name, feature } => super::measure_sel::axis_named(s, name, *feature).map(|(p, _)| p),
         // A sketch point: where it is in the world.
         Sel::SketchPoint { id } => sketch_point(s, None, id),
         Sel::ExternalSketchPoint { sketch, id } => sketch_point(s, Some(*sketch), id),

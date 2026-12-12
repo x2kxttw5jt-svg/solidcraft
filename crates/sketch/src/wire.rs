@@ -2,6 +2,7 @@
 //! planar geometry — included 3D edges, curves projected onto surfaces, intersection curves.
 //! They are reference geometry: drawn and usable as paths, not part of profiles or the solver.
 
+use cad_geom::det::DetMath;
 use cad_values::{Plane, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
@@ -354,7 +355,7 @@ pub fn tangent_arc_points(start: Vec3, leaving: Vec3, end: Vec3, radius: Option<
 /// about `normal`.
 pub fn arc_sweep(arc: &WireArc) -> f64 {
     let (u, v) = (arc.start - arc.center, arc.end - arc.center);
-    let a = u.cross(v).dot(arc.normal).atan2(u.dot(v));
+    let a = u.cross(v).dot(arc.normal).det_atan2(u.dot(v));
     if a <= 0.0 { a + std::f64::consts::TAU } else { a }
 }
 
@@ -365,7 +366,7 @@ pub fn arc_polyline(arc: &WireArc, tol: f64) -> Vec<Vec3> {
         return vec![arc.start, arc.end];
     }
     // Sagitta of a chord spanning Δ on a circle r: r(1 − cos(Δ/2)) ≤ tol.
-    let max_step = (2.0 * (1.0 - (tol / arc.radius).clamp(0.0, 1.0)).acos()).max(1e-4);
+    let max_step = (2.0 * (1.0 - (tol / arc.radius).clamp(0.0, 1.0)).det_acos()).max(1e-4);
     let n = (sweep / max_step).ceil() as usize;
     let n = n.clamp(2, MAX_WIRE_POINTS);
     let u = arc.start - arc.center;
@@ -373,7 +374,7 @@ pub fn arc_polyline(arc: &WireArc, tol: f64) -> Vec<Vec3> {
     let mut out = Vec::with_capacity(n + 1);
     for k in 0..=n {
         let t = sweep * k as f64 / n as f64;
-        out.push(if k == n { arc.end } else { arc.center + u * t.cos() + e * t.sin() });
+        out.push(if k == n { arc.end } else { arc.center + u * t.det_cos() + e * t.det_sin() });
     }
     out
 }
@@ -824,7 +825,7 @@ impl Sketch {
                 }
                 Shape::Arc(arc, sweep) => {
                     let (u, v) = (arc.start - arc.center, p - arc.center);
-                    let mut angle = u.cross(v).dot(arc.normal).atan2(u.dot(v));
+                    let mut angle = u.cross(v).dot(arc.normal).det_atan2(u.dot(v));
                     if angle < 0.0 {
                         angle += std::f64::consts::TAU;
                     }
@@ -844,7 +845,7 @@ impl Sketch {
                     let u = arc.start - arc.center;
                     let e = arc.normal.cross(u);
                     let t = sweep * f;
-                    arc.center + u * t.cos() + e * t.sin()
+                    arc.center + u * t.det_cos() + e * t.det_sin()
                 }
             }
         };
@@ -1017,10 +1018,10 @@ pub(crate) fn over_plane_arc_point(arc: &WireArc, plane: &Plane, q: Vec2, near: 
     let e = arc.normal.cross(u);
     let angle = |p: Vec3| {
         let v = p - arc.center;
-        let a = u.cross(v).dot(arc.normal).atan2(u.dot(v));
+        let a = u.cross(v).dot(arc.normal).det_atan2(u.dot(v));
         if a < 0.0 { a + TAU } else { a }
     };
-    let at = |t: f64| arc.center + u * t.cos() + e * t.sin();
+    let at = |t: f64| arc.center + u * t.det_cos() + e * t.det_sin();
     let sweep = angle(arc.end);
     let guess = angle(near).min(sweep);
     // The true point is within a sample spacing of the one on the samples.
@@ -1047,6 +1048,7 @@ pub(crate) fn over_plane_arc_point(arc: &WireArc, plane: &Plane, q: Vec2, near: 
 
 #[cfg(test)]
 mod tests {
+    use cad_geom::det::DetMath;
     use cad_values::Vec2;
 
     use super::*;
@@ -1099,7 +1101,8 @@ mod tests {
     /// the closing point as everywhere else; an open one keeps its mirrored end tangents.
     #[test]
     fn a_closed_spline_is_smooth_where_it_closes() {
-        let ring: Vec<Vec3> = (0..=12).map(|k| f64::from(k) * std::f64::consts::TAU / 12.0).map(|a| Vec3::new(a.cos(), a.sin(), 0.0)).collect();
+        let ring: Vec<Vec3> =
+            (0..=12).map(|k| f64::from(k) * std::f64::consts::TAU / 12.0).map(|a| Vec3::new(a.det_cos(), a.det_sin(), 0.0)).collect();
         let pts = fit_polyline(&ring);
         let dir = |a: Vec3, b: Vec3| (b - a).normalized().unwrap();
         let n = pts.len();
@@ -1130,9 +1133,9 @@ mod tests {
         assert!((arc_sweep(&arc) - std::f64::consts::FRAC_PI_2).abs() < 1e-9, "sweep {}", arc_sweep(&arc));
         // A tilted plane: the same arc lifted onto a 45° plane keeps its radius and sweep.
         let n = std::f64::consts::FRAC_PI_4;
-        let up = Vec3::new(0.0, n.sin(), n.cos());
+        let up = Vec3::new(0.0, n.det_sin(), n.det_cos());
         let right = Vec3::new(1.0, 0.0, 0.0);
-        let at = |a: f64| up * (10.0 * a.sin()) + right * (10.0 * a.cos());
+        let at = |a: f64| up * (10.0 * a.det_sin()) + right * (10.0 * a.det_cos());
         let tilted = arc_from_3_points(at(0.0), at(std::f64::consts::FRAC_PI_4), at(std::f64::consts::FRAC_PI_2)).unwrap();
         assert!((tilted.radius - 10.0).abs() < 1e-9);
         assert!((arc_sweep(&tilted) - std::f64::consts::FRAC_PI_2).abs() < 1e-9);

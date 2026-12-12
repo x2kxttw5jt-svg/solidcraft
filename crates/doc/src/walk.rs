@@ -114,6 +114,7 @@ impl<T: Walk> Walk for Box<T> {
 }
 impl Walk for ProfileSel {}
 impl Walk for std::collections::BTreeMap<String, String> {}
+impl Walk for std::collections::BTreeMap<String, f64> {}
 impl Walk for crate::frame::Anchor {}
 impl Walk for crate::frame::UpAxis {}
 impl Walk for crate::frame::CornerType {}
@@ -132,7 +133,6 @@ impl Walk for solidcraft_sketch::CurveLineStyle {}
 impl Walk for solidcraft_sketch::CurveStrokeWeight {}
 impl Walk for solidcraft_kernel::DraftCorner {}
 impl Walk for crate::MorphMapMode {}
-impl Walk for crate::MorphProjection {}
 impl Walk for crate::document::Direction {}
 impl Walk for crate::document::HoleMeasure {}
 impl Walk for crate::document::PatternDistance {}
@@ -145,6 +145,7 @@ impl Walk for solidcraft_feature_cell_grid::data::Clip {}
 impl Walk for crate::document::FilletFit {}
 impl Walk for crate::document::FilletCorner {}
 impl Walk for crate::document::FilletTurn {}
+impl Walk for crate::document::FilletOverflow {}
 impl Walk for crate::dogbone::DogboneStyle {}
 impl Walk for crate::dogbone::DogboneSide {}
 impl Walk for crate::document::TabSlotRelief {}
@@ -250,6 +251,20 @@ macro_rules! point {
             }
             fn each_mut<'a>(&'a mut self, f: &mut dyn FnMut(&'a mut Vec3)) {
                 f(&mut self.0)
+            }
+        }
+
+        // An optional one, as a field that is a pick only sometimes (`pick_if`) holds it.
+        impl Each<Vec3> for Option<$t> {
+            fn each<'a>(&'a self, f: &mut dyn FnMut(&'a Vec3)) {
+                if let Some(t) = self {
+                    f(&t.0)
+                }
+            }
+            fn each_mut<'a>(&'a mut self, f: &mut dyn FnMut(&'a mut Vec3)) {
+                if let Some(t) = self {
+                    f(&mut t.0)
+                }
             }
         }
     };
@@ -586,6 +601,7 @@ impl PlaneRef {
                 }
             }
             Self::AlongPath { path, .. } => path.walk_feature_refs(f, depth + 1),
+            Self::Sketch { sketch } => f(Ref::Sketch(sketch)),
             Self::Origin { .. } | Self::Custom { .. } | Self::Datum { .. } | Self::Placed { .. } | Self::Face { .. } => {}
         }
     }
@@ -630,6 +646,7 @@ impl PlaneRef {
                 }
             }
             Self::AlongPath { path, .. } => path.walk_feature_refs_mut(f, depth + 1),
+            Self::Sketch { sketch } => f(Ref::Sketch(sketch)),
             Self::Origin { .. } | Self::Custom { .. } | Self::Datum { .. } | Self::Placed { .. } | Self::Face { .. } => {}
         }
     }
@@ -642,7 +659,7 @@ impl GeoRef {
             return;
         }
         match self {
-            Self::Axis { name } | Self::ConstructPoint { name } => f(Ref::FeatureName(name)),
+            Self::Axis { feature } | Self::ConstructPoint { feature } => f(Ref::Feature(feature)),
             Self::Plane { plane } => plane.walk_feature_refs(f, depth + 1),
             Self::Snap { of, .. } | Self::OnCurve { of, .. } => of.walk_feature_refs(f, depth + 1),
             Self::Crossing { a, b, .. } => {
@@ -669,7 +686,7 @@ impl GeoRef {
             return;
         }
         match self {
-            Self::Axis { name } | Self::ConstructPoint { name } => f(Ref::FeatureName(name)),
+            Self::Axis { feature } | Self::ConstructPoint { feature } => f(Ref::Feature(feature)),
             Self::Plane { plane } => plane.walk_feature_refs_mut(f, depth + 1),
             Self::Snap { of, .. } | Self::OnCurve { of, .. } => of.walk_feature_refs_mut(f, depth + 1),
             Self::Crossing { a, b, .. } => {
