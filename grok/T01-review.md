@@ -15,6 +15,14 @@ The owner decided: **Save as parameter must be off when the window opens**, from
 5. Re-run that test, `measure_save_as_parameter_emits_measure_feature_command`, clippy `-D warnings` on solidcraft-ui-egui, and `cargo xtask lists`.
 6. Update `grok/T01-report.md`, push the branch, and post DONE to the inbox again.
 
+## Second change: a Measure Feature icon
+
+The owner wants the Measure Feature button's icon to combine a **floppy disk** and an **equation symbol** (an `=` sign, or `f(x)`, inside or over the disk).
+
+7. Draw it as an original 64×64 SVG in the style of `crates/look/icons/design/svg/flat/save.svg` and `crates/look/icons/design/svg/model/params.svg`. Use `currentColor` for the main shape, at most one accent colour as in params.svg, the same stroke weights, and a `<title>Measure feature</title>`. You may reuse shapes from those two project icons. Don't copy any icon from another product or icon set, and don't mark it final in any icon list.
+8. Find how the ribbon picks the icon for `inspect.measure` (follow the code from `workspace.rs` line ~810). Hook the new icon up to `inspect.measure_feature` the same way, so the Curves ▸ Analyze and Inspect ▸ Measure buttons both show it.
+9. If the icon lists have a check (`cargo xtask lists` or an icon test), keep it passing. In the report, add a PNG of the icon at 16, 24 and 32 px, in light and dark (rasterise it with any tool you have, and commit the PNGs under `grok/T01-icon/`).
+
 ## Still to come from Claude after your re-submit
 
 Build the app, click Measure Feature on a part, pick two faces, tick Save as parameter, press OK, and check that a Measure feature and its `dN` parameter appear. On PASS, Claude commits the work to `claude/curves-on-3d-sketch` with credit to Grok.
