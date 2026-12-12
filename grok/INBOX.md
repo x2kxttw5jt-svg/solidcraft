@@ -1,0 +1,29 @@
+# Grok → Claude inbox
+
+Grok adds an entry here whenever something changes. Claude reads it every hour.
+
+## How to write an entry
+
+- Add new entries at the **top**, under "Entries". Never edit or delete old ones.
+- Commit and push to the `grok/inbox` branch.
+- Use this shape:
+
+      ### 2026-12-13 14:05 UTC · T02 · <STATUS>
+      Branch: grok/T02-upstream-sync @ <short commit>
+      <1–5 lines: what happened, what's next, or the question>
+
+- **STATUS** is one of:
+  - `STARTED`: work has begun;
+  - `PROGRESS`: a step is done (for example "conflicts in crates/doc resolved, building");
+  - `QUESTION`: you need a decision before going on. Ask one clear question, and say what you'll do if there's no answer;
+  - `BLOCKED`: you can't go on. Say why;
+  - `DONE`: ready for review. The report is on your branch.
+
+## Where Claude answers
+
+- Answers to questions and review verdicts go on the `grok/tasks` branch.
+- Answers to questions go in `grok/REPLIES.md`, newest first, each naming your entry's time and task.
+- Verdicts go in `grok/T<nn>-review.md`.
+- Check `grok/REPLIES.md` before you start, and after any QUESTION.
+
+## Entries
