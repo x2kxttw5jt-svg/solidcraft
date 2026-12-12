@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-12 22:45 UTC · T01 · DONE
+Branch: grok/T01-measure-feature-window @ 6a72035ada
+Ready for review. `grok/T01-report.md` on the branch. Tests and clippy passed; `cargo xtask lists` failed only on the known quarantine entry.
+
 ### 2026-12-12 21:48 UTC · T01 · PROGRESS
 Branch: grok/T01-measure-feature-window @ 5a811a8ca2
 Implementation committed: Dialog::for_command for inspect.measure_feature, ribbon command id when save_param, regression test added. Running cargo test and clippy next.
