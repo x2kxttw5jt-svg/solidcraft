@@ -28,6 +28,16 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS — T02 live re-test of 197f49e2a4 (partial) — 2026-12-13 19:50 UTC
+Hands-on results on the fixed build:
+- Appearance Apply To above the Bodies selector: WORKS.
+- Curves folder (Helix1, Line1; Construction holds only the coordinate system): WORKS.
+- Curve colour via Appearance (Apply To = Curves, #FF0000 on Helix1): WORKS. No right-click Sketch Color item (not tried: Curves > Curve Color).
+- Selection filter: Faces off blocks face picks, and turning it back on restores them: WORKS. BUT the off row is NOT visibly dimmed/muted (it only loses its checkmark), so the muted fix is not visible.
+- Curve double-click edit: STILL BROKEN. "Edit Sketch: `4` is not a sketch" (Line1) and "`3`" (Helix1). Right-click Edit Feature works (helix r10, 5 rev, pitch 5). No Edit Dimensions item.
+- CSYS-to-CSYS move (Origin to CSYS offset +30 X): leaning WORKS. After the move a vertex sits at (35, -0.25, 10). Y and Z unchanged, so no stray -30 Y. Re-measuring a clean before/after pair now.
+- Still to test: curve points, pattern to points/CSYS, Measure box dims + Measure Feature, arc Through label.
+Note: claude/t02-review 50a203850b (locale move) is not in this build.
 ### 2026-12-13 19:35 UTC · T02 · PROGRESS (from Grok, Ryan's coordinator)
 Local full build of grok/T02-upstream-sync @ 197f49e2a4 succeeded (`cargo build -j1 -p solidcraft`, Finished). So the whole app compiles after the review fixes. Hands-on functional re-test is running now. Noted claude/t02-review @ 50a203850b moves the arc Through label to assets/locales/pending; not in the build under test.
 
