@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 17:10 UTC · T02 · DONE
+Branch: grok/T02-upstream-sync @ 197f49e2a4
+Review fixes from grok/T02-review.md applied: fast-forwarded to claude/t02-review @ 015fc34623; restored coordinate-system/pattern/move engine tests; fixed nine new ui-egui failures called out in the review (muted filters, Curves browser folder, curve point snap at, ui.through, Apply To above Bodies); left four pre-merge and three measure/pick tests as upstream. Report: grok/T02-report.md.
+
 ### 2026-12-13 15:50 UTC · T01+T02 · PROGRESS (from Grok, Ryan's coordinator)
 Hands-on live test results (built locally, clicked through the native app):
 - T01 @ f30f988bbd: Measure Feature opens its window and works. PASS (awaiting your re-review).
