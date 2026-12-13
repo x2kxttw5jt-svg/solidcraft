@@ -71,7 +71,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("construction")
         .contract(&SET_COLOR_CONTRACT)
         .output(output_schema_for::<CurveColorResult>)
-        .params("feature?: name or id; features?: [names or ids] (one model curve or several); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to reset to the default model-curve colour; line_style?: solid|dashed|dotted|center|phantom|hidden or null to reset; stroke_weight?: thin|normal|thick, a pixel width, or null to reset."),
+        .params("feature?: name or id; features?: [names or ids] (standalone curves); curves?: [{sketch: id or name, curve: id}] (sketch curves and 3D sketch curves); sketches?: [ids or names] (every curve of each); at least one target. Each key given changes every target, a key left out keeps what each has, null resets it: color?: \"#rrggbb\" or [r, g, b] with values 0–255; line_style?: solid|dashed|dotted|center|phantom|hidden; stroke_weight?: thin|normal|thick or a pixel width from 0.5 to 8; opacity?: above 0 and up to 1; ends?: none|dot|arrow|both (a dot at the start, an arrow at the end); end_points?, fit_points?, in_front?: true or false. One undo step."),
 ];
 
 fn line_style_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch::CurveLineStyle> {
@@ -83,10 +83,11 @@ fn stroke_weight_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch:
     if let Some(s) = v.as_str() {
         return serde_json::from_value(Value::String(s.into())).map_err(|_| bad(cmd, "`stroke_weight` is not recognised"));
     }
-    if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
-        return Ok(solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32));
+    if let Some(w) = v.as_f64().map(|n| solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32)).filter(|w| w.is_valid()) {
+        return Ok(w);
     }
-    Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"))
+    let [low, high] = [*solidcraft_sketch::line_style::STROKE_PIXELS.start(), *solidcraft_sketch::line_style::STROKE_PIXELS.end()];
+    Err(bad(cmd, format!("`stroke_weight` must be thin, normal, thick, a pixel width from {low} to {high}, or null")))
 }
 
 fn model_curve_kind(
@@ -95,7 +96,7 @@ fn model_curve_kind(
     line_style: Option<solidcraft_sketch::CurveLineStyle>,
     stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
 ) -> FeatureKind {
-    FeatureKind::ModelCurve { def, color, line_style, stroke_weight }
+    FeatureKind::ModelCurve { def, color, line_style, stroke_weight, marks: Default::default() }
 }
 
 fn merge_color_on_create(p: &Value, cmd: &str, def: ModelCurveDef) -> Result<FeatureKind> {
@@ -282,42 +283,216 @@ fn resolve_model_curve(s: &Session, cmd: &str, v: &Value) -> Result<u64> {
     }
 }
 
-fn set_color(s: &mut Session, p: &Value) -> Result<Value> {
-    let cmd = "curve.set_color";
-    let color = match p.get("color") {
-        None => None,
-        Some(Value::Null) => Some(None),
-        Some(v) => Some(Some(color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))?)),
-    };
-    let line_style = match p.get("line_style") {
-        None => None,
-        Some(v) if v.is_null() => Some(None),
-        Some(v) => Some(Some(line_style_param(v, cmd)?)),
-    };
-    let stroke_weight = match p.get("stroke_weight") {
-        None => None,
-        Some(v) if v.is_null() => Some(None),
-        Some(v) => Some(Some(stroke_weight_param(v, cmd)?)),
-    };
-    if color.is_none() && line_style.is_none() && stroke_weight.is_none() {
-        return Err(bad(cmd, "give `color`, `line_style` and/or `stroke_weight`"));
-    }
-    let ids = model_curve_feature_ids(s, cmd, p)?;
-    for id in &ids {
-        let Some(f) = s.doc_mut().feature_mut(*id) else { continue };
-        if let FeatureKind::ModelCurve { color: stored, line_style: ls, stroke_weight: sw, .. } = &mut f.kind {
-            if let Some(c) = color {
-                *stored = c;
-            }
-            if let Some(v) = line_style {
-                *ls = v;
-            }
-            if let Some(v) = stroke_weight {
-                *sw = v;
+/// A change a `curve.set_color` key asks for: `None` when the key is absent (each curve keeps
+/// what it has), `Some(None)` for null (back to the default), `Some(Some(v))` to store `v`.
+type Change<T> = Option<Option<T>>;
+
+/// How the curves of one call are to be shown: every key that was given.
+#[derive(Clone, Copy, Default)]
+struct LookChange {
+    color: Change<[u8; 3]>,
+    line_style: Change<solidcraft_sketch::CurveLineStyle>,
+    stroke_weight: Change<solidcraft_sketch::CurveStrokeWeight>,
+    opacity: Change<f32>,
+    ends: Change<solidcraft_sketch::CurveEnds>,
+    end_points: Change<bool>,
+    fit_points: Change<bool>,
+    in_front: Change<bool>,
+}
+
+impl LookChange {
+    fn read(p: &Value, cmd: &str) -> Result<Self> {
+        fn change<T>(p: &Value, key: &str, parse: impl FnOnce(&Value) -> Result<T>) -> Result<Change<T>> {
+            match p.get(key) {
+                None => Ok(None),
+                Some(Value::Null) => Ok(Some(None)),
+                Some(v) => Ok(Some(Some(parse(v)?))),
             }
         }
+        let flag = |key: &'static str| move |v: &Value| v.as_bool().ok_or_else(|| bad(cmd, format!("`{key}` must be true, false or null")));
+        let look = Self {
+            color: change(p, "color", |v| {
+                color_param(v).ok_or_else(|| bad(cmd, "`color` must be \"#rrggbb\" or [r, g, b] with values 0–255, or null"))
+            })?,
+            line_style: change(p, "line_style", |v| line_style_param(v, cmd))?,
+            stroke_weight: change(p, "stroke_weight", |v| stroke_weight_param(v, cmd))?,
+            opacity: change(p, "opacity", |v| {
+                v.as_f64()
+                    .map(|a| a as f32)
+                    .filter(|a| solidcraft_sketch::CurveMarks::opacity_valid(*a))
+                    .ok_or_else(|| bad(cmd, "`opacity` must be a number above 0 and up to 1, or null"))
+            })?,
+            ends: change(p, "ends", |v| {
+                v.as_str()
+                    .and_then(|name| serde_json::from_value(Value::String(name.into())).ok())
+                    .ok_or_else(|| bad(cmd, "`ends` must be none, dot, arrow, both or null"))
+            })?,
+            end_points: change(p, "end_points", flag("end_points"))?,
+            fit_points: change(p, "fit_points", flag("fit_points"))?,
+            in_front: change(p, "in_front", flag("in_front"))?,
+        };
+        let any = look.color.is_some()
+            || look.line_style.is_some()
+            || look.stroke_weight.is_some()
+            || look.opacity.is_some()
+            || look.ends.is_some()
+            || look.end_points.is_some()
+            || look.fit_points.is_some()
+            || look.in_front.is_some();
+        if !any {
+            return Err(bad(
+                cmd,
+                "give at least one of `color`, `line_style`, `stroke_weight`, `opacity`, `ends`, `end_points`, `fit_points`, `in_front`",
+            ));
+        }
+        Ok(look)
     }
-    reply(CurveColorResult { features: ids, color, line_style, stroke_weight, param_warnings: Vec::new() })
+
+    /// Change one curve's look as asked, leaving what was not asked for.
+    fn apply(
+        &self,
+        color: &mut Option<[u8; 3]>,
+        line_style: &mut Option<solidcraft_sketch::CurveLineStyle>,
+        stroke_weight: &mut Option<solidcraft_sketch::CurveStrokeWeight>,
+        marks: &mut solidcraft_sketch::CurveMarks,
+    ) {
+        if let Some(v) = self.color {
+            *color = v;
+        }
+        if let Some(v) = self.line_style {
+            *line_style = v;
+        }
+        if let Some(v) = self.stroke_weight {
+            *stroke_weight = v;
+        }
+        if let Some(v) = self.opacity {
+            marks.opacity = v;
+        }
+        if let Some(v) = self.ends {
+            marks.ends = v.unwrap_or_default();
+        }
+        if let Some(v) = self.end_points {
+            marks.end_points = v.unwrap_or(false);
+        }
+        if let Some(v) = self.fit_points {
+            marks.fit_points = v.unwrap_or(false);
+        }
+        if let Some(v) = self.in_front {
+            marks.in_front = v.unwrap_or(false);
+        }
+    }
+}
+
+/// The sketch `v` names, by id or name.
+fn sketch_param(s: &Session, cmd: &str, v: &Value) -> Result<u64> {
+    let f = match v {
+        Value::Number(n) => n.as_u64().and_then(|id| s.doc.feature(id)),
+        Value::String(name) => s.doc.find_feature(name),
+        _ => None,
+    };
+    match f.filter(|f| matches!(f.kind, FeatureKind::Sketch { .. })) {
+        Some(f) => Ok(f.id),
+        None => Err(bad(cmd, format!("{v} is not a sketch"))),
+    }
+}
+
+/// The sketch curves and 3D sketch curves of a call, by sketch: those listed under `curves`
+/// (`{sketch, curve}` each) and, for each sketch under `sketches`, all of them. `None` in place of
+/// a list is every curve of that sketch.
+fn sketch_targets(s: &Session, cmd: &str, p: &Value) -> Result<std::collections::BTreeMap<u64, Option<Vec<String>>>> {
+    let mut out: std::collections::BTreeMap<u64, Option<Vec<String>>> = std::collections::BTreeMap::new();
+    match p.get("curves") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            for v in list {
+                let sketch = v.get("sketch").ok_or_else(|| bad(cmd, "each `curves` entry needs `sketch` and `curve`"))?;
+                let curve = v.get("curve").and_then(Value::as_str).ok_or_else(|| bad(cmd, "each `curves` entry needs `sketch` and `curve`"))?;
+                let id = sketch_param(s, cmd, sketch)?;
+                if let Some(list) = out.entry(id).or_insert_with(|| Some(Vec::new()))
+                    && !list.iter().any(|c| c == curve)
+                {
+                    list.push(curve.to_owned());
+                }
+            }
+        }
+        Some(_) => return Err(bad(cmd, "`curves` must list {sketch, curve} entries")),
+    }
+    match p.get("sketches") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            for v in list {
+                out.insert(sketch_param(s, cmd, v)?, None);
+            }
+        }
+        Some(_) => return Err(bad(cmd, "`sketches` must list sketches by id or name")),
+    }
+    Ok(out)
+}
+
+fn set_color(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "curve.set_color";
+    let look = LookChange::read(p, cmd)?;
+    let sketches = sketch_targets(s, cmd, p)?;
+    let ids = if p.get("feature").is_some() || p.get("features").is_some() || sketches.is_empty() {
+        model_curve_feature_ids(s, cmd, p)?
+    } else {
+        Vec::new()
+    };
+    let mut doc = (*s.doc).clone();
+    for id in &ids {
+        let Some(f) = doc.feature_mut(*id) else { continue };
+        if let FeatureKind::ModelCurve { color, line_style, stroke_weight, marks, .. } = &mut f.kind {
+            look.apply(color, line_style, stroke_weight, marks);
+        }
+    }
+    let mut curves = Vec::new();
+    for (sketch, listed) in &sketches {
+        let mut sk = super::sketch_store::read(&doc, *sketch)?.clone();
+        let named: Vec<String> = match listed {
+            Some(list) => list.clone(),
+            // A whole sketch is its curves and its 3D curves; a spline's tangent guides and
+            // control polygon sides and brush strokes are not curves of their own.
+            None => sk
+                .curves
+                .iter()
+                .filter(|c| c.spline_guide_owner().is_none())
+                .map(|c| c.id.clone())
+                .chain(sk.wires.iter().filter(|w| w.ink_diameter.is_none()).map(|w| w.id.clone()))
+                .collect(),
+        };
+        for id in &named {
+            if let Some(cu) = sk.curve_index(id).and_then(|i| sk.curves.get_mut(i)) {
+                look.apply(&mut cu.color, &mut cu.line_style, &mut cu.stroke_weight, &mut cu.marks);
+                // Older releases read the width multiple.
+                cu.weight = cu.stroke_weight.map(solidcraft_sketch::CurveStrokeWeight::sketch_scale);
+            } else if let Some(w) = sk.wires.iter_mut().find(|w| w.id == *id && w.ink_diameter.is_none()) {
+                look.apply(&mut w.color, &mut w.line_style, &mut w.stroke_weight, &mut w.marks);
+            } else {
+                return Err(bad(cmd, format!("sketch {sketch} has no curve `{id}`")));
+            }
+            curves.push(crate::schema::curve::SketchCurveTarget { sketch: *sketch, curve: id.clone() });
+        }
+        // A colour shows on the sketch while it is edited too, in place of the colours that tell
+        // what is still free: in this same step, so one undo takes both back.
+        if matches!(look.color, Some(Some(_))) && !named.is_empty() {
+            sk.view.custom_curve_colours = true;
+        }
+        super::sketch_store::write(&mut doc, *sketch, sk)?;
+    }
+    *s.doc_mut() = doc;
+    reply(CurveColorResult {
+        features: ids,
+        curves,
+        color: look.color,
+        line_style: look.line_style,
+        stroke_weight: look.stroke_weight,
+        opacity: look.opacity,
+        ends: look.ends,
+        end_points: look.end_points,
+        fit_points: look.fit_points,
+        in_front: look.in_front,
+        param_warnings: Vec::new(),
+    })
 }
 
 fn reply<T: serde::Serialize>(value: T) -> Result<Value> {

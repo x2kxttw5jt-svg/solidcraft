@@ -2305,6 +2305,9 @@ pub enum FeatureKind {
         /// Stroke weight preset or pixel width.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stroke_weight: Option<solidcraft_sketch::CurveStrokeWeight>,
+        /// Opacity, end marks, points shown and drawing over bodies.
+        #[serde(default, skip_serializing_if = "solidcraft_sketch::CurveMarks::is_default")]
+        marks: solidcraft_sketch::CurveMarks,
     },
     /// Split faces (at the given points) where a tool meets them, the solid unchanged: a plane,
     /// a face of a body (`tool`, its surface extended), a sketch's curves (`sketch`, swept

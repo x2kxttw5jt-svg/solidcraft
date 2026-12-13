@@ -1658,6 +1658,43 @@ pub fn curve_length_now(doc: &Document, st: &ModelState, of: &GeoRef) -> Result<
     curve_length(&ctx, of)
 }
 
+/// Where curve `g` (a standalone curve, a sketch curve or a 3D sketch curve) starts and ends in
+/// the model `st`, each with the unit direction the curve runs there: read on the exact curve,
+/// not on its drawn points, so an end mark sits on the curve's own end and points along it.
+/// A standalone curve's ends are in the frame of `component` (its own component's, as its drawn
+/// points are).
+pub fn curve_ends_now(doc: &Document, st: &ModelState, g: &GeoRef, component: u64) -> Result<[(Vec3, Vec3); 2]> {
+    let vals = BTreeMap::new();
+    let ctx = Ctx { doc, vals: &vals, st, depth: 0, component };
+    if let GeoRef::ModelCurve { feature } = g
+        && let Some(ends) = model_curve_helix_ends(&ctx, *feature)
+    {
+        return ends;
+    }
+    Ok([along(&ctx, g, 0.0, false)?, along(&ctx, g, 1.0, false)?])
+}
+
+/// A standalone helix's ends and the way it runs there, on the analytic helix (it has no record
+/// curve to walk); `None` for any other curve.
+fn model_curve_helix_ends(ctx: &Ctx, feature: u64) -> Option<Result<[(Vec3, Vec3); 2]>> {
+    let mut solved = ctx.st.model_curves.iter().filter(|c| c.feature == feature);
+    let (c, None) = (solved.next()?, solved.next()) else { return None };
+    let shape = match c.shape.in_frame(ctx.doc, c.component, ctx.component) {
+        Ok(shape) => shape,
+        Err(e) => return Some(Err(e)),
+    };
+    let crate::curve::CurveShape::Helix { geom } = shape else { return None };
+    let wind = if geom.clockwise { -1.0 } else { 1.0 };
+    let turn = wind * std::f64::consts::TAU * geom.turns;
+    let y_ref = geom.axis.cross(geom.x_ref);
+    let at = |t: f64| -> Result<(Vec3, Vec3)> {
+        let theta = turn * t;
+        let d = (geom.x_ref * -theta.sin() + y_ref * theta.cos()) * (geom.radius * turn) + geom.axis * geom.height;
+        Ok((geom.point_at(t), d.normalized().ok_or_else(|| bad("the curve has no length"))?))
+    };
+    Some(at(0.0).and_then(|start| Ok([start, at(1.0)?])))
+}
+
 /// The point `t` (0…1) of the way along a standalone arc and its unit tangent. On a circle a
 /// fraction of the length is the same fraction of the sweep, so the point is exact by angle,
 /// with no search for the length as a spline needs.

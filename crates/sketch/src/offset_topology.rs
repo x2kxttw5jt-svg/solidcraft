@@ -630,6 +630,8 @@ impl Sketch {
                     weight: None,
                     line_style: None,
                     cut_from: None,
+                    stroke_weight: None,
+                    marks: Default::default(),
                 });
                 outputs.push(output);
             }
@@ -790,6 +792,8 @@ impl Sketch {
                         weight: None,
                         line_style: None,
                         cut_from: None,
+                        stroke_weight: None,
+                        marks: Default::default(),
                     });
                 }
                 outputs.push(role.output.clone());

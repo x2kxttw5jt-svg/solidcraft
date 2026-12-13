@@ -496,14 +496,11 @@ pub static COMMANDS: &[CommandSpec] = &[
          centreline and locked curves keep the theme's colours. Nothing is evaluated again",
     ),
     CommandSpec::new("sketch.curve_colour", "Curve Colour", crate::checked!("sketch.curve_colour", curve_colour))
-        .icon("sketch")
         .in_sketch_part()
+        .icon("appearance")
         .contract(&CURVE_COLOUR_CONTRACT)
         .output(output_schema_for::<CurveColourResult>)
-        .params(
-        "sketch?: id|name (default active); curves: id[]; color?: \"#rrggbb\" | [r,g,b] | null; weight?: number | null; \
-         line_style?: name | null; stroke_weight?: thin|normal|thick|px | null. Per-curve display overrides while editing",
-    ),
+        .params(concat!("curves: [ids] (sketch curves and 3D curves); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to clear; line_style?: solid|dashed|dotted|center|phantom|hidden, or null to clear; stroke_weight?: thin|normal|thick or a pixel width from 0.5 to 8, or null to clear; weight?: 0.25…4 line-width multiple (the stroke weight it stands for), or null to clear. curve.set_color changes curves of several sketches and standalone curves together.", sketch_target_doc!())),
     CommandSpec::new("sketch.chain", "Chain", crate::checked!("sketch.chain", chain_cmd)).in_sketch_part().icon("chain")
         .enabled(in_sketch)
         .noundo().read_only()
@@ -6489,12 +6486,12 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => {
             let w: solidcraft_sketch::CurveStrokeWeight = if let Some(s) = v.as_str() {
                 serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| bad(cmd, "`stroke_weight` is not recognised"))?
-            } else if let Some(n) = v.as_f64().filter(|n| n.is_finite() && *n > 0.0) {
-                solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32)
+            } else if let Some(w) = v.as_f64().map(|n| solidcraft_sketch::CurveStrokeWeight::Pixels(n as f32)).filter(|w| w.is_valid()) {
+                w
             } else {
-                return Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width, or null"));
+                return Err(bad(cmd, "`stroke_weight` must be thin, normal, thick, a pixel width from 0.5 to 8, or null"));
             };
-            Some(Some(w.sketch_scale()))
+            Some(Some(w))
         }
     };
     if color.is_none() && weight.is_none() && line_style.is_none() && stroke_weight.is_none() {
@@ -6502,19 +6499,37 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (changed, info) = edit_solve(s, p, cmd, false, |sk, _| {
         let mut n = 0usize;
+        // One weight scale for every curve: a width multiple is the stroke weight it stands for.
+        let stroke = stroke_weight.or_else(|| weight.map(|w| w.and_then(solidcraft_sketch::CurveStrokeWeight::from_sketch_scale)));
         for id in &ids {
+            // A 3D curve of the sketch takes the same look.
+            if sk.curve_index(id).is_none()
+                && let Some(w) = sk.wires.iter_mut().find(|w| w.id == *id && w.ink_diameter.is_none())
+            {
+                if let Some(c) = color {
+                    w.color = c;
+                    n += 1;
+                }
+                if let Some(sw) = stroke {
+                    w.stroke_weight = sw;
+                    n += 1;
+                }
+                if let Some(ls) = line_style {
+                    w.line_style = ls;
+                    n += 1;
+                }
+                continue;
+            }
             let ci = sk.curve_index(id).ok_or_else(|| bad(cmd, format!("unknown curve `{id}`")))?;
             let Some(cu) = sk.curves.get_mut(ci) else { continue };
             if let Some(c) = color {
                 cu.color = c;
                 n += 1;
             }
-            if let Some(w) = weight {
-                cu.weight = w;
-                n += 1;
-            }
-            if let Some(w) = stroke_weight {
-                cu.weight = w;
+            if let Some(sw) = stroke {
+                cu.stroke_weight = sw;
+                // Older releases read the width multiple.
+                cu.weight = sw.map(solidcraft_sketch::CurveStrokeWeight::sketch_scale);
                 n += 1;
             }
             if let Some(ls) = line_style {

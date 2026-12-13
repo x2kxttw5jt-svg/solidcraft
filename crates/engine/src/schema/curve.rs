@@ -152,34 +152,79 @@ pub struct IntersectionParams {
     pub common: ConstructionCommon,
 }
 
-/// Set or clear model curves' colour, line type and weight. A key left out keeps what each
-/// curve has; `null` resets it.
+/// Set or clear how curves are shown: standalone curves, sketch curves and 3D sketch curves, in
+/// one undo step. A key left out keeps what each curve has; `null` resets it.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct CurveColorParams {
-    /// One model curve, by name or id.
+    /// One standalone curve, by name or id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<serde_json::Value>,
-    /// Several model curves, by name or id.
+    /// Several standalone curves, by name or id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 10000))]
     pub features: Option<Vec<serde_json::Value>>,
-    /// `"#rrggbb"` or `[r, g, b]` (0–255), or null for the default model-curve colour.
+    /// Sketch curves and 3D sketch curves, each by its sketch and its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 10000))]
+    pub curves: Option<Vec<SketchCurveParam>>,
+    /// Sketches, by id or name: every curve and 3D curve of each (a Curves folder item).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 10000))]
+    pub sketches: Option<Vec<serde_json::Value>>,
+    /// `"#rrggbb"` or `[r, g, b]` (0–255), or null for the default colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
     /// solid, dashed, dotted, center, phantom or hidden, or null to reset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_style: Option<serde_json::Value>,
-    /// thin, normal, thick, a width in pixels, or null to reset.
+    /// thin, normal, thick, a width in pixels from 0.5 to 8, or null to reset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_weight: Option<serde_json::Value>,
+    /// How opaque the curves are drawn, above 0 and up to 1, or null for opaque.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    /// none, dot (at the start), arrow (at the end, pointing the way the curve runs) or both, or
+    /// null for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<String>,
+    /// Show a point at each end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_points: Option<bool>,
+    /// Show a spline's fit points, or a control point spline's control points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_points: Option<bool>,
+    /// Draw the curves over bodies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_front: Option<bool>,
 }
 
-/// What `curve.set_color` returns.
+/// A sketch curve or 3D sketch curve named in [`CurveColorParams::curves`].
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct SketchCurveParam {
+    /// The sketch, by id or name.
+    pub sketch: serde_json::Value,
+    /// The curve's id in it (`l1`, `w2`, …).
+    pub curve: String,
+}
+
+/// A sketch curve or 3D sketch curve that `curve.set_color` changed.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SketchCurveTarget {
+    pub sketch: u64,
+    pub curve: String,
+}
+
+/// What `curve.set_color` returns: the curves it changed and each key it was given (null means
+/// reset).
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CurveColorResult {
-    /// The model curves that were changed, by feature id.
+    /// The standalone curves that were changed, by feature id.
     pub features: Vec<u64>,
+    /// The sketch curves and 3D sketch curves that were changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub curves: Vec<SketchCurveTarget>,
     /// The colour stored when `color` was in the call; null means cleared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Option<[u8; 3]>>,
@@ -189,6 +234,17 @@ pub struct CurveColorResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub stroke_weight: Option<Option<solidcraft_sketch::CurveStrokeWeight>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<Option<f32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub ends: Option<Option<solidcraft_sketch::CurveEnds>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_points: Option<Option<bool>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_points: Option<Option<bool>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_front: Option<Option<bool>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,
 }

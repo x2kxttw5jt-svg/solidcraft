@@ -215,6 +215,8 @@ pub fn find_planar_3d_profiles(sk: &Sketch, plane: Plane) -> Vec<Profile3D> {
                 weight: None,
                 line_style: None,
                 cut_from: None,
+                stroke_weight: None,
+                marks: Default::default(),
             });
         }
         if bad {

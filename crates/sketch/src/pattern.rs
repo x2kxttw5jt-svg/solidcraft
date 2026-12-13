@@ -817,6 +817,8 @@ fn copy_through(sk: &mut Sketch, cs: &[usize], ps: &[usize], f: &dyn Fn(Vec2) ->
             weight: cu.weight,
             line_style: cu.line_style,
             cut_from: None,
+            stroke_weight: cu.stroke_weight,
+            marks: cu.marks,
         });
     }
     let mut made = Vec::with_capacity(clones.len());

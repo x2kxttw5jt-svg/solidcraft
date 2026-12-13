@@ -157,7 +157,7 @@ const ALLOWED_LITERALS: &[(&str, usize, &str)] = &[
         3,
         "the custom view navigator's raster: the design's appearance and tokens, shaded, as pixels, drawn with the white image tint",
     ),
-    ("tool_form/accessory.rs", 1, "a design appearance swatch: RGBA is authored document data"),
+    ("tool_form/accessory.rs", 2, "a design appearance swatch and a curve sample: RGBA is authored document data"),
     ("dialogs_save_mesh.rs", 1, "an installed slicer's own icon, drawn untinted"),
     ("tool_form/catalog.rs", 1, "a library appearance swatch: RGB is authored catalog data"),
     ("render_ui/scene.rs", 2, "Browser appearance swatches: the colours are document data"),

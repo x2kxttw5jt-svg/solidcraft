@@ -31492,6 +31492,7 @@ fn eval_feature_kind(
             color,
             line_style,
             stroke_weight,
+            ..
         } => {
             let cst = construction_state(doc, st, f.component)?;
             let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
@@ -31538,7 +31539,7 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::ModelCurve { def, color, line_style, stroke_weight } => {
+        FeatureKind::ModelCurve { def, color, line_style, stroke_weight, .. } => {
             let cst = construction_state(doc, st, f.component)?;
             let ctx = crate::construct::Ctx { doc, vals, st: &cst, depth: 0, component: f.component };
             let shape = def.resolve(&ctx)?;

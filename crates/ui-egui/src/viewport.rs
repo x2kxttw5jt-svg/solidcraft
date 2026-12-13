@@ -1912,6 +1912,12 @@ const OUTSIDE_WORK_OPACITY: f32 = 0.35;
 
 /// The colour of something outside what you are working in, body or sketch: its own colour,
 /// at [`OUTSIDE_WORK_OPACITY`] of its opacity, so every theme keeps its hues.
+/// `c` drawn `opacity` (0 to 1) as opaque as it is.
+pub(crate) fn with_opacity(c: [u8; 4], opacity: f32) -> [u8; 4] {
+    let [r, g, b, a] = c;
+    [r, g, b, (f32::from(a) * opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8]
+}
+
 pub(crate) fn faded_colour(c: [u8; 4]) -> [u8; 4] {
     let [r, g, b, a] = c;
     [r, g, b, (f32::from(a) * OUTSIDE_WORK_OPACITY).round().clamp(0.0, 255.0) as u8]
@@ -5039,13 +5045,37 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             owners.extend(std::iter::repeat_n(index, parts.len()));
             parts
         });
+        // The 3D curves' lines come last, one each.
+        let wires: Vec<&solidcraft_engine::sketch::Wire> = solidcraft_engine::view::sketch_wires_shown(&ss.sketch).collect();
+        let first_wire = lines.len().saturating_sub(wires.len());
+        // Active sketches retain their existing through-body display. Inactive sketches
+        // can opt into the same behaviour in Preferences; a curve can ask for it on its own.
+        let through = active || app.preferences.reference_geometry_through_bodies;
+        let mut marked: Vec<(String, solidcraft_engine::sketch::CurveMarks, [u8; 4], f32, bool)> = Vec::new();
         for (k, (pts, col, cons)) in lines.into_iter().enumerate() {
             let conflicting = owners.get(k).is_some_and(|&curve| conflict.curve(curve));
-            let (mode, phase) = owners
-                .get(k)
-                .map_or((u8::from(cons), 0.0), |&curve| crate::sketch_display::stroke_pattern_drawn(app, sid, &ss.sketch, curve, &ss.plane, &pts));
-            let width =
-                owners.get(k).map_or(if cons { 1.2 } else { 2.0 }, |&curve| solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve));
+            let wire = k.checked_sub(first_wire).and_then(|i| wires.get(i).copied());
+            let (mode, phase) = match (owners.get(k), wire) {
+                (Some(&curve), _) => crate::sketch_display::stroke_pattern_drawn(app, sid, &ss.sketch, curve, &ss.plane, &pts),
+                (None, Some(w)) => (solidcraft_engine::view::sketch_wire_stroke(w).0, 0.0),
+                (None, None) => (u8::from(cons), 0.0),
+            };
+            let width = match (owners.get(k), wire) {
+                (Some(&curve), _) => solidcraft_engine::view::sketch_curve_stroke_weight(&ss.sketch, curve),
+                (None, Some(w)) => solidcraft_engine::view::sketch_wire_stroke(w).1,
+                (None, None) => {
+                    if cons {
+                        1.2
+                    } else {
+                        2.0
+                    }
+                }
+            };
+            let marks = match (owners.get(k), wire) {
+                (Some(&curve), _) => ss.sketch.curves.get(curve).map(|c| c.marks).unwrap_or_default(),
+                (None, Some(w)) => w.marks,
+                (None, None) => Default::default(),
+            };
             let segs = sketch_segments(&pts, mode, unit * dash_scale(width), phase);
             let haloed = (app.preferences.sketch_halo && !active && !faded && col != colors::SKETCH_PROJECTED && col != colors::SKETCH_LOST)
                 || (app.preferences.dimension_rim && !faded && col == colors::SKETCH_FIXED)
@@ -5053,22 +5083,41 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             let colour = if conflicting { c4(tk.sketch_conflict) } else { sketch_color(&tk, col) };
             // Lost projections and constraint conflicts keep their diagnostic colour while another sketch is edited.
             let colour = if faded && !conflicting && col != colors::SKETCH_LOST { faded_colour(colour) } else { colour };
-            strokes.push((segs, sc.color(colour), width, haloed));
+            let colour = with_opacity(colour, marks.alpha());
+            let on_top = through || marks.in_front;
+            // A curve's marks, once (a curve drawn in several parts has its marks with the first).
+            let curve = match (owners.get(k), wire) {
+                (Some(&curve), _) => ss.sketch.curves.get(curve).map(|c| c.id.clone()),
+                (None, Some(w)) => Some(w.id.clone()),
+                (None, None) => None,
+            };
+            if let Some(curve) = curve.filter(|c| crate::curve_marks::wanted(&marks) && !marked.iter().any(|(id, ..)| id == c)) {
+                marked.push((curve, marks, colour, width, on_top));
+            }
+            strokes.push((segs, sc.color(colour), width, haloed, on_top));
         }
-        // Active sketches retain their existing through-body display. Inactive sketches
-        // can opt into the same behaviour in Preferences.
-        let through = active || app.preferences.reference_geometry_through_bodies;
         let halo = sc.color(c4(tk.sketch_halo));
+        let marks: Vec<_> = marked
+            .into_iter()
+            .map(|(curve, marks, colour, width, on_top)| {
+                let fit = sketch_curve_fit_points(&ss.sketch, &ss.plane, &curve);
+                let geo = solidcraft_engine::doc::construct::GeoRef::SketchCurve { sketch: sid, curve };
+                (crate::curve_marks::geometry(&app.session.doc, &st, &geo, 0, &marks, &fit), sc.color(colour), width, on_top)
+            })
+            .collect();
         for m in &frames {
-            for (segs, _, width, _) in strokes.iter().filter(|stroke| stroke.3) {
+            for (segs, _, width, _, on_top) in strokes.iter().filter(|stroke| stroke.3) {
                 for (a, b) in segs {
-                    sc.line(at(m, *a), at(m, *b), halo, width + SKETCH_HALO_WIDTH, through);
+                    sc.line(at(m, *a), at(m, *b), halo, width + SKETCH_HALO_WIDTH, *on_top);
                 }
             }
-            for (segs, color, width, _) in &strokes {
+            for (segs, color, width, _, on_top) in &strokes {
                 for (a, b) in segs {
-                    sc.line(at(m, *a), at(m, *b), *color, *width, through);
+                    sc.line(at(m, *a), at(m, *b), *color, *width, *on_top);
                 }
+            }
+            for (geometry, color, width, on_top) in &marks {
+                crate::curve_marks::draw(&mut sc, geometry, |p| at(m, p), *color, *width, unit * 0.6, *on_top);
             }
         }
         // A selected spline's tangent guides follow the selection, which this cached scene does
@@ -5082,6 +5131,21 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
         }
     }
     sc
+}
+
+/// A sketch spline's fit points or control points, or a 3D sketch curve's, where the sketch's
+/// curves are drawn; none for any other curve.
+fn sketch_curve_fit_points(sk: &solidcraft_engine::sketch::Sketch, plane: &Plane, curve: &str) -> Vec<Vec3> {
+    if let Some(c) = sk.curve_index(curve).and_then(|i| sk.curves.get(i)) {
+        return match &c.kind {
+            CurveKind::Spline { pts, .. } => pts.iter().filter_map(|&p| sk.point(p)).map(|q| plane.to_world(q)).collect(),
+            _ => Vec::new(),
+        };
+    }
+    match sk.wires.iter().find(|w| w.id == curve) {
+        Some(w) if w.arc.is_none() && (w.fit.len() > 2 || w.control.is_some()) => w.fit.clone(),
+        _ => Vec::new(),
+    }
 }
 
 fn spline_handle_point_indices(
@@ -5964,12 +6028,10 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
     if app.dialog.is_some() && app.preview.active && !app.preview.rolled_back { &app.preview.points } else { &[] }
 }
 
-/// Model curves shown: (name, polyline in the world). Hidden construction geometry is left out,
-/// the same way a construction point's eye hides it.
 /// Standalone curve `name`'s drawn line, and its point under the pointer at `pos` (the drawn
 /// line's nearest point on screen).
 pub(crate) fn model_curve_line_at(app: &SolveApp, proj: &Proj, name: &str, pos: Pos2) -> Option<(Vec<Vec3>, Vec3)> {
-    let (_, pts, ..) = model_curve_polylines(app).into_iter().find(|(n, ..)| n == name)?;
+    let (_, _, pts, ..) = model_curve_polylines(app).into_iter().find(|(_, n, ..)| n == name)?;
     let mut best: Option<(f32, Vec3)> = None;
     for span in pts.windows(2) {
         let (Some(a), Some(b)) = (span.first().copied(), span.get(1).copied()) else { continue };
@@ -5985,16 +6047,60 @@ pub(crate) fn model_curve_line_at(app: &SolveApp, proj: &Proj, name: &str, pos: 
     best.map(|(_, p)| (pts, p))
 }
 
-fn model_curve_polylines(
-    app: &SolveApp,
-) -> Vec<(String, Vec<Vec3>, Option<[u8; 3]>, Option<solidcraft_engine::sketch::CurveLineStyle>, Option<solidcraft_engine::sketch::CurveStrokeWeight>)>
-{
+/// A standalone curve as drawn: its feature, name, drawn points, colour, line type, weight and
+/// marks.
+type ShownModelCurve = (
+    u64,
+    String,
+    Vec<Vec3>,
+    Option<[u8; 3]>,
+    Option<solidcraft_engine::sketch::CurveLineStyle>,
+    Option<solidcraft_engine::sketch::CurveStrokeWeight>,
+    solidcraft_engine::sketch::CurveMarks,
+);
+
+/// Model curves shown. Hidden construction geometry is left out, the same way a construction
+/// point's eye hides it.
+fn model_curve_polylines(app: &SolveApp) -> Vec<ShownModelCurve> {
     let scratch = interaction_session(app);
-    solidcraft_engine::view::model_curves(scratch.as_ref().unwrap_or(&app.session))
+    let session = scratch.as_ref().unwrap_or(&app.session);
+    solidcraft_engine::view::model_curves(session)
         .into_iter()
         .filter(|(_, name, _, _, _, _)| app.session.construction_visible(name))
-        .map(|(_, name, pts, color, line_style, stroke_weight)| (name, pts, color, line_style, stroke_weight))
+        .map(|(id, name, pts, color, line_style, stroke_weight)| {
+            (id, name, pts, color, line_style, stroke_weight, solidcraft_engine::view::model_curve_marks(session, id))
+        })
         .collect()
+}
+
+/// Where standalone curve `id`'s marks go, as its drawn points are placed: in its component's
+/// frame, then where that component is shown.
+fn model_curve_mark_geometry(app: &SolveApp, id: u64, marks: &solidcraft_engine::sketch::CurveMarks) -> crate::curve_marks::MarkGeometry {
+    if !crate::curve_marks::wanted(marks) {
+        return crate::curve_marks::MarkGeometry::default();
+    }
+    let Some(f) = app.session.doc.feature(id) else { return crate::curve_marks::MarkGeometry::default() };
+    let st = app.session.model.state();
+    let fit: Vec<Vec3> = st
+        .model_curves
+        .iter()
+        .filter(|c| c.feature == id)
+        .flat_map(|c| match &c.shape {
+            solidcraft_engine::doc::curve::CurveShape::Spline { fit } => fit.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
+    let geo = solidcraft_engine::doc::construct::GeoRef::ModelCurve { feature: id };
+    let mut out = crate::curve_marks::geometry(&app.session.doc, &st, &geo, f.component, marks, &fit);
+    let m = app.session.shown_component_transform(f.component);
+    if !solidcraft_engine::doc::is_identity(&m) {
+        let place = |p: Vec3| solidcraft_engine::doc::apply_point(&m, p);
+        // A direction is the difference of two placed points.
+        out.dot = out.dot.map(place);
+        out.arrow = out.arrow.map(|(tip, d)| (place(tip), place(tip + d) - place(tip)));
+        out.points = out.points.into_iter().map(place).collect();
+    }
+    out
 }
 
 /// Construction points shown: (name, position).
@@ -7074,7 +7180,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
             }
         }
     }
-    for (name, samples, _, _, _) in model_curve_polylines(app) {
+    for (_, name, samples, ..) in model_curve_polylines(app) {
         let mut dd = f32::INFINITY;
         for span in samples.windows(2) {
             let (Some(a), Some(b)) = (proj.to_screen(span[0]), proj.to_screen(span[1])) else { continue };
@@ -10460,12 +10566,13 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             }
         }
         let (unit, _) = grid_step(app.cam.half_height());
-        for (name, samples, override_color, line_style, stroke_weight) in model_curve_polylines(app) {
+        for (id, name, samples, override_color, line_style, stroke_weight, marks) in model_curve_polylines(app) {
             let on = sel.iter().any(|x| matches!(x, Sel::ModelCurve { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ModelCurve { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
             let base = crate::model_curve_color::color32(app, override_color);
-            let col = c4(if on { t.sel_edge } else { base });
+            // A picked or hovered curve is lit at full strength; else it is as opaque as it says.
+            let col = if on { c4(t.sel_edge) } else { with_opacity(c4(base), marks.alpha()) };
             let w = stroke_weight.unwrap_or_default().model_pixels(on);
             let mode = line_style.unwrap_or_default().segment_mode();
             let segments = if mode == 0 {
@@ -10475,6 +10582,11 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             };
             for (a, b) in segments {
                 reference_line(&mut sc, a.to_f32(), b.to_f32(), col, w, true);
+            }
+            let geometry = model_curve_mark_geometry(app, id, &marks);
+            if !geometry.is_empty() {
+                let col = sc.color(col);
+                crate::curve_marks::draw(&mut sc, &geometry, |p| p.to_f32(), col, w, unit * 0.6, true);
             }
         }
         // The saved cable routes' centrelines follow the joints as the view shows them

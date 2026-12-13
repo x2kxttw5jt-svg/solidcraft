@@ -205,16 +205,12 @@ pub struct Ap {
     pub faces: bool,
     /// Apply to construction planes, axes, points and coordinate systems.
     pub reference: bool,
-    /// Apply to model curves (construction path features) instead of bodies or faces.
+    /// Apply to curves (standalone curves, 3D curves, sketch curves and Curves-folder sets)
+    /// instead of bodies or faces.
     pub curves: bool,
-    /// Apply to sketch curves instead of bodies, faces or model curves.
-    pub sketch_curves: bool,
+    /// The curve section's look, when [`Ap::curves`].
+    pub curve: crate::curve_appearance::CurveLook,
     pub color: [u8; 3],
-    /// Index into [`CURVE_LINE_STYLES`].
-    pub line_style_ix: usize,
-    /// 0 thin, 1 normal, 2 thick, 3 custom pixel width.
-    pub weight_ix: usize,
-    pub weight_px: f32,
     pub opacity: f64,
     pub pbr: Option<PbrParameters>,
     translucent_opacity: f64,
@@ -244,12 +240,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             && !app.session.selection.is_empty();
         let has_bodies = app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
         let faces = !reference && app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. })) && !has_bodies;
-        let sketch_curves =
-            !reference && !has_bodies && !faces && crate::sketch_curve_appearance::items_are_sketch_curves(&app.session.selection, &app.session);
-        let curves = !reference
-            && !has_bodies
-            && !faces
-            && (sketch_curves || !crate::model_curve_color::feature_ids_from_items(&app.session.selection, &app.session).is_empty());
+        let curves = !reference && !has_bodies && !faces && !crate::curve_appearance::targets(&app.session.selection, &app.session).is_empty();
         let state = crate::open_meshing::session_world(&app.session);
         let body_look = |body: &solidcraft_engine::doc::ModelBody| {
             app.session.doc.model_body_look(body).or_else(|| {
@@ -270,22 +261,10 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             }
             _ => None,
         });
-        let curve_override = curves
-            .then(|| {
-                app.session.selection.iter().find_map(|sel| match sel {
-                    Sel::ModelCurve { name } => crate::model_curve_color::model_curve_id(&app.session, name)
-                        .and_then(|id| app.session.doc.feature(id))
-                        .and_then(crate::model_curve_color::stored_color),
-                    Sel::Feature { id } => app.session.doc.feature(*id).and_then(crate::model_curve_color::stored_color),
-                    _ => None,
-                })
-            })
-            .flatten();
-        let color = if curves {
-            curve_override.unwrap_or_else(|| crate::model_curve_color::display_rgb(app, None))
-        } else {
-            existing.as_ref().map_or([196, 199, 204], |l| l.color)
-        };
+        let default_rgb = crate::model_curve_color::display_rgb(app, None);
+        let picked_curves: Vec<Sel> = if curves { app.session.selection.clone() } else { Vec::new() };
+        let (curve, curve_rgb) = crate::curve_appearance::CurveLook::new(&picked_curves, &app.session, default_rgb);
+        let color = if curves { curve_rgb } else { existing.as_ref().map_or([196, 199, 204], |l| l.color) };
         (
             Kind::Appearance(Ap {
                 preset_id: None,
@@ -294,11 +273,8 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 faces: faces && !reference,
                 reference,
                 curves,
-                sketch_curves,
+                curve,
                 color,
-                line_style_ix: 0,
-                weight_ix: 1,
-                weight_px: 2.0,
                 opacity: existing.as_ref().map_or(1.0, |l| l.opacity),
                 pbr: existing.as_ref().and_then(|l| l.pbr),
                 translucent_opacity: existing.as_ref().map_or(1.0, |l| l.opacity),
@@ -325,7 +301,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 if reference {
                     crate::selection::PLANES | crate::selection::AXES | crate::selection::CONSTRUCTION_POINTS
                 } else if curves {
-                    MODEL_CURVES | selection::FEATURES
+                    CURVES_ACCEPT
                 } else if faces {
                     FACES
                 } else {
@@ -337,72 +313,14 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     })
 }
 
-const CURVE_LINE_STYLES: &[&str] = &["solid", "dashed", "dotted", "center", "phantom", "hidden"];
-const CURVE_LINE_STYLE_LABELS: &[&str] = &["Solid", "Dashed", "Dotted", "Center", "Phantom", "Hidden"];
-
-fn curve_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session, color: Option<Value>) -> Option<Value> {
-    let line_style = CURVE_LINE_STYLES.get(k.line_style_ix).copied();
-    let stroke_weight = stroke_weight_param(k);
-    if k.sketch_curves {
-        // `sketch.curve_colour` styles the open sketch's curves: a curve of another sketch is
-        // left alone rather than sent under the open sketch's id.
-        let mut refs = crate::sketch_curve_appearance::curve_refs_from_items(items, session);
-        let sketch = session.active_sketch.or_else(|| refs.first().map(|r| r.sketch))?;
-        refs.retain(|r| r.sketch == sketch);
-        if refs.is_empty() {
-            return None;
-        }
-        let curves: Vec<&str> = refs.iter().map(|r| r.curve.as_str()).collect();
-        let mut p = json!({ "curves": curves, "sketch": sketch });
-        if let Some(c) = color {
-            p["color"] = c;
-        }
-        if let Some(name) = line_style {
-            p["line_style"] = json!(name);
-        }
-        if let Some(w) = stroke_weight {
-            p["stroke_weight"] = w;
-        }
-        return Some(p);
-    }
-    let features = crate::model_curve_color::feature_ids_from_items(items, session);
-    if features.is_empty() {
-        return None;
-    }
-    let mut p = json!({ "features": features });
-    if let Some(c) = color {
-        p["color"] = c;
-    }
-    if let Some(name) = line_style {
-        p["line_style"] = json!(name);
-    }
-    if let Some(w) = stroke_weight {
-        p["stroke_weight"] = w;
-    }
-    Some(p)
-}
-
-fn stroke_weight_param(k: &Ap) -> Option<Value> {
-    match k.weight_ix {
-        0 => Some(json!("thin")),
-        1 => Some(json!("normal")),
-        2 => Some(json!("thick")),
-        3 if k.weight_px.is_finite() && k.weight_px > 0.0 => Some(json!(k.weight_px)),
-        _ => None,
-    }
-}
+/// What the Curves mode picks: sketch curves and 3D curves, standalone curves, and curve sets
+/// from a component's Curves folder.
+const CURVES_ACCEPT: Accept = selection::SKETCH_LINES | MODEL_CURVES | selection::FEATURES;
 
 fn run_assign(app: &mut SolveApp, k: &Ap, p: Value) -> Result<(), String> {
     if k.curves {
-        if k.sketch_curves {
-            if p.get("color").is_some_and(|c| !c.is_null()) {
-                let sketch = p.get("sketch").cloned();
-                let _ = app.run("sketch.options", json!({"custom_curve_colours": true, "sketch": sketch}));
-            }
-            app.run("sketch.curve_colour", p).map(|_| ())
-        } else {
-            app.run("curve.set_color", p).map(|_| ())
-        }
+        // One command, so one undo step: it also shows a new colour on a sketch being edited.
+        app.run("curve.set_color", p).map(|_| ())
     } else {
         app.run("appearance.assign", p).map(|_| ())
     }
@@ -505,13 +423,13 @@ pub fn commands(k: &Ap, inputs: &[SelInput], session: &solidcraft_engine::Sessio
     if p.as_ref().is_some_and(|p| k.applied.as_ref() == Some(p)) {
         return Vec::new();
     }
-    let cmd = if k.curves { if k.sketch_curves { "sketch.curve_colour" } else { "curve.set_color" } } else { "appearance.assign" };
+    let cmd = if k.curves { "curve.set_color" } else { "appearance.assign" };
     p.map(|p| vec![(cmd.to_string(), p)]).unwrap_or_default()
 }
 
 pub(super) fn selected_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session) -> Option<Value> {
     if k.curves {
-        return curve_params(k, items, session, Some(json!(k.color)));
+        return crate::curve_appearance::params(&k.curve, items, session, k.color);
     }
     let mut p = if let Some(component) = &k.component {
         Some(json!({"components": [component], "color": hex(k.color), "opacity": k.opacity, "name": k.look}))
@@ -532,10 +450,7 @@ pub(super) fn selected_params(k: &Ap, items: &[Sel], session: &solidcraft_engine
 /// Removing an override restores the inherited component or material appearance.
 fn clear_params(k: &Ap, items: &[Sel], session: &solidcraft_engine::Session) -> Option<Value> {
     if k.curves {
-        let mut p = curve_params(k, items, session, Some(Value::Null))?;
-        p["line_style"] = Value::Null;
-        p["stroke_weight"] = Value::Null;
-        return Some(p);
+        return crate::curve_appearance::clear_params(items, session);
     }
     Some(without_look(selected_params(k, items, session)?))
 }
@@ -668,8 +583,8 @@ fn look_state(k: &Ap) -> LookState {
     (hex(k.color), k.opacity, k.pbr, k.look.clone(), k.preset_id.clone())
 }
 
-/// Shows the look on the picked objects now (as Fusion does): the earlier preview is taken back
-/// first, so the whole dialog is one undo step.
+/// Shows the look on the picked objects now: the earlier preview is taken back first, so the
+/// whole dialog is one undo step.
 fn live_apply(app: &mut SolveApp, k: &mut Ap, picked: &[Sel]) {
     let Some(p) = selected_params(k, picked, &app.session) else { return };
     if k.live {
@@ -681,7 +596,7 @@ fn live_apply(app: &mut SolveApp, k: &mut Ap, picked: &[Sel]) {
         Ok(_) => {
             k.applied = Some(p);
             k.live = true;
-            if k.curves { "Curve colour applied".into() } else { "Appearance applied".into() }
+            if k.curves { "Curve look applied".into() } else { "Appearance applied".into() }
         }
         Err(e) => e,
     });
@@ -696,7 +611,7 @@ pub fn cancelled(app: &mut SolveApp, k: &mut Ap) {
 
 /// Previews the look on the picked objects if the user changed it since `before`.
 fn live_if_changed(app: &mut SolveApp, k: &mut Ap, inputs: &[SelInput], before: &LookState) {
-    let changed = if k.curves { look_state(k).0 != before.0 } else { look_state(k) != *before };
+    let changed = !k.curves && look_state(k) != *before;
     if changed && !k.remove_override && !k.local.materials {
         let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
         if !picked.is_empty() || k.component.is_some() {
@@ -731,7 +646,6 @@ fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [
     k.curves = mode == APPLY_TO_CURVES;
     k.reference = mode == 2;
     k.faces = mode == 1;
-    k.sketch_curves = false;
     if (k.reference || k.curves) && k.pbr.is_some() {
         if let Some(parameters) = k.pbr.take() {
             k.opaque_parameters = parameters;
@@ -740,6 +654,7 @@ fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [
     }
     if k.curves {
         k.color = crate::model_curve_color::display_rgb(app, None);
+        k.curve = crate::curve_appearance::CurveLook::new(&[], &app.session, k.color).0;
         k.look = None;
     } else if was_curves {
         k.color = [196, 199, 204];
@@ -749,7 +664,7 @@ fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [
     k.note = None;
     if let Some(input) = inputs.first_mut() {
         let (label, accept) = match mode {
-            APPLY_TO_CURVES => ("Curves", selection::SKETCH_LINES | MODEL_CURVES | selection::FEATURES),
+            APPLY_TO_CURVES => ("Curves", CURVES_ACCEPT),
             2 => ("Reference geometry", REFERENCE_ACCEPT),
             1 => ("Faces", FACES),
             _ => ("Bodies", BODIES),
@@ -758,76 +673,205 @@ fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [
     }
 }
 
-fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], before: &LookState) -> bool {
-    let style_before = k.line_style_ix;
-    let weight_before = k.weight_ix;
+/// The curve style panel: colour, line type, weight, opacity, ends, points and drawing order,
+/// a sample of the result, and Apply / Remove override. A change shows on the picked curves at
+/// once; Cancel takes it back and OK leaves one undo step.
+fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput]) -> bool {
+    use crate::curve_appearance as ca;
+    use solidcraft_engine::sketch::CurveStrokeWeight;
+    let default_rgb = crate::model_curve_color::display_rgb(app, None);
     if let Some(input) = inputs.first_mut() {
-        if k.sketch_curves {
-            input.label = "Curves";
-            input.accept = crate::selection::SKETCH_LINES;
-        } else {
-            crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
-        }
-    }
-    let caption = hex(k.color);
-    let previous = k.color;
-    host.show([Field::accessory("colour", Accessory::Paint { label: "Colour", rgb: &mut k.color, alpha: None, caption: &caption })]);
-    host.show([Field::choice("line_style", "Line type", &mut k.line_style_ix, CURVE_LINE_STYLE_LABELS)]);
-    let weight_labels = ["Thin", "Normal", "Thick", "Custom (px)"];
-    host.show([Field::choice("stroke_weight", "Weight", &mut k.weight_ix, &weight_labels)]);
-    if k.weight_ix == 3 {
-        let mut px = f64::from(k.weight_px);
-        host.show([Field::numeric("weight_px", Numeric::Number("Width (px)", &mut px, 0.5..=12.0, 0.1, "px"))]);
-        if px.is_finite() {
-            k.weight_px = px as f32;
-        }
-    }
-    if k.color != previous {
-        k.remove_override = false;
+        crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
+        input.label = "Curves";
+        input.accept = CURVES_ACCEPT;
     }
     let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
+    if let Some(rgb) = k.curve.read(&picked, &app.session, default_rgb, k.color) {
+        k.color = rgb;
+    }
+    let now = k.curve.effective(k.color);
+
+    // Colour: Default (the curve's own colour cleared), a colour of its own, or Mixed.
+    let mixed_colour = now.color.is_none();
+    let colour_options: &[&str] = if mixed_colour { &ca::COLOUR_LABELS } else { &ca::COLOUR_LABELS[..2] };
+    let shown = match now.color {
+        Some(None) => 0,
+        Some(Some(_)) => 1,
+        None => 2,
+    };
+    let mut colour_ix = shown;
+    host.show([Field::choice("curve_colour", "Colour", &mut colour_ix, colour_options)]);
+    if colour_ix != shown {
+        match colour_ix {
+            0 => {
+                k.curve.colour_default(default_rgb);
+                k.color = default_rgb;
+            }
+            1 => k.curve.now.color = Some(Some(k.color)),
+            _ => {}
+        }
+    }
+    if colour_ix != 0 {
+        let caption = if colour_ix == 2 { solidcraft_ui_text::tr_label("Mixed").to_owned() } else { hex(k.color) };
+        host.show([Field::accessory("colour", Accessory::Paint { label: "Custom color", rgb: &mut k.color, alpha: None, caption: &caption })]);
+    }
+
+    // Line type.
+    let style_ix = ca::line_style_ix(now.line_style);
+    let style_options = if now.line_style.is_none() { &ca::LINE_STYLE_LABELS[..] } else { &ca::LINE_STYLE_LABELS[..7] };
+    let mut ix = style_ix;
+    host.show([Field::choice("line_style", "Line type", &mut ix, style_options)]);
+    if ix != style_ix && ix < 7 {
+        k.curve.now.line_style = Some(ix.checked_sub(1).and_then(|i| ca::LINE_STYLES.get(i).copied()));
+    }
+
+    // Weight, with a width of its own for Custom.
+    let weight = ca::weight_ix(now.stroke);
+    let weight_options = if now.stroke.is_none() { &ca::WEIGHT_LABELS[..] } else { &ca::WEIGHT_LABELS[..5] };
+    let mut ix = weight;
+    host.show([Field::choice("stroke_weight", "Weight", &mut ix, weight_options)]);
+    if ix != weight && ix < 5 {
+        k.curve.now.stroke = Some(match ix {
+            1 => Some(CurveStrokeWeight::Thin),
+            2 => Some(CurveStrokeWeight::Normal),
+            3 => Some(CurveStrokeWeight::Thick),
+            4 => Some(CurveStrokeWeight::Pixels(k.curve.custom_px)),
+            _ => None,
+        });
+    }
+    if let Some(Some(CurveStrokeWeight::Pixels(px))) = k.curve.now.stroke {
+        let range = solidcraft_engine::sketch::line_style::STROKE_PIXELS;
+        let mut v = f64::from(px);
+        host.show([Field::numeric(
+            "weight_px",
+            Numeric::Number("Width (px)", &mut v, f64::from(*range.start())..=f64::from(*range.end()), 0.1, "px"),
+        )]);
+        let v = v as f32;
+        if v.is_finite() && range.contains(&v) && v != px {
+            k.curve.custom_px = v;
+            k.curve.now.stroke = Some(Some(CurveStrokeWeight::Pixels(v)));
+        }
+    }
+
+    // Opacity: fully opaque is the default.
+    let shown_opacity = now.opacity.flatten().unwrap_or(1.0);
+    let mut opacity = f64::from(shown_opacity);
+    host.show([Field::numeric("curve_opacity", Numeric::Continuous("Opacity", &mut opacity, 0.05..=1.0))]);
+    let opacity = (opacity as f32).clamp(0.05, 1.0);
+    if opacity.is_finite() && (opacity - shown_opacity).abs() > 1e-4 {
+        k.curve.now.opacity = Some((opacity < 1.0).then_some(opacity));
+    }
+
+    // Marks at the curve's own start and end.
+    let ends = ca::ends_ix(now.ends);
+    let ends_options = if now.ends.is_none() { &ca::ENDS_LABELS[..] } else { &ca::ENDS_LABELS[..4] };
+    let mut ix = ends;
+    host.show([Field::choice("curve_ends", "Ends", &mut ix, ends_options)]);
+    if ix != ends
+        && let Some(e) = ca::ENDS.get(ix)
+    {
+        k.curve.now.ends = Some(*e);
+    }
+    let (mut end_points, mut fit_points, mut in_front) =
+        (now.end_points.unwrap_or(false), now.fit_points.unwrap_or(false), now.in_front.unwrap_or(false));
+    let fit_help = solidcraft_ui_text::tr_label("Only splines have fit or control points");
+    let front_help = solidcraft_ui_text::tr_label("Standalone curves are always drawn in front of bodies");
+    host.show([
+        Field::toggle("curve_end_points", "End points", &mut end_points),
+        Field::toggle("curve_fit_points", "Fit or control points", &mut fit_points).enabled(k.curve.any_spline).with_help(fit_help),
+        Field::toggle("curve_in_front", "Draw in front of bodies", &mut in_front).enabled(!k.curve.all_standalone).with_help(front_help),
+    ]);
+    // A Mixed switch shows off; turning it on or off sets it on every picked curve.
+    if end_points != now.end_points.unwrap_or(false) {
+        k.curve.now.end_points = Some(end_points);
+    }
+    if fit_points != now.fit_points.unwrap_or(false) {
+        k.curve.now.fit_points = Some(fit_points);
+    }
+    if in_front != now.in_front.unwrap_or(false) {
+        k.curve.now.in_front = Some(in_front);
+    }
+    let now = k.curve.effective(k.color);
+    let mixed = now.mixed();
+    if !mixed.is_empty() {
+        let names: Vec<&str> = mixed.iter().map(|n| solidcraft_ui_text::tr_label(n)).collect();
+        let text = format!("{}: {}", solidcraft_ui_text::tr_label("Differs between the picked curves"), names.join(", "));
+        host.show([Field::hint("curve_mixed", &text)]);
+    }
+
+    // A sample of the look as set.
+    let ends_now = now.ends.unwrap_or_default();
+    host.show([Field::accessory(
+        "curve_sample",
+        Accessory::CurveSample {
+            label: "Sample",
+            rgb: match now.color {
+                Some(Some(c)) => c,
+                _ => k.color,
+            },
+            opacity: now.opacity.flatten().unwrap_or(1.0),
+            dashes: ca::dashes(now.line_style.flatten()),
+            width: ca::sample_width(now.stroke.flatten()),
+            dots: ends_now.dot(),
+            arrow: ends_now.arrow(),
+            points: now.end_points.unwrap_or(false),
+        },
+    )]);
+
     let has_target = !picked.is_empty();
     let (mut apply, mut remove) = (false, false);
-    let reset_help = solidcraft_ui_text::tr_label("Restore the default model curve colour from Preferences");
+    let reset_help = solidcraft_ui_text::tr_label("Set every look of the picked curves back to its default");
     host.show([
         Field::action("apply_selection", "Apply to selection", has_target, &mut apply),
         Field::action("remove_override", "Remove override", has_target, &mut remove).with_help(reset_help),
     ]);
-    let assign_p = apply.then(|| selected_params(k, &picked, &app.session)).flatten();
-    if let Some(p) = assign_p {
+    if apply && let Some(p) = selected_params(k, &picked, &app.session) {
         k.remove_override = false;
         if k.applied.as_ref() == Some(&p) {
             k.live = false;
-            k.note = Some("Curve colour applied".into());
+            k.note = Some("Curve look applied".into());
         } else {
             k.note = Some(match run_assign(app, k, p.clone()) {
                 Ok(_) => {
                     k.applied = Some(p);
                     k.live = false;
-                    "Curve colour applied".into()
+                    "Curve look applied".into()
                 }
                 Err(e) => e,
             });
         }
     }
-    let clear_p = remove.then(|| clear_params(k, &picked, &app.session)).flatten();
-    if let Some(p) = clear_p {
+    if remove && let Some(p) = clear_params(k, &picked, &app.session) {
+        if std::mem::take(&mut k.live) {
+            let _ = app.run("edit.undo", json!({}));
+        }
         k.note = Some(match run_assign(app, k, p) {
             Ok(_) => {
                 k.remove_override = true;
                 k.applied = None;
-                k.live = false;
-                k.color = crate::model_curve_color::display_rgb(app, None);
-                "Inherited curve colour restored".into()
+                k.color = default_rgb;
+                // Read the cleared look again: every row shows Default.
+                k.curve = crate::curve_appearance::CurveLook::new(&picked, &app.session, default_rgb).0;
+                "Curve looks set back to their defaults".into()
             }
             Err(e) => e,
         });
     }
-    live_if_changed(app, k, inputs, before);
-    if (k.line_style_ix != style_before || k.weight_ix != weight_before) && !k.remove_override && !k.local.materials {
-        let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
-        if !picked.is_empty() {
+    // Preview the look as set on the picked curves whenever it differs from what is shown now;
+    // going back to the stored look takes the preview back.
+    let wanted = selected_params(k, &picked, &app.session);
+    if wanted != k.applied && !remove && !k.local.materials {
+        k.remove_override = false;
+        if wanted.is_some() {
             live_apply(app, k, &picked);
+            if !k.live {
+                // Refused (the note says why): not tried again until the look changes.
+                k.applied = wanted;
+            }
+        } else if std::mem::take(&mut k.live) {
+            let _ = app.run("edit.undo", json!({}));
+            k.applied = None;
+            k.note = None;
         }
     }
     if let Some(n) = &k.note {
@@ -846,24 +890,16 @@ pub(crate) fn rows(
     drafts: &mut crate::dialogs::ModeDrafts,
 ) -> bool {
     let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
-    if k.component.is_none() && crate::sketch_curve_appearance::items_are_sketch_curves(&picked, &app.session) {
-        k.curves = true;
-        k.sketch_curves = true;
-        k.faces = false;
-        k.reference = false;
-        if let Some(input) = inputs.first_mut() {
-            input.label = "Curves";
-            input.accept = crate::selection::SKETCH_LINES;
-        }
-    } else if let Some(input) = inputs.first_mut() {
+    if let Some(input) = inputs.first_mut() {
         crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
-        if k.component.is_none() && crate::model_curve_color::items_are_model_curves(&picked, &app.session) {
+        if k.component.is_none() && !k.curves && crate::curve_appearance::items_are_curves(&picked, &app.session) {
             k.curves = true;
-            k.sketch_curves = false;
             k.faces = false;
             k.reference = false;
+            k.color = crate::model_curve_color::display_rgb(app, None);
+            k.curve = crate::curve_appearance::CurveLook::new(&[], &app.session, k.color).0;
             input.label = "Curves";
-            input.accept = MODEL_CURVES | selection::FEATURES;
+            input.accept = CURVES_ACCEPT;
         }
     }
     if k.component.is_none() {
@@ -871,7 +907,7 @@ pub(crate) fn rows(
     }
     let before = look_state(k);
     if k.curves {
-        return curve_rows(app, host, k, inputs, &before);
+        return curve_rows(app, host, k, inputs);
     }
     if let Some(component) = &k.component {
         let mut switch = false;
@@ -1123,11 +1159,8 @@ mod tests {
             faces,
             reference,
             curves: false,
-            sketch_curves: false,
+            curve: Default::default(),
             color: [0, 0, 0],
-            line_style_ix: 0,
-            weight_ix: 1,
-            weight_px: 2.0,
             opacity: 1.0,
             pbr: None,
             translucent_opacity: 1.0,
@@ -1230,6 +1263,192 @@ mod tests {
         let clear = clear_params(k, &d.inputs[0].items, &a.session).unwrap();
         a.run("curve.set_color", clear).unwrap();
         assert!(matches!(a.session.doc.features.last().unwrap().kind, FeatureKind::ModelCurve { color: None, .. }));
+    }
+
+    /// A sketch `S` with lines `a` and `b`; returns its id.
+    fn sketch_with_two_lines(h: &mut crate::scenario::Harness) -> u64 {
+        let sketch = h.app.run("sketch.create", json!({"plane": "XY", "name": "S"})).unwrap()["sketch"].as_u64().unwrap();
+        h.app.run("sketch.line", json!({"points": [[0, 0], [20, 0]], "ids": ["a"]})).unwrap();
+        h.app.run("sketch.line", json!({"points": [[0, 10], [20, 10]], "ids": ["b"]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        sketch
+    }
+
+    fn sketch_curve(h: &crate::scenario::Harness, sketch: u64, id: &str) -> solidcraft_engine::sketch::Curve {
+        let sk = h.app.session.doc.sketch(sketch).unwrap();
+        sk.curves.iter().find(|c| c.id == id).unwrap().clone()
+    }
+
+    fn curve_look(h: &crate::scenario::Harness) -> crate::curve_appearance::CurveLook {
+        let Kind::Appearance(k) = &h.app.dialog.as_ref().unwrap().kind else { panic!("appearance editor") };
+        assert!(k.curves, "the window is in Curves mode");
+        k.curve.clone()
+    }
+
+    /// A dashed, thick sketch curve opens as Dashed and Thick, and OK with nothing changed
+    /// changes nothing and adds no undo step.
+    #[test]
+    fn a_curve_opens_with_its_stored_look_and_ok_unchanged_sends_nothing() {
+        use solidcraft_engine::sketch::{CurveLineStyle, CurveStrokeWeight};
+        let mut h = crate::scenario::Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 720}));
+        let sketch = sketch_with_two_lines(&mut h);
+        h.app
+            .run("curve.set_color", json!({"curves": [{"sketch": sketch, "curve": "a"}], "line_style": "dashed", "stroke_weight": "thick"}))
+            .unwrap();
+        let stored = sketch_curve(&h, sketch, "a");
+        let before = h.app.session.undo.len();
+        h.app.session.selection = vec![Sel::SketchCurve { id: "a".into(), sketch: Some(sketch) }];
+        h.app.start("appearance.assign");
+        h.frames(3);
+        let look = curve_look(&h);
+        assert_eq!(look.opened.line_style, Some(Some(CurveLineStyle::Dashed)));
+        assert_eq!(look.opened.stroke, Some(Some(CurveStrokeWeight::Thick)));
+        assert_eq!(look.now, look.opened);
+        let d = h.app.dialog.clone().unwrap();
+        assert!(apply_commands(&h.app, &d).unwrap().is_empty(), "nothing changed, nothing to send");
+        h.step(&json!({"click": {"handle": "dialog:ok"}})).unwrap();
+        assert!(h.app.dialog.is_none());
+        assert_eq!(h.app.session.undo.len(), before);
+        assert_eq!(sketch_curve(&h, sketch, "a"), stored);
+    }
+
+    /// A standalone curve, a sketch curve and a curve set from the Curves folder (with its 3D
+    /// curve) are styled together by one command, which one undo takes back.
+    #[test]
+    fn every_kind_of_curve_is_styled_in_one_step() {
+        use solidcraft_engine::sketch::CurveEnds;
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("curve.line", json!({"name": "Path", "start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}})).unwrap();
+        let sketch = sketch_with_two_lines(&mut h);
+        let set = h.app.run("sketch.create3d", json!({"curve": true})).unwrap()["sketch"].as_u64().unwrap();
+        let wire = h.app.run("sketch.line3d", json!({"points": [[0, 0, 5], [0, 10, 15]]})).unwrap()["curves"][0].as_str().unwrap().to_owned();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        let before = h.app.session.undo.len();
+        let original = h.app.session.doc.clone();
+        h.app.session.selection =
+            vec![Sel::ModelCurve { name: "Path".into() }, Sel::SketchCurve { id: "b".into(), sketch: Some(sketch) }, Sel::Feature { id: set }];
+        h.app.start("appearance.assign");
+        let mut d = h.app.dialog.clone().unwrap();
+        assert_eq!(d.inputs[0].items.len(), 3, "every pick is kept");
+        let Kind::Appearance(k) = &mut d.kind else { panic!("appearance editor") };
+        assert!(k.curves);
+        k.color = [10, 120, 60];
+        k.curve.now.ends = Some(CurveEnds::Arrow);
+        let cmds = apply_commands(&h.app, &d).unwrap();
+        assert_eq!(cmds.len(), 1, "{cmds:?}");
+        assert_eq!(cmds[0].0, "curve.set_color");
+        let p = &cmds[0].1;
+        assert_eq!(p["color"], json!([10, 120, 60]));
+        assert_eq!(p["ends"], json!("arrow"));
+        for untouched in ["line_style", "stroke_weight", "opacity", "end_points", "fit_points", "in_front"] {
+            assert!(p.get(untouched).is_none(), "{untouched} was not touched: {p}");
+        }
+        h.app.run(&cmds[0].0, p.clone()).unwrap();
+        assert_eq!(h.app.session.undo.len(), before + 1, "one step");
+        match &h.app.session.doc.find_feature("Path").unwrap().kind {
+            FeatureKind::ModelCurve { color, marks, .. } => assert_eq!((*color, marks.ends), (Some([10, 120, 60]), CurveEnds::Arrow)),
+            other => panic!("{other:?}"),
+        }
+        let b = sketch_curve(&h, sketch, "b");
+        assert_eq!((b.color, b.marks.ends), (Some([10, 120, 60]), CurveEnds::Arrow));
+        assert_eq!(sketch_curve(&h, sketch, "a").color, None, "a curve that was not picked keeps its look");
+        let w = h.app.session.doc.sketch(set).unwrap().wires.iter().find(|w| w.id == wire).unwrap().clone();
+        assert_eq!((w.color, w.marks.ends), (Some([10, 120, 60]), CurveEnds::Arrow));
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(h.app.session.doc.find_feature("Path").unwrap().kind, original.find_feature("Path").unwrap().kind);
+        assert_eq!(h.app.session.doc.sketch(sketch).unwrap(), original.sketch(sketch).unwrap());
+        assert_eq!(h.app.session.doc.sketch(set).unwrap(), original.sketch(set).unwrap());
+    }
+
+    /// Picks whose looks differ show Mixed, and only what the user changes is sent.
+    #[test]
+    fn mixed_looks_show_mixed_and_only_a_touched_property_is_sent() {
+        use solidcraft_engine::sketch::CurveStrokeWeight;
+        let mut h = crate::scenario::Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 720}));
+        let sketch = sketch_with_two_lines(&mut h);
+        h.app.run("curve.set_color", json!({"curves": [{"sketch": sketch, "curve": "a"}], "line_style": "dotted", "color": "#c02030"})).unwrap();
+        h.app.session.selection =
+            vec![Sel::SketchCurve { id: "a".into(), sketch: Some(sketch) }, Sel::SketchCurve { id: "b".into(), sketch: Some(sketch) }];
+        h.app.start("appearance.assign");
+        h.frames(3);
+        let look = curve_look(&h);
+        assert_eq!(look.opened.line_style, None, "line type is Mixed");
+        assert_eq!(look.opened.color, None, "colour is Mixed");
+        assert!(look.opened.mixed().contains(&"Line type"));
+        let Kind::Appearance(k) = &mut h.app.dialog.as_mut().unwrap().kind else { panic!("appearance editor") };
+        k.curve.now.stroke = Some(Some(CurveStrokeWeight::Pixels(4.0)));
+        let d = h.app.dialog.clone().unwrap();
+        let cmds = apply_commands(&h.app, &d).unwrap();
+        let p = cmds.first().map(|c| c.1.clone()).unwrap_or(Value::Null);
+        assert_eq!(p["stroke_weight"], json!(4.0), "{p}");
+        assert!(p.get("line_style").is_none() && p.get("color").is_none(), "Mixed properties are left alone: {p}");
+        h.frames(2);
+        h.step(&json!({"click": {"handle": "dialog:ok"}})).unwrap();
+        let (a, b) = (sketch_curve(&h, sketch, "a"), sketch_curve(&h, sketch, "b"));
+        assert_eq!(a.line_style, Some(solidcraft_engine::sketch::CurveLineStyle::Dotted));
+        assert_eq!(a.color, Some([0xc0, 0x20, 0x30]));
+        assert_eq!(b.line_style, None);
+        assert_eq!((a.stroke(), b.stroke()), (Some(CurveStrokeWeight::Pixels(4.0)), Some(CurveStrokeWeight::Pixels(4.0))));
+    }
+
+    /// A change shows on the curve at once; Cancel takes it back and OK keeps one undo step. A
+    /// property's Default clears it instead of storing the default value.
+    #[test]
+    fn a_curve_change_previews_and_default_clears_the_property() {
+        use solidcraft_engine::sketch::CurveLineStyle;
+        for cancel in [true, false] {
+            let mut h = crate::scenario::Harness::new();
+            h.call("ui.resize", json!({"width": 1280, "height": 720}));
+            let sketch = sketch_with_two_lines(&mut h);
+            h.app.run("curve.set_color", json!({"curves": [{"sketch": sketch, "curve": "a"}], "line_style": "phantom"})).unwrap();
+            let before = h.app.session.undo.len();
+            h.app.session.selection = vec![Sel::SketchCurve { id: "a".into(), sketch: Some(sketch) }];
+            h.app.start("appearance.assign");
+            h.frames(3);
+            let Kind::Appearance(k) = &mut h.app.dialog.as_mut().unwrap().kind else { panic!("appearance editor") };
+            k.curve.now.line_style = Some(None);
+            h.frames(2);
+            assert_eq!(sketch_curve(&h, sketch, "a").line_style, None, "Default shows at once, as no line type of its own");
+            assert_eq!(h.app.session.undo.len(), before + 1);
+            h.step(&json!({"click": {"handle": if cancel { "dialog:cancel" } else { "dialog:ok" }}})).unwrap();
+            assert!(h.app.dialog.is_none());
+            if cancel {
+                assert_eq!(h.app.session.undo.len(), before);
+                assert_eq!(sketch_curve(&h, sketch, "a").line_style, Some(CurveLineStyle::Phantom));
+            } else {
+                assert_eq!(h.app.session.undo.len(), before + 1);
+                assert_eq!(sketch_curve(&h, sketch, "a").line_style, None);
+            }
+        }
+    }
+
+    /// Hostile looks are refused with an error, and the curve is left as it was.
+    #[test]
+    fn hostile_curve_looks_are_refused() {
+        let mut h = crate::scenario::Harness::new();
+        let sketch = sketch_with_two_lines(&mut h);
+        let stored = sketch_curve(&h, sketch, "a");
+        let target = json!([{"sketch": sketch, "curve": "a"}]);
+        for bad in [
+            json!({"opacity": 1.5}),
+            json!({"opacity": 0.0}),
+            json!({"opacity": -0.2}),
+            json!({"opacity": "half"}),
+            json!({"stroke_weight": 40.0}),
+            json!({"stroke_weight": -1.0}),
+            json!({"ends": "zigzag"}),
+            json!({"end_points": "yes"}),
+            json!({"color": [300, 0, 0]}),
+            json!({}),
+        ] {
+            let mut p = bad.clone();
+            p["curves"] = target.clone();
+            assert!(h.app.session.execute("curve.set_color", &p).is_err(), "{bad} is refused");
+        }
+        assert!(h.app.session.execute("curve.set_color", &json!({"curves": [{"sketch": sketch, "curve": "nope"}], "ends": "dot"})).is_err());
+        assert_eq!(sketch_curve(&h, sketch, "a"), stored);
     }
 
     #[test]

@@ -386,7 +386,8 @@ pub struct Curve {
     /// Appearance override while the sketch uses custom curve colours (sRGB 0–255).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
-    /// Line width as a multiple of the default sketch stroke (0.25…4).
+    /// Line width as a multiple of the default sketch stroke (0.25…4): what older releases read.
+    /// It follows [`Self::stroke_weight`], which a sketch saved before it had reads from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f32>,
     /// User line type (construction / centreline defaults apply when `None`).
@@ -396,9 +397,22 @@ pub struct Curve {
     /// by constraints and follows it when the link rebuilds; the source is hidden.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_from: Option<String>,
+    /// Stroke weight preset or pixel width, on the scale every kind of curve shares; `None`: the
+    /// default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<crate::line_style::CurveStrokeWeight>,
+    /// Opacity, end marks, points shown and drawing over bodies.
+    #[serde(default, skip_serializing_if = "crate::line_style::CurveMarks::is_default")]
+    pub marks: crate::line_style::CurveMarks,
 }
 
 impl Curve {
+    /// The stroke weight to draw with: [`Self::stroke_weight`], else the one an older width
+    /// multiple ([`Self::weight`]) stands for.
+    pub fn stroke(&self) -> Option<crate::line_style::CurveStrokeWeight> {
+        self.stroke_weight.or_else(|| self.weight.and_then(crate::line_style::CurveStrokeWeight::from_sketch_scale))
+    }
+
     /// The spline that owns this tangent guide or control polygon side.
     pub fn spline_guide_owner(&self) -> Option<&str> {
         self.spline_handle_of.as_deref().or(self.spline_control_polygon_of.as_deref())
@@ -413,6 +427,11 @@ fn deserialize_sketch_curves<'de, D: serde::Deserializer<'de>>(deserializer: D) 
     for curve in &mut curves {
         if curve.spline_control_polygon_of.is_none() && curve.spline_handle_of.as_ref().is_some_and(|parent| control_splines.contains(parent)) {
             curve.spline_control_polygon_of = curve.spline_handle_of.take();
+        }
+        // A sketch saved before stroke weights kept only the width multiple: it reads as the
+        // stroke weight it stands for.
+        if curve.stroke_weight.is_none() {
+            curve.stroke_weight = curve.weight.and_then(crate::line_style::CurveStrokeWeight::from_sketch_scale);
         }
     }
     Ok(curves.into())
@@ -1567,6 +1586,8 @@ impl Sketch {
             weight: None,
             line_style: None,
             cut_from: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(self.curves.len() - 1)
     }
@@ -1625,6 +1646,8 @@ impl Sketch {
             weight: None,
             line_style: None,
             cut_from: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(self.curves.len() - 1)
     }
@@ -1666,6 +1689,8 @@ impl Sketch {
             weight: None,
             line_style: None,
             cut_from: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(self.curves.len() - 1)
     }
@@ -2868,6 +2893,8 @@ impl Sketch {
             weight: None,
             line_style: None,
             cut_from: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(self.curves.len() - 1)
     }

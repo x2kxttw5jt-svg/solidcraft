@@ -95,6 +95,34 @@ pub struct Wire {
     /// curves). Set when the link is resolved, with `pts`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exact: Vec<WireCurve>,
+    /// The colour the curve draws in (sRGB 0–255); `None`: the sketch's colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Line type; `None` draws solid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_style: Option<crate::line_style::CurveLineStyle>,
+    /// Stroke weight preset or pixel width; `None`: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_weight: Option<crate::line_style::CurveStrokeWeight>,
+    /// Opacity, end marks, points shown and drawing over bodies.
+    #[serde(default, skip_serializing_if = "crate::line_style::CurveMarks::is_default")]
+    pub marks: crate::line_style::CurveMarks,
+}
+
+/// How a 3D sketch curve is shown ([`Wire::color`], [`Wire::line_style`], [`Wire::stroke_weight`],
+/// [`Wire::marks`]), carried over when the curve is made again under the same id.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct WireLook {
+    color: Option<[u8; 3]>,
+    line_style: Option<crate::line_style::CurveLineStyle>,
+    stroke_weight: Option<crate::line_style::CurveStrokeWeight>,
+    marks: crate::line_style::CurveMarks,
+}
+
+impl WireLook {
+    fn of(w: &Wire) -> Self {
+        Self { color: w.color, line_style: w.line_style, stroke_weight: w.stroke_weight, marks: w.marks }
+    }
 }
 
 /// One exact piece of a 3D sketch curve ([`Wire::exact`]): a record curve on its interval.
@@ -583,12 +611,14 @@ impl Sketch {
         }
         let ws = clean_wires(wires)?;
         self.wire_budget(Some(id), ws.len(), ws.iter().map(Vec::len).sum())?;
-        let old: Vec<String> = self.link_wires(id).iter().filter_map(|i| self.wires.get(*i).map(|w| w.id.clone())).collect();
+        // A wire that keeps its id keeps how it is shown, too.
+        let old: Vec<(String, WireLook)> =
+            self.link_wires(id).iter().filter_map(|i| self.wires.get(*i).map(|w| (w.id.clone(), WireLook::of(w)))).collect();
         self.wires.retain(|w| w.link.as_deref() != Some(id));
         for (k, pts) in ws.into_iter().enumerate() {
-            let wid = match old.get(k) {
-                Some(o) => o.clone(),
-                None => self.fresh(if pts.len() == 1 { "q" } else { "w" })?,
+            let (wid, look) = match old.get(k) {
+                Some((o, look)) => (o.clone(), *look),
+                None => (self.fresh(if pts.len() == 1 { "q" } else { "w" })?, WireLook::default()),
             };
             self.wires.push(Wire {
                 id: wid,
@@ -601,6 +631,10 @@ impl Sketch {
                 arc: None,
                 control: None,
                 exact: Vec::new(),
+                color: look.color,
+                line_style: look.line_style,
+                stroke_weight: look.stroke_weight,
+                marks: look.marks,
             });
         }
         Ok(())
@@ -642,6 +676,10 @@ impl Sketch {
             arc: None,
             control: None,
             exact: Vec::new(),
+            color: None,
+            line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(id)
     }
@@ -673,6 +711,10 @@ impl Sketch {
             arc: Some(arc),
             control: None,
             exact: Vec::new(),
+            color: None,
+            line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(id)
     }
@@ -694,6 +736,10 @@ impl Sketch {
             arc: None,
             control: Some(WireControl { degree }),
             exact: Vec::new(),
+            color: None,
+            line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         Ok(id)
     }

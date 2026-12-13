@@ -45,11 +45,6 @@ pub fn feature_ids_from_items(items: &[Sel], session: &Session) -> Vec<u64> {
     ids
 }
 
-/// True when every item is a model curve and at least one resolves to a feature id.
-pub fn items_are_model_curves(items: &[Sel], session: &Session) -> bool {
-    !items.is_empty() && items.iter().all(|s| id_from_sel(s, session).is_some())
-}
-
 /// Prefer stable `Feature` ids for Appearance object rows.
 pub fn normalize_curve_items(items: &mut [Sel], session: &Session) {
     for sel in items.iter_mut() {
@@ -62,14 +57,6 @@ pub fn normalize_curve_items(items: &mut [Sel], session: &Session) {
 /// Model-curve feature ids from the current selection (viewport and browser).
 pub fn selected_curve_features(app: &SolveApp) -> Vec<u64> {
     feature_ids_from_items(&app.session.selection, &app.session)
-}
-
-/// Stored per-curve override, when the feature has one.
-pub fn stored_color(feature: &Feature) -> Option<[u8; 3]> {
-    match &feature.kind {
-        FeatureKind::ModelCurve { color, .. } => *color,
-        _ => None,
-    }
 }
 
 /// The colour a model curve draws when not selected: preference override, else theme construction.
@@ -155,6 +142,6 @@ mod tests {
         let id = s.doc.find_feature("Rail").unwrap().id;
         assert_eq!(feature_ids_from_items(&[Sel::ModelCurve { name: "Rail".into() }], &s), vec![id]);
         assert_eq!(feature_ids_from_items(&[Sel::Feature { id }], &s), vec![id]);
-        assert!(items_are_model_curves(&[Sel::Feature { id }], &s));
+        assert!(crate::curve_appearance::items_are_curves(&[Sel::Feature { id }], &s));
     }
 }

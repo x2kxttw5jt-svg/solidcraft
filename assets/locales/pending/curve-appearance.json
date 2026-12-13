@@ -8,12 +8,32 @@
     "prefs.model_curve_stroke_weight": "السُمك الافتراضي لمنحنيات النموذج"
   },
   "en": {
+    "appearance.curve_applied": "Curve look applied",
+    "appearance.curve_arrow": "Arrow",
+    "appearance.curve_cleared": "Curve looks set back to their defaults",
+    "appearance.curve_custom_color": "Custom color",
+    "appearance.curve_custom_px": "Custom (px)",
+    "appearance.curve_dashed": "Dashed",
+    "appearance.curve_differs": "Differs between the picked curves",
+    "appearance.curve_dot": "Dot",
+    "appearance.curve_dotted": "Dotted",
+    "appearance.curve_end_points": "End points",
+    "appearance.curve_fit_points": "Fit or control points",
+    "appearance.curve_fit_points_help": "Only splines have fit or control points",
+    "appearance.curve_in_front": "Draw in front of bodies",
+    "appearance.curve_in_front_help": "Standalone curves are always drawn in front of bodies",
     "appearance.curve_line_type": "Line type",
+    "appearance.curve_phantom": "Phantom",
+    "appearance.curve_remove_help": "Set every look of the picked curves back to its default",
+    "appearance.curve_thick": "Thick",
     "appearance.curve_weight": "Weight",
     "appearance.curve_weight_px": "Width (px)",
     "prefs.model_curve_line_style": "Default model curve line type",
     "prefs.model_curve_line_style_note": "Line type for new model curves and for curves without their own override.",
     "prefs.model_curve_stroke_weight": "Default model curve weight"
+  },
+  "en-GB": {
+    "appearance.curve_custom_color": "Custom colour"
   },
   "he": {
     "appearance.curve_line_type": "סוג קו",

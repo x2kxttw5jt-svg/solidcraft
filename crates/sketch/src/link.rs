@@ -1773,6 +1773,8 @@ impl Sketch {
                 weight: None,
                 line_style: None,
                 cut_from: None,
+                stroke_weight: None,
+                marks: Default::default(),
             });
         }
         for li in &lay.lone {

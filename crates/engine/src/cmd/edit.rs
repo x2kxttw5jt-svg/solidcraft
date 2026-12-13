@@ -4500,7 +4500,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         parameters.entry("fixed").or_insert_with(|| json!(fixed));
     }
     if let FeatureKind::ModelCurve { color: stored, .. } = &old.kind
-        && matches!(cid, "curve.line" | "curve.spline" | "curve.arc" | "curve.helix")
+        && matches!(cid, "curve.line" | "curve.spline" | "curve.arc" | "curve.helix" | "curve.intersection")
         && let Some(parameters) = params.as_object_mut()
         && !parameters.contains_key("color")
         && let Some(color) = stored
@@ -4857,6 +4857,21 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     | (FeatureKind::Wedge { turn: before, .. }, FeatureKind::Wedge { turn: after, .. }) = (&old.kind, &mut new.kind)
     {
         *after = *before;
+    }
+    // An edit of a standalone curve's shape keeps how it is shown: its line type and weight
+    // unless the edit gives them, and its opacity, end marks and points.
+    if let (
+        FeatureKind::ModelCurve { line_style: style_before, stroke_weight: weight_before, marks: marks_before, .. },
+        FeatureKind::ModelCurve { line_style, stroke_weight, marks, .. },
+    ) = (&old.kind, &mut new.kind)
+    {
+        if !params.as_object().is_some_and(|p| p.contains_key("line_style")) {
+            *line_style = *style_before;
+        }
+        if !params.as_object().is_some_and(|p| p.contains_key("stroke_weight")) {
+            *stroke_weight = *weight_before;
+        }
+        *marks = *marks_before;
     }
     if let (FeatureKind::Hole { points: Some(before), .. }, FeatureKind::Hole { points: Some(after), .. }) = (&old.kind, &mut new.kind) {
         after.legacy_face_roles = before.legacy_face_roles && before.sketch == after.sketch && before.ids == after.ids;
