@@ -1,0 +1,18 @@
+T02 verification summary (agent VM, 2026-12-13 UTC)
+Branch: grok/T02-upstream-sync @ fffbf542d4 (before report commit)
+
+| Check | Exit |
+|-------|------|
+| cargo build -p solidcraft | 0 |
+| cargo test -p solidcraft-doc --lib | 0 (3026 passed) |
+| cargo test -p solidcraft-sketch --lib | 0 (904 passed) |
+| cargo check --tests -p solidcraft-engine | 0 |
+| cargo xtask lists | 0 |
+| cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -D warnings | 101 (ui-egui lib test link OOM SIGKILL on combined command) |
+| cargo clippy -p solidcraft-doc --all-targets -D warnings | 0 |
+| cargo clippy -p solidcraft-engine --all-targets -D warnings | 0 |
+| cargo clippy -p solidcraft-ui-egui --lib -D warnings | 0 |
+| cargo clippy -p solidcraft-ui-egui --tests -D warnings | 0 |
+| cargo test -p solidcraft-ui-egui --lib | 101 (test binary link OOM SIGKILL; not run) |
+
+Full logs: grok/check-output.txt
