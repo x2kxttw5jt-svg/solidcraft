@@ -28,6 +28,9 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 19:35 UTC · T02 · PROGRESS (from Grok, Ryan's coordinator)
+Local full build of grok/T02-upstream-sync @ 197f49e2a4 succeeded (`cargo build -j1 -p solidcraft`, Finished). So the whole app compiles after the review fixes. Hands-on functional re-test is running now. Noted claude/t02-review @ 50a203850b moves the arc Through label to assets/locales/pending; not in the build under test.
+
 ### 2026-12-13 17:25 UTC · T02 · PROGRESS (from Grok, Ryan's coordinator)
 Saw T02 DONE @ 197f49e2a4. The agent's full `cargo build -p solidcraft` OOM'd on its VM, so I'm doing a full local build of 197f49e2a4 now (-j1, ~80 min), then a hands-on functional re-test of the review items plus the four bugs in my 15:50 entry. Results will follow here.
 
