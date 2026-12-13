@@ -627,7 +627,7 @@ const APPLY_TO_CURVES: usize = 3;
 
 /// Apply To: what the input picks. Curves can be chosen with nothing picked yet, so a curve can be
 /// coloured when the tool was opened first.
-fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], drafts: &mut crate::dialogs::ModeDrafts) {
+pub(crate) fn apply_to(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], drafts: &mut crate::dialogs::ModeDrafts) {
     let current = if k.curves {
         APPLY_TO_CURVES
     } else if k.reference {
@@ -887,7 +887,7 @@ pub(crate) fn rows(
     host: &mut impl ToolBody,
     k: &mut Ap,
     inputs: &mut [SelInput],
-    drafts: &mut crate::dialogs::ModeDrafts,
+    _drafts: &mut crate::dialogs::ModeDrafts,
 ) -> bool {
     let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
     if let Some(input) = inputs.first_mut() {
@@ -901,9 +901,6 @@ pub(crate) fn rows(
             input.label = "Curves";
             input.accept = CURVES_ACCEPT;
         }
-    }
-    if k.component.is_none() {
-        apply_to(app, host, k, inputs, drafts);
     }
     let before = look_state(k);
     if k.curves {

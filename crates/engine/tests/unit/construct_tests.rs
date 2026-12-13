@@ -2895,3 +2895,603 @@ fn a_point_redefined_where_three_planes_meet_keeps_what_is_built_on_it() {
         assert!((p - origin).cross(dir).len() / dir.len() < 1e-3, "the axis through it follows: {origin:?} {dir:?}");
     }
 }
+// ---- Coordinate systems (#14644) ----------------------------------------------------------------
+
+/// A coordinate system's frame in the world: (origin, x, y, z).
+fn frame(s: &Session, name: &str) -> (Vec3, Vec3, Vec3, Vec3) {
+    let f = crate::view::construction_frames(s).into_iter().find(|f| f.1 == name).unwrap_or_else(|| panic!("no frame {name}"));
+    (f.2, f.3, f.4, f.5)
+}
+
+/// Every body's world box, rounded to 0.001 mm, by name.
+fn boxes(s: &Session) -> Vec<(String, [i64; 6])> {
+    let mut out: Vec<(String, [i64; 6])> = s
+        .world_state()
+        .unwrap()
+        .bodies
+        .iter()
+        .map(|b| {
+            let bb = solidcraft_kernel::measure(&b.body).unwrap().bbox;
+            (b.name.clone(), [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z].map(|v| (v * 1e3).round() as i64))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// A new coordinate system has no colour override; the field can be set on the feature and survives save.
+#[test]
+fn a_coordinate_system_colour_override_is_optional_and_round_trips() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 0], "name": "Tinted"}));
+    let id = s.doc.find_feature("Tinted").unwrap().id;
+    assert!(matches!(s.doc.feature(id).unwrap().kind, solidcraft_doc::FeatureKind::CoordinateSystem { color: None, .. }));
+    if let Some(f) = s.doc_mut().feature_mut(id)
+        && let solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } = &mut f.kind
+    {
+        *color = Some([200, 40, 80]);
+    }
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
+    assert_eq!(
+        opened.feature(id).and_then(|f| match &f.kind {
+            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
+            _ => None,
+        }),
+        Some([200, 40, 80])
+    );
+}
+
+/// On a vertex, with Z along an edge and X along another, it is the frame those make, and it
+/// follows them when the part changes size: nothing before it was rewritten.
+#[test]
+fn a_coordinate_system_on_a_vertex_follows_the_part() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "L", "expression": "40 mm"}));
+    run(&mut s, "solid.box", json!({"length": "L", "width": 30, "height": 20}));
+    let before: Vec<String> = s.doc.features.iter().map(|f| serde_json::to_string(&f.kind).unwrap()).collect();
+    let r = run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"origin": {"vertex": [40, 30, 20]}, "z": {"edge": [40, 30, 10]}, "x": {"edge": [20, 30, 20]}, "name": "Corner"}),
+    );
+    assert_eq!(r["name"], "Corner", "{r}");
+    // Earlier features are as they were.
+    let after: Vec<String> = s.doc.features.iter().take(before.len()).map(|f| serde_json::to_string(&f.kind).unwrap()).collect();
+    assert_eq!(after, before);
+    let (o, x, y, z) = frame(&s, "Corner");
+    assert!(near(o, Vec3::new(40.0, 30.0, 20.0)), "{o:?}");
+    assert!(parallel(z, Vec3::Z) && parallel(x, Vec3::X), "{x:?} {z:?}");
+    assert!((x.cross(y) - z).len() < 1e-9 && x.dot(z).abs() < 1e-9, "right-handed and square");
+    run(&mut s, "parameters.change", json!({"name": "L", "expression": "70 mm"}));
+    assert!(near(frame(&s, "Corner").0, Vec3::new(70.0, 30.0, 20.0)), "{:?}", frame(&s, "Corner").0);
+    // Hidden until shown, as an Origin folder's items are.
+    assert!(!s.construction_visible("Corner"));
+    // Shown and hidden again from the Browser as other construction items are.
+    run(&mut s, "browser.visibility", json!({"items": ["Corner"], "visible": true}));
+    assert!(s.construction_visible("Corner"));
+    run(&mut s, "browser.visibility", json!({"items": ["Corner"], "visible": false}));
+    assert!(!s.construction_visible("Corner"));
+    // Made in a computation the app adopts (as its dialogs run), it starts hidden there too.
+    let mut computed = s.scratch();
+    run(&mut computed, "construct.coordinate_system", json!({"origin": [0, 0, 0], "name": "Later"}));
+    s.accept_computed(computed).unwrap();
+    assert!(s.doc.find_feature("Later").is_some() && !s.construction_visible("Later"));
+}
+
+/// Typed: the origin at a point and the axes along directions given as numbers; X is laid square
+/// to Z, and a flip reverses an axis.
+#[test]
+fn a_typed_coordinate_system_is_square_and_flips() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [5, 6, 7], "z": [0, 0, 2], "x": [1, 1, 0], "name": "A"}));
+    let (o, x, _, z) = frame(&s, "A");
+    assert!(near(o, Vec3::new(5.0, 6.0, 7.0)) && near(z, Vec3::Z));
+    assert!(near(x, Vec3::new(1.0, 1.0, 0.0).normalized().unwrap()));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 0], "z": [0, 0, 1], "x": [1, 0, 1], "z_flip": true, "name": "B"}));
+    let (_, x, _, z) = frame(&s, "B");
+    assert!(near(z, Vec3::new(0.0, 0.0, -1.0)) && near(x, Vec3::X), "{x:?} {z:?}");
+    // A box's bottom centre (40 × 30 × 20 at the origin).
+    let mut one = Session::default();
+    run(&mut one, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
+    run(&mut one, "construct.coordinate_system", json!({"origin": "bottom", "name": "Foot"}));
+    assert!(near(frame(&one, "Foot").0, Vec3::new(20.0, 15.0, 0.0)), "{:?}", frame(&one, "Foot").0);
+}
+
+/// A sketch on a coordinate system's plane, extruded: it stays on that plane when the coordinate
+/// system is renamed (saved by id), and after saving and opening again.
+#[test]
+fn a_sketch_on_a_coordinate_system_plane_survives_rename_and_reopen() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [100, 0, 0], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Side"}));
+    // Its YZ: through (100, 0, 0), square to its Y (world Z): the world XY plane at x 100…
+    // its XY is square to world X at x = 100.
+    run(&mut s, "sketch.create", json!({"plane": "Side"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [10, 5]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 3, "body_name": "Tab"}));
+    let tab = |s: &Session| boxes(s).into_iter().find(|b| b.0 == "Tab").unwrap().1;
+    let at = tab(&s);
+    // On the frame's XY (world x = 100), 10 along its X (world Y), 5 along its Y (world Z), 3 out
+    // along its Z (world X).
+    assert_eq!(at, [100000, 0, 0, 103000, 10000, 5000]);
+    run(&mut s, "timeline.rename", json!({"feature": "Side", "name": "Wall"}));
+    assert_eq!(tab(&s), at);
+    let dir = std::env::temp_dir().join(format!("solidcraft-cs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cs.solidcraft").to_string_lossy().to_string();
+    run(&mut s, "file.save_as", json!({"path": path}));
+    let mut opened = Session::default();
+    run(&mut opened, "doc.open", json!({"path": path}));
+    assert_eq!(tab(&opened), at);
+    let _ = std::fs::remove_dir_all(&dir);
+    // A plane of it by name, and refusals that change nothing.
+    run(&mut s, "sketch.create", json!({"plane": "Wall/XZ"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let doc = s.doc.clone();
+    for bad in [json!({"plane": "Wall/Z"}), json!({"plane": "Wall/QQ"})] {
+        assert!(s.execute("sketch.create", &bad).is_err(), "{bad}");
+        assert_eq!(s.doc, doc);
+    }
+}
+
+/// Two parts joined rigidly by their coordinate systems: the second part's frame lands on the
+/// first's, origin, X and Z alike, whichever way each was built.
+#[test]
+fn a_joint_between_coordinate_systems_mates_whole_frames() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Base", "grounded": true}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [40, 30, 10], "z": [0, 0, 1], "x": [0, 1, 0], "name": "Seat"}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    run(&mut s, "component.create", json!({"name": "Peg", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 4, "width": 2, "height": 8, "corner": [100, 100, 0]}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [100, 100, 0], "z": [0, 0, -1], "x": [1, 0, 0], "name": "Plug"}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    let r = run(&mut s, "joint.create", json!({"type": "rigid", "a": "Seat", "b": "Plug"}));
+    assert_eq!(r["conflicts"], json!([]), "{r}");
+    let (oa, xa, _, za) = frame(&s, "Seat");
+    // `construction_frames` shows each where its component's first placement is: the Peg's.
+    let peg = s.doc.occurrences.iter().find(|o| s.doc.components.iter().any(|c| c.id == o.component && c.name == "Peg")).unwrap().id;
+    let pegw = s.occurrence_placement(&[peg]).unwrap().world;
+    let st = s.model.state();
+    let plug = st.construct.iter().find(|c| c.name == "Plug").unwrap().geom.placed(&pegw);
+    let solidcraft_doc::construct::ConstructGeom::Frame { origin, x, y } = plug else { panic!() };
+    assert!(near(origin, oa), "{origin:?} {oa:?}");
+    assert!(near(x, xa) && near(x.cross(y), za), "{x:?} {xa:?} {:?} {za:?}", x.cross(y));
+    // The peg, built hanging down from its corner (Z down), now stands on the seat turned over.
+    let peg_box = boxes(&s).into_iter().find(|b| b.0 == "Body2").map(|b| b.1).unwrap();
+    assert_eq!(peg_box[2], 10000 - 8000, "{peg_box:?}");
+}
+
+/// A coordinate system of a part placed twice is a datum of each placement: the same item seen
+/// through each path is where that placement puts it.
+#[test]
+fn a_coordinate_system_of_a_part_placed_twice_resolves_per_placement() {
+    let mut s = Session::default();
+    let made = run(&mut s, "component.create", json!({"name": "Leg", "grounded": false}));
+    let (comp, first) = (made["component"].as_u64().unwrap(), made["occurrence"].as_u64().unwrap());
+    run(&mut s, "solid.box", json!({"length": 4, "width": 4, "height": 30}));
+    let id = run(&mut s, "construct.coordinate_system", json!({"origin": {"vertex": [4, 4, 30]}, "name": "Top"}))["feature"].as_u64().unwrap();
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    let second = run(&mut s, "occurrence.copy", json!({"component": comp, "translate": [50, 0, 0]}))["occurrence"].as_u64().unwrap();
+    let st = s.model.state();
+    for (path, x) in [(vec![first], 4.0), (vec![second], 54.0)] {
+        let d = solidcraft_doc::construct::DatumRef::frame(path, id, solidcraft_doc::construct::DatumItem::O);
+        let key = d.key();
+        assert_eq!(solidcraft_doc::construct::DatumRef::parse_key(&key), Some(d.clone()), "{key}");
+        let g = solidcraft_doc::construct::resolve_datum(&s.doc, Some(&st), &d).unwrap();
+        assert_eq!(g, solidcraft_doc::construct::ConstructGeom::Point(Vec3::new(x, 4.0, 30.0)), "{key}");
+    }
+    // Seen through a placement of another component, it is refused.
+    let other = run(&mut s, "component.create", json!({"name": "Other"}))["occurrence"].as_u64().unwrap();
+    let d = solidcraft_doc::construct::DatumRef::frame(vec![other], id, solidcraft_doc::construct::DatumItem::O);
+    assert!(solidcraft_doc::construct::resolve_datum(&s.doc, Some(&s.model.state()), &d).is_err());
+}
+
+#[test]
+fn coordinate_system_absolute_method() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "World"}));
+    let (o, x, _, z) = frame(&s, "World");
+    assert!(near(o, Vec3::ZERO) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?} {x:?} {z:?}");
+}
+
+#[test]
+fn coordinate_system_origin_and_two_points_method() {
+    let mut s = part();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0]}));
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "origin_x_point_y_point",
+            "origin": [0, 0, 0],
+            "x_point": [10, 0, 0],
+            "y_point": [0, 10, 0],
+            "name": "Corner"
+        }),
+    );
+    let (o, x, _, z) = frame(&s, "Corner");
+    assert!(near(o, Vec3::ZERO) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?} {x:?} {z:?}");
+}
+
+#[test]
+fn coordinate_system_dynamic_absolute_translate() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"method": "dynamic", "translate": ["10 mm", "0", "0"], "name": "Shifted"}));
+    let (o, x, _, z) = frame(&s, "Shifted");
+    assert!(near(o, Vec3::new(10.0, 0.0, 0.0)) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?}");
+}
+
+#[test]
+fn pattern_point_csys_command_is_registered() {
+    let spec = crate::cmd::find_command("solid.pattern.point_csys").expect("Pattern on Points command");
+    assert_eq!(spec.label, "Pattern on Points");
+}
+
+#[test]
+fn pattern_by_points_copies_with_translation() {
+    let mut s = part();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({
+            "features": ["Seed"],
+            "locations": [{"point": [0, 0, 5]}, {"point": [30, 0, 5]}],
+            "orientation": "keep_original"
+        }),
+    );
+    assert_eq!(s.doc.features.iter().filter(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Pattern { .. })).count(), 1);
+    let st = s.world_state().unwrap();
+    assert_eq!(st.bodies.len(), 2, "expected two bodies after pattern-by-point");
+}
+
+/// The copies keep the seed's relation to the first location: a box picked at its corner and
+/// copied to a point 30 mm along X lands with that corner on the point.
+#[test]
+fn pattern_by_points_places_copies_from_the_first_location() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0], "name": "Seed"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({"features": ["Seed"], "locations": [{"point": [0, 0, 0]}, {"point": [30, 0, 0]}], "orientation": "keep_original"}),
+    );
+    let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+    got.sort();
+    assert_eq!(got, vec![[0, 0, 0, 10_000, 10_000, 10_000], [30_000, 0, 0, 40_000, 10_000, 10_000]]);
+}
+
+/// Aligned to a turned coordinate system, a copy turns with it.
+#[test]
+fn pattern_by_points_aligns_to_a_coordinate_system() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 10, "corner": [0, 0, 0], "name": "Seed"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [50, 0, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "There"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({"features": ["Seed"], "locations": [{"point": [0, 0, 0]}, {"construct_point": "There"}], "orientation": "align_to_target_csys"}),
+    );
+    let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+    got.sort();
+    // Turned a quarter about Z at (50, 0, 0): 20 along X becomes 20 along Y, 10 along Y becomes -10 along X.
+    assert_eq!(got, vec![[0, 0, 0, 20_000, 10_000, 10_000], [40_000, 0, 0, 50_000, 20_000, 10_000]]);
+}
+
+/// A body 1 along X and 1 along Y from one coordinate system lands 1 along X and 1 along Y
+/// of the next, turned with it.
+#[test]
+fn pattern_by_points_keeps_the_offset_from_each_coordinate_system() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [11, 1, 0], "name": "Seed"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [10, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "From"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 50, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "To"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({"features": ["Seed"], "locations": [{"construct_point": "From"}, {"construct_point": "To"}], "orientation": "align_to_target_csys"}),
+    );
+    let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+    got.sort();
+    // To's X is the world's Y and its Y the world's -X: local (1..2, 1..2) is world x -2..-1, y 51..52.
+    assert_eq!(got, vec![[-2_000, 51_000, 0, -1_000, 52_000, 1_000], [11_000, 1_000, 0, 12_000, 2_000, 1_000]]);
+}
+
+/// Move from one coordinate system to another: the body keeps its place relative to the first,
+/// relative to the second, and follows the second when it changes.
+#[test]
+fn move_from_one_coordinate_system_to_another() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [11, 1, 0], "body_name": "Peg"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [10, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "From"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 50, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "To"}));
+    let doc = s.doc.clone();
+    for bad in [
+        json!({"bodies": ["Peg"], "from_csys": "From"}),
+        json!({"bodies": ["Peg"], "from_csys": "From", "to_csys": "Nowhere"}),
+        json!({"bodies": ["Peg"], "from_csys": "From", "to_csys": "To", "translate": [1, 0, 0]}),
+        json!({"bodies": ["Peg"], "from_csys": 3, "to_csys": "To"}),
+    ] {
+        assert!(s.execute("solid.move", &bad).is_err(), "{bad}");
+        assert_eq!(s.doc, doc);
+    }
+    run(&mut s, "solid.move", json!({"bodies": ["Peg"], "from_csys": "From", "to_csys": "To", "name": "Place"}));
+    // To's X is the world's Y and its Y the world's -X: local (1..2, 1..2) is world x -2..-1, y 51..52.
+    assert_eq!(boxes(&s), vec![("Peg".to_string(), [-2_000, 51_000, 0, -1_000, 52_000, 1_000])]);
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": "To", "command": "construct.coordinate_system", "params": {"origin": [0, 60, 0], "z": [0, 0, 1], "x": [0, 1, 0]}}),
+    );
+    assert_eq!(boxes(&s), vec![("Peg".to_string(), [-2_000, 61_000, 0, -1_000, 62_000, 1_000])]);
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
+    assert_eq!(opened, *s.doc);
+    // From the design's origin: the body's place in the world becomes its place in To.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [1, 0, 0], "body_name": "Peg"}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 5], "z": [0, 0, 1], "x": [0, 1, 0], "name": "Up"}));
+    run(&mut s, "solid.move", json!({"bodies": ["Peg"], "from_csys": "origin", "to_csys": "Up"}));
+    assert_eq!(boxes(&s), vec![("Peg".to_string(), [-1_000, 1_000, 5_000, 0, 2_000, 6_000])]);
+}
+
+#[test]
+fn coordinate_system_offset_from_another_csys() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "Base"}));
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "offset_csys",
+            "reference": "Base",
+            "translate": ["0", "20 mm", "0"],
+            "rotate": ["0", "0", "90 deg"],
+            "name": "Rotated"
+        }),
+    );
+    let (o, x, _, _) = frame(&s, "Rotated");
+    assert!(near(o, Vec3::new(0.0, 20.0, 0.0)), "{o:?}");
+    assert!(near(x, Vec3::Y) || near(x, Vec3::new(0.0, 1.0, 0.0)), "{x:?}");
+}
+
+/// Z and a Y direction: the picked Y stays Y, X is Y × Z.
+#[test]
+fn coordinate_system_z_and_y_axes_keep_y() {
+    let mut s = part();
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"method": "z_axis_y_axis_origin", "origin": [1, 2, 3], "z": [0, 0, 1], "y": [1, 0, 0], "name": "ZY"}),
+    );
+    let (o, x, y, z) = frame(&s, "ZY");
+    assert!(near(o, Vec3::new(1.0, 2.0, 3.0)) && near(y, Vec3::X) && near(z, Vec3::Z) && near(x, -Vec3::Y), "{o:?} {x:?} {y:?} {z:?}");
+}
+
+/// An offset from a turned reference moves along the reference's own axes and turns about them.
+#[test]
+fn coordinate_system_offset_from_a_turned_reference() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [5, 0, 0], "z": [0, 0, 1], "x": [0, 1, 0], "name": "Turned"}));
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"method": "offset_csys", "reference": "Turned", "translate": ["10 mm", "0", "0"], "rotate": ["0", "0", "90 deg"], "name": "Moved"}),
+    );
+    let (o, x, y, z) = frame(&s, "Moved");
+    assert!(near(o, Vec3::new(5.0, 10.0, 0.0)) && near(x, -Vec3::X) && near(y, -Vec3::Y) && near(z, Vec3::Z), "{o:?} {x:?} {y:?} {z:?}");
+}
+
+/// Object CSYS on another coordinate system takes its whole frame, and a design with methods
+/// reopens to the same frames.
+#[test]
+fn coordinate_system_on_another_and_reopened() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [5, 6, 7], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Side"}));
+    run(&mut s, "construct.coordinate_system", json!({"method": "object_csys", "object": {"construct_point": "Side"}, "name": "Copy"}));
+    let side = frame(&s, "Side");
+    let copy = frame(&s, "Copy");
+    assert!(near(side.0, copy.0) && near(side.1, copy.1) && near(side.2, copy.2), "{side:?} {copy:?}");
+    run(&mut s, "construct.coordinate_system", json!({"method": "absolute", "name": "World"}));
+    let opened = solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap();
+    assert_eq!(opened, *s.doc);
+}
+
+#[test]
+fn coordinate_system_three_planes_method_refuses_parallel_planes() {
+    let mut s = part();
+    run(&mut s, "construct.plane.offset", json!({"offset": "0 mm", "name": "A"}));
+    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "B"}));
+    run(&mut s, "construct.plane.offset", json!({"offset": "10 mm", "name": "C"}));
+    let doc = s.doc.clone();
+    assert!(
+        s.execute(
+            "construct.coordinate_system",
+            &json!({"method": "three_planes", "x_plane": {"plane": "XY"}, "y_plane": {"plane": "XY"}, "z_plane": {"plane": "XY"}, "name": "Bad"})
+        )
+        .is_err()
+    );
+    assert_eq!(s.doc, doc);
+}
+
+/// Bad calls are refused, changing nothing.
+#[test]
+fn coordinate_system_refusals_change_nothing() {
+    let mut s = part();
+    let doc = s.doc.clone();
+    for p in [
+        json!({}),
+        json!({"origin": [1, 2]}),
+        json!({"origin": [1, "x", 3]}),
+        json!({"origin": [1e300, 0, 0]}),
+        json!({"origin": "middle"}),
+        json!({"origin": [0, 0, 0], "z": [0, 0, 0]}),
+        json!({"origin": [0, 0, 0], "z": [0, 0, 1], "x": [0, 0, 5]}),
+        json!({"origin": [0, 0, 0], "z_flip": "yes"}),
+        json!({"origin": {"vertex": [999, 999, 999]}, "z": {"edge": [999, 0, 0]}}),
+        json!({"origin": {"construct_point": "Nope"}}),
+    ] {
+        assert!(s.execute("construct.coordinate_system", &p).is_err(), "{p} was accepted");
+        assert_eq!(s.doc, doc, "{p}");
+    }
+}
+
+/// Exported in a coordinate system's frame, the bodies' coordinates are the frame's: a box whose
+/// corner the frame sits on, turned, comes out from that corner along the frame's axes. STL and
+/// STEP alike, the STEP of a design with components as an assembly.
+#[test]
+fn an_export_in_a_coordinate_system_is_in_its_frame() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-cs-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |n: &str| dir.join(n).to_string_lossy().to_string();
+    // A 40 × 30 × 20 box from (10, 20, 0); the frame on its corner (10, 20, 0) turned a quarter
+    // about Z: its X is the world's Y. In the frame the box runs 0…30 along X, -40…0 along Y.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "corner": [10, 20, 0]}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [10, 20, 0], "x": [0, 1, 0], "name": "Here"}));
+    let want = [0.0, -40.0, 0.0, 30.0, 0.0, 20.0];
+    let bounds = |path: &str| {
+        let mut t = Session::default();
+        t.execute("file.insert_mesh", &json!({"path": path})).or_else(|_| t.execute("file.insert_step", &json!({"path": path}))).unwrap();
+        let st = t.world_state().unwrap();
+        let mut bb = solidcraft_geom::Aabb3::EMPTY;
+        for b in &st.bodies {
+            bb = bb.union(&b.body.outline_bounds());
+        }
+        [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]
+    };
+    let close = |a: [f64; 6], b: [f64; 6]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+    run(&mut s, "file.export", json!({"path": file("here.stl"), "frame": "Here"}));
+    assert!(close(bounds(&file("here.stl")), want), "{:?}", bounds(&file("here.stl")));
+    run(&mut s, "file.export", json!({"path": file("here.step"), "frame": "Here"}));
+    assert!(close(bounds(&file("here.step")), want), "{:?}", bounds(&file("here.step")));
+    // Without it, the world.
+    run(&mut s, "file.export", json!({"path": file("world.stl")}));
+    assert!(close(bounds(&file("world.stl")), [10.0, 20.0, 0.0, 50.0, 50.0, 20.0]));
+
+    // With components, the STEP is an assembly: the part placed by its occurrence, all in the frame.
+    let mut a = Session::default();
+    run(&mut a, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut a, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
+    run(&mut a, "component.activate", json!({"component": "root"}));
+    let occ = a.doc.occurrences[0].id;
+    run(&mut a, "occurrence.move", json!({"occurrence": occ, "translate": [10, 20, 0]}));
+    run(&mut a, "construct.coordinate_system", json!({"origin": [10, 20, 0], "x": [0, 1, 0], "name": "Here"}));
+    run(&mut a, "file.export", json!({"path": file("assembly.step"), "frame": "Here"}));
+    assert!(close(bounds(&file("assembly.step")), want), "{:?}", bounds(&file("assembly.step")));
+    // Refused: no such frame, URDF, and a slicer.
+    for (cmd, p) in [
+        ("file.export", json!({"path": file("x.stl"), "frame": "Nowhere"})),
+        ("file.export", json!({"path": file("x.urdf"), "frame": "Here"})),
+        ("file.save_mesh", json!({"path": file("x.3mf"), "frame": "Here", "slicer": "bambu"})),
+    ] {
+        assert!(a.execute(cmd, &p).is_err(), "{p}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An imported mesh (the case that most needs a frame of its own): a coordinate system on its
+/// corner and edges, and a joint by it standing the part on the ground.
+#[test]
+fn a_coordinate_system_on_an_imported_meshs_corner() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-cs-mesh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let stl = dir.join("cabinet.stl").to_string_lossy().to_string();
+    let mut maker = Session::default();
+    run(&mut maker, "solid.box", json!({"length": 30, "width": 20, "height": 45, "corner": [40, 60, 100]}));
+    run(&mut maker, "file.export", json!({"path": stl}));
+    let mut s = Session::default();
+    let r = run(&mut s, "file.insert_mesh", json!({"path": stl}));
+    let _ = std::fs::remove_dir_all(&dir);
+    let occ = r["occurrence"].as_u64().unwrap();
+    run(&mut s, "occurrence.ground", json!({"occurrence": occ, "grounded": false}));
+    run(&mut s, "component.activate", json!({"component": r["component"]}));
+    // The bottom corner (40, 60, 100), Z up its vertical edge, X along its long bottom edge.
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"origin": {"vertex": [40, 60, 100]}, "z": {"edge": [40, 60, 120]}, "x": {"edge": [55, 60, 100]}, "name": "Foot"}),
+    );
+    let (o, x, _, z) = frame(&s, "Foot");
+    assert!(near(o, Vec3::new(40.0, 60.0, 100.0)), "{o:?}");
+    // An edge is taken the way its largest component is positive: up, and along +X.
+    assert!(near(z, Vec3::Z) && near(x, Vec3::X), "{x:?} {z:?}");
+    // Joined by it to the design's XY (the frames made one), it stands on the ground from its
+    // corner at the origin.
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    run(&mut s, "joint.create", json!({"type": "rigid", "a": {"plane": "XY"}, "b": "Foot"}));
+    assert_eq!(boxes(&s)[0].1, [0, 0, 0, 30000, 20000, 45000]);
+}
+
+
+#[test]
+fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
+    let mut s = part();
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "TintPlane"}));
+    run(&mut s, "construct.axis.two_points", json!({"a": {"point": [0, 0, 0]}, "b": {"point": [0, 0, 30]}, "name": "TintAxis"}));
+    run(&mut s, "construct.point.vertex", json!({"point": {"point": [10, 10, 10]}, "name": "TintPoint"}));
+    run(
+        &mut s,
+        "appearance.assign",
+        json!({
+            "planes": ["TintPlane", "XY"],
+            "axes": ["TintAxis"],
+            "points": ["TintPoint"],
+            "color": "#3366cc",
+            "opacity": 0.4,
+            "edge_color": "#001133"
+        }),
+    );
+    let plane = s.doc.appearances.construction.get("TintPlane").unwrap();
+    let solidcraft_doc::appearance::ConstructionItemAppearance::Plane(plane) = plane else {
+        panic!("expected plane override");
+    };
+    assert_eq!(plane.fill.color, [51, 102, 204]);
+    assert_eq!(plane.fill.opacity, 0.4);
+    assert_eq!(plane.edge.as_ref().unwrap().color, [0, 17, 51]);
+    assert!(s.doc.appearances.construction.contains_key("XY"));
+    run(&mut s, "appearance.assign", json!({"planes": ["TintPlane"], "color": null}));
+    assert!(!s.doc.appearances.construction.contains_key("TintPlane"));
+    assert!(s.doc.appearances.construction.contains_key("XY"));
+    let saved = s.doc.to_json();
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    assert_eq!(reopened.doc.appearances.construction.len(), 2);
+    assert!(!reopened.doc.appearances.construction.contains_key("TintPlane"));
+}
+
+#[test]
+fn coordinate_system_appearance_assign_sets_triad_tint_colour() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10}));
+    run(&mut s, "construct.coordinate_system", json!({"origin": [0, 0, 0], "name": "TintedCsys"}));
+    let id = s.doc.find_feature("TintedCsys").unwrap().id;
+    run(&mut s, "appearance.assign", json!({"coordinate_systems": ["TintedCsys"], "color": "#c42824", "opacity": 1.0}));
+    assert_eq!(
+        s.doc.feature(id).and_then(|f| match &f.kind {
+            solidcraft_doc::FeatureKind::CoordinateSystem { color, .. } => *color,
+            _ => None,
+        }),
+        Some([196, 40, 36])
+    );
+    let chain = run(&mut s, "appearance.chain", json!({"target": {"construction": "TintedCsys"}}));
+    assert!(chain.to_string().contains("196"), "the tint shows in the chain: {chain}");
+    run(&mut s, "appearance.assign", json!({"coordinate_systems": ["TintedCsys"], "color": null}));
+    assert!(matches!(s.doc.feature(id).unwrap().kind, solidcraft_doc::FeatureKind::CoordinateSystem { color: None, .. }));
+    assert!(s.execute("appearance.assign", &json!({"coordinate_systems": ["Nope"], "color": "#c42824"})).is_err());
+}
+
+/// A construction plane's colour follows it through a rename and goes when it is deleted, so a
+/// new plane of the old name starts plain.
+#[test]
+fn a_construction_look_follows_rename_and_goes_on_delete() {
+    let mut s = part();
+    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "Shelf"}));
+    run(&mut s, "appearance.assign", json!({"planes": ["Shelf"], "color": "#c42824"}));
+    run(&mut s, "timeline.rename", json!({"feature": "Shelf", "name": "Ledge"}));
+    assert!(s.doc.appearances.construction.contains_key("Ledge") && !s.doc.appearances.construction.contains_key("Shelf"));
+    run(&mut s, "timeline.delete", json!({"features": ["Ledge"]}));
+    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "Ledge"}));
+    assert!(!s.doc.appearances.construction.contains_key("Ledge"));
+}

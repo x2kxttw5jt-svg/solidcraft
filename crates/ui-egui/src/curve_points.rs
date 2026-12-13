@@ -271,7 +271,13 @@ fn geo_of(app: &SolveApp, v: &Value) -> Option<GeoRef> {
 pub(crate) fn resolve(app: &SolveApp, v: &Value) -> Option<Vec3> {
     let g = geo_of(app, v)?;
     let st = app.session.world_state().ok()?;
-    solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g).ok().filter(|p| p.is_finite())
+    solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g)
+        .ok()
+        .filter(|p| p.is_finite())
+        .or_else(|| match &g {
+            GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
+            _ => None,
+        })
 }
 
 /// The name of the object a reference lies on, as the window and the tags show it.
@@ -332,7 +338,13 @@ pub(crate) fn describe(app: &SolveApp, v: &Value) -> Option<Shown> {
         GeoRef::Crossing { a, b, .. } => ("intersection", vec![name(a), name(b)], None),
         _ => ("point", vec![name(&g)], None),
     };
-    let at = solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g).ok().filter(|p| p.is_finite());
+    let at = solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g)
+        .ok()
+        .filter(|p| p.is_finite())
+        .or_else(|| match &g {
+            GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
+            _ => None,
+        });
     Some(Shown { kind, objects: objects.into_iter().filter(|o| !o.is_empty()).collect(), at, along })
 }
 

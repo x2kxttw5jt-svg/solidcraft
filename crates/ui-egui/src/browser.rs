@@ -3891,6 +3891,7 @@ impl Entry {
         let thing = match &sel {
             Sel::Axis { name, .. } => Thing::Axis(name.clone()),
             Sel::ConstructionPoint { name, .. } => Thing::Point(name.clone()),
+            Sel::ModelCurve { .. } => Thing::Feature(f.id),
             _ => Thing::Plane(f.name.clone()),
         };
         Self {
@@ -3919,7 +3920,7 @@ impl Entry {
             Some(Sel::Feature { id }) => sketch_visible(app, *id),
             // Construction planes, axes and points alike: the rows are cached per evaluation, and a
             // visibility change (an eye, Show/Hide Reference Geometry) evaluates nothing.
-            Some(Sel::Plane { name, .. } | Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. }) => {
+            Some(Sel::Plane { name, .. } | Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. } | Sel::ModelCurve { name }) => {
                 !app.session.visibility.hidden_origin.contains(name)
             }
             _ => self.visible,

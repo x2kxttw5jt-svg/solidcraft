@@ -5316,6 +5316,12 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
         crate::dialogs_move::object_row(app, d, host);
         return;
     }
+    if let Kind::Appearance(k) = &mut d.kind {
+        if k.component.is_none() {
+            crate::dialogs_appearance::apply_to(app, host, k, &mut d.inputs, &mut d.mode_drafts);
+        }
+        return;
+    }
     let current = match d.kind {
         Kind::PatternRect { .. } => Some(0),
         Kind::PatternCirc { .. } => Some(1),

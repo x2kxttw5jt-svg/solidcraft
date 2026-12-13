@@ -307,7 +307,13 @@ impl Cache {
                     let world = path.map_or_else(|| b.name.clone(), |p| doc.world_body_name(&state, &b.name, component, p));
                     Entry::body(app, b, world)
                 }),
-                "sketches" | "curves" => doc.features.get(*i).map(|f| Entry::sketch(app, f)),
+                "sketches" | "curves" => doc.features.get(*i).map(|f| {
+                    if matches!(f.kind, solidcraft_engine::doc::FeatureKind::Sketch { .. }) {
+                        Entry::sketch(app, f)
+                    } else {
+                        Entry::plane(app, f)
+                    }
+                }),
                 _ => doc.features.get(*i).map(|f| Entry::plane(app, f)),
             };
             if let Some(mut entry) = entry {
