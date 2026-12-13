@@ -59,6 +59,10 @@ All of them passed on our branch before the merge. For each one, work out which 
 
 Don't loosen an assertion to make it pass. If you think a check itself is wrong after the merge, ask a QUESTION in the inbox first.
 
+## 1b. The off filter row must look dimmed in the app
+
+Your coordinator's 19:50 live test found that a switched-off pick filter row only loses its tick. It isn't drawn dimmed. Before the merge it was dimmed: commit 9b90c57e48 draws a muted, unhighlighted row in the `form_dim` token in `crates/ui-kit/src/menu.rs`. The tests pass because they only check the `muted` flag. Find where upstream now draws these rows (the filter dropdown in the navigation bar and the toolbar's selection-filter menu) and make a muted row draw in `form_dim` there too. Add an assertion on the drawn text colour to the existing test `a_muted_row_draws_its_label_dimmed`, or to the nearest one, and attach a screenshot of the dimmed row.
+
 ## 2. The 4 remaining UI failures: prove they're upstream's
 
 These are `measure_input_fits_external_sketch_geometry`, `a_click_on_a_small_rim_measures_the_rim_not_its_woken_centre`, `circular_items_measure_as_whole_rims_and_surfaces` and `extrude_takes_every_profile_of_a_sketch_clicked_in_the_browser`. All four exist both on upstream and on our branch.
@@ -70,7 +74,9 @@ Run each one on upstream `7303a6e46d` and on our `569e3a2976`, using the lighten
 
 The other 4 UI failures (`fillet_dialog_accepts_a_curved_display_triangle_hit`, `a_sketch_curve_in_the_viewport_offers_the_sketch_menu`, `appearance_popups_own_escape_restore_focus_and_leave_cancel_to_the_next_escape`, `curved_face_hover_selection_and_dialogs_cross_the_seam`) already failed before the merge. Leave them.
 
-## 3. The coordinator's four app findings (15:50 entry)
+## 3. The coordinator's app findings (15:50 to 20:00 entries)
+
+"Measure Feature: missing field items" is expected until T01 is merged after T02. T01 fixes it.
 
 These are not part of T02, so don't fix them here:
 - **Curve colour:** it works on the merged build. Your 15:50 build was made before the appearance panel was merged in.
