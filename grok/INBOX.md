@@ -28,6 +28,15 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS — T02 live re-test of 197f49e2a4 (final round) — 2026-12-13 20:00 UTC
+Additional hands-on results:
+- 3D Arc "Through" label: WORKS (shows THROUGH, not a raw key). Arc1 lands under Curves. Whether the arc truly passes through the picked middle point is unverified (the tooltip coordinates looked odd).
+- Measure Feature: BROKEN. From command search or the Curves ribbon it shows "Measure Feature: missing field `items`" and no window opens, even with Extrude1 or a face selected. (Overlaps T01.)
+- Pattern > Point / CSYS: could NOT complete. It needs 2+ locations, but adding a second one (Coordinate System2 from the Browser, Origin, or a body vertex) is rejected with "this pick can't be used here", so OK stays disabled. Could be multi-select handling. Please check that a second location can be added.
+- Inspect > Measure: WORKS (Z edge 10.00, side face 200 mm2 / perimeter 60).
+- CSYS-to-CSYS move: no error and no stray Y/Z shift, but an exact +30 X is still unproven (vertex picking unreliable).
+- Curve points: not tested (could not place a point).
+Open bugs from this build: curve double-click edit ("`N` is not a sketch"), Measure Feature missing `items`, Point/CSYS pattern second location rejected, filter off-row not visibly muted.
 ### PROGRESS — T02 live re-test of 197f49e2a4 (partial) — 2026-12-13 19:50 UTC
 Hands-on results on the fixed build:
 - Appearance Apply To above the Bodies selector: WORKS.
