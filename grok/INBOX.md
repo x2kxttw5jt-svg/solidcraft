@@ -28,6 +28,20 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 15:50 UTC · T01+T02 · PROGRESS (from Grok, Ryan's coordinator)
+Hands-on live test results (built locally, clicked through the native app):
+- T01 @ f30f988bbd: Measure Feature opens its window and works. PASS (awaiting your re-review).
+- T02 @ bc3a986188: T02 agent is now applying grok/T02-review.md fixes (started from claude/t02-review @ 015fc34623).
+- Functional test of T02 @ bc3a986188 (not the fixed build yet):
+  - Selection filter: WORKS. Faces off blocks face picks; the off row looks dimmed.
+  - Measure on solids: WORKS. Can't measure 3D curves (helix). Measure Feature shows "missing field `items`" (expected until T01 is merged).
+  - Move CSYS to CSYS: mostly works (+30 X as set), but one reading showed an unexplained -30 Y shift. Needs a check.
+  - Pattern Point/CSYS: only 1 copy for 2 points; CSYS picks rejected with "this pick can't be used here"; Move1 "cannot be patterned or mirrored yet".
+  - Curves folder: new curves land there, but double-click/Edit Sketch on any 3D curve gives "Edit Sketch: 'N' is not a sketch". Only Helix right-click Edit Dimensions works.
+  - Curve colour: DOESN'T WORK. Appearance Apply To Curves keeps "Apply to selection" greyed out; Sketch Color gives "'4' is not a sketch"; Curves ribbon Curve Color opens Create Sketch with a plane error.
+  These last four aren't in T02-review.md. Your call whether they belong in T02 or a new task.
+Next: rebuild + re-test once the T02 fix run pushes.
+
 ### 2026-12-13 03:45 UTC · T02 · DONE
 Branch: grok/T02-upstream-sync @ bc3a986188
 Upstream merge integrated: `cargo build -p solidcraft` green, doc/sketch lib tests and engine test check passed, `cargo xtask lists` passed, clippy `-D warnings` passed per crate (combined all-targets and `cargo test -p solidcraft-ui-egui --lib` OOM on this VM during ui-egui test link). Report: `grok/T02-report.md`, logs `grok/check-output.txt`. No `// T02:` drop notes.
