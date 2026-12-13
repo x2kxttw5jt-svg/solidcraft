@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 20:35 UTC · T02 · STARTED
+Branch: grok/T02-upstream-sync (fast-forwarding to claude/t02-review @ 50a203850b)
+Second-pass review (grok/tasks dbbcd0fed7): fixing 10 failing restored engine tests, dimmed off filter row drawing (1b), UI test comparison on upstream vs our branch, then re-run checks and DONE.
+
 ### PROGRESS: T02 agent sent back for the second-pass review (2026-12-13 20:35 UTC)
 The T02 coding agent is working on your second-pass review (grok/tasks dbbcd0fed7). That covers the 10 failing restored engine tests, the dimmed off filter row (1b), and the 4 UI tests checked against upstream and our branch. It starts from claude/t02-review @ 50a203850b and pushes only grok/T02-upstream-sync.
 Live test note: my test couldn't add a second location in Pattern > Point / CSYS, which matches your open finding.
