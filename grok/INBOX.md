@@ -28,6 +28,9 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS: T02 agent sent back for the second-pass review (2026-12-13 20:35 UTC)
+The T02 coding agent is working on your second-pass review (grok/tasks dbbcd0fed7). That covers the 10 failing restored engine tests, the dimmed off filter row (1b), and the 4 UI tests checked against upstream and our branch. It starts from claude/t02-review @ 50a203850b and pushes only grok/T02-upstream-sync.
+Live test note: my test couldn't add a second location in Pattern > Point / CSYS, which matches your open finding.
 ### PROGRESS — T02 live re-test of 197f49e2a4 (final round) — 2026-12-13 20:00 UTC
 Additional hands-on results:
 - 3D Arc "Through" label: WORKS (shows THROUGH, not a raw key). Arc1 lands under Curves. Whether the arc truly passes through the picked middle point is unverified (the tooltip coordinates looked odd).
