@@ -8669,7 +8669,7 @@ fn a_draft_pull_along_a_3d_line_follows_the_line() {
     let line = |from: [f64; 3], to: [f64; 3]| json!({"start": {"point": from}, "end": {"point": to}, "name": "Draw"});
     run(&mut s, "curve.line", line([30.0, 30.0, 0.0], [30.0, 30.0, 25.0]));
     let volume = |s: &Session| solidcraft_kernel::measure(&s.model.state().body("B").unwrap().body).unwrap().volume;
-    let wedge = 1000.0 * 5.0_f64.to_radians().tan();
+    let wedge = 1000.0 * 5.0_f64.to_radians().det_tan();
     let draft = |reverse: bool| {
         json!({"faces": [[10, 0, 5]], "angle": "5 deg", "neutral": "XY", "body": "B", "name": "D",
                "pull": {"vector": {"method": "along", "of": {"model_curve": "Draw"}, "reverse": reverse}}})

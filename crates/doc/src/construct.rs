@@ -1668,8 +1668,14 @@ fn arc_at(arc: &solidcraft_sketch::WireArc, t: f64) -> Result<(Vec3, Vec3)> {
     let a = solidcraft_sketch::arc_sweep(arc) * t;
     let u = arc.start - arc.center;
     let e = arc.normal.cross(u);
-    let p = if t == 1.0 { arc.end } else { arc.center + u * a.cos() + e * a.sin() };
-    let d = (e * a.cos() - u * a.sin()).normalized().ok_or_else(|| bad("the curve has no length"))?;
+    let p = if t == 1.0 {
+        arc.end
+    } else {
+        arc.center + u * a.det_cos() + e * a.det_sin()
+    };
+    let d = (e * a.det_cos() - u * a.det_sin())
+        .normalized()
+        .ok_or_else(|| bad("the curve has no length"))?;
     Ok((p, d))
 }
 

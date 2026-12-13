@@ -7494,6 +7494,9 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         _ => h,
     });
     hits.splice(0..0, woken);
+    if crate::snap_filter::active(app) {
+        hits.retain(|h| crate::snap_filter::keeps(app, h));
+    }
     // Selecting in the model view: a finished sketch is drawn depth-tested (`build_sketch_scene`),
     // so a point or a curve of one that a body hides is not there to select: the click is the
     // face's in front of it. A tool or dialog keeps the whole pick (Hole places a hole by the

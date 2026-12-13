@@ -2,6 +2,7 @@
 //! end face stays parallel to the profile. Volumes are the profile area times the height along
 //! the normal, which is the travel times the direction's component on the normal.
 
+use cad_geom::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::Document;
 
@@ -192,7 +193,7 @@ fn a_taper_or_through_all_needs_the_profile_normal() {
     assert!(through.contains("Through All") && through.contains("profile normal"), "{through}");
     // Along the normal, a taper still builds. 10 × 10 square, 10 tall, 5 deg outward:
     // each side grows by 10 * tan(5°), so the far side is 10 + 2 * 10 * tan(5°).
-    let grow = 10.0 * 5.0_f64.to_radians().tan();
+    let grow = 10.0 * 5.0_f64.to_radians().det_tan();
     let far = 10.0 + 2.0 * grow;
     let expected = 10.0 / 3.0 * (100.0 + far * far + 10.0 * far);
     run(

@@ -41,7 +41,12 @@ impl SelectionFilter {
         add("toggle:parts", "ui.select_components_by_face", None, Choice::Mode { mode: PickMode::Parts, toggle: true })?;
         add("solid_heading", "navbar.filters_solid", None, Choice::Heading)?;
         for (key, label) in selection_mode::SOLID_FILTERS {
-            add(&format!("filter:{key}"), label, None, Choice::Filter { key, standalone_label: None })?;
+            add(
+                &format!("filter:{key}"),
+                label,
+                Some(selection_mode::filter_icon(key)),
+                Choice::Filter { key, standalone_label: None },
+            )?;
         }
         add("sketch_heading", "navbar.filters_sketch", None, Choice::Heading)?;
         for (key, label, long) in selection_mode::SKETCH_FILTERS {

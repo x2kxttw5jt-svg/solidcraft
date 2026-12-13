@@ -5304,10 +5304,6 @@ fn align_object_type_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody) {
 /// face point, or sketch points).
 fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &SolveApp) {
     let session = &app.session;
-    if let Kind::Appearance(k) = &mut d.kind {
-        crate::dialogs_appearance::apply_to_row(host, k, &mut d.inputs, &mut d.mode_drafts);
-        return;
-    }
     if matches!(d.kind, Kind::Mirror) {
         object_type_row(d, host, session);
         return;
@@ -6172,7 +6168,10 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
             available: enabled,
             clearable: text.clearable,
             expanded,
-            chain: inp.chain,
+            chain: match inp.chain {
+                Some(on) if !crate::edge_chain_bar::hides_geometry_pick_chain(d, i) => Some(on),
+                _ => None,
+            },
             listed: (count != 0).then_some(solidcraft_ui_intent::form::PickList {
                 count,
                 label: &label_at,
@@ -6312,7 +6311,10 @@ impl PickSlots {
                 available: crate::dialogs_assembly::alignment_input_available(d, i),
                 active: i == d.active && !keyboard && !skip,
                 expanded: inp.multi.then(|| crate::dialogs_frame::folds_own_rows(&d.kind, i).unwrap_or(d.listed == Some(i))),
-                chain: inp.chain,
+                chain: match inp.chain {
+                    Some(on) if !crate::edge_chain_bar::hides_geometry_pick_chain(d, i) => Some(on),
+                    _ => None,
+                },
                 single: if inp.multi { None } else { inp.items.first().cloned() },
                 list_turn: Box::new(move |row| turns.get(row).copied().flatten()),
                 listed,
@@ -9783,7 +9785,6 @@ fn kept_edge_radii(d: &Dialog, radius: &str, lone_edges: bool, edges: &Value) ->
 }
 
 fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str) -> Vec<(String, Vec<Vec3>)> {
-    let st = crate::open_meshing::session_world(s);
     let mut groups: Vec<(String, Vec<Vec3>)> = Vec::new();
     let mut add = |body: &str, p: Vec3| {
         let i = match groups.iter().position(|(b, _)| b == body) {
@@ -13468,9 +13469,6 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
         // The axis direction is a second point on the axis, or the axis itself: an edge or axis.
         "curve.helix" => {
             ("curve.helix", "3D HELIX", &[("Base on axis", POINT, "base", false), ("Axis direction", POINT | LINE, "axis_point", false)])
-        }
-        "construct.point.two_edges" => {
-            ("construct.point.two_edges", "POINT THROUGH TWO EDGES", &[("First edge", CURVE, "a", false), ("Second edge", CURVE, "b", false)])
         }
         "construct.point.two_edges" => (
             "construct.point.two_edges",

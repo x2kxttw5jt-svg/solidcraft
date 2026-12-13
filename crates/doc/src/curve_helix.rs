@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use cad_geom::det::DetMath;
 use crate::expr::Value;
 use std::f64::consts::TAU;
 
@@ -76,9 +77,9 @@ impl HelixGeometry {
         let cross = |a: Vec3, b: Vec3| Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
         let y_ref = cross(self.axis, self.x_ref);
         Vec3::new(
-            self.axis_origin.x + self.x_ref.x * (self.radius * theta.cos()) + y_ref.x * (self.radius * theta.sin()) + self.axis.x * h,
-            self.axis_origin.y + self.x_ref.y * (self.radius * theta.cos()) + y_ref.y * (self.radius * theta.sin()) + self.axis.y * h,
-            self.axis_origin.z + self.x_ref.z * (self.radius * theta.cos()) + y_ref.z * (self.radius * theta.sin()) + self.axis.z * h,
+            self.axis_origin.x + self.x_ref.x * (self.radius * theta.det_cos()) + y_ref.x * (self.radius * theta.det_sin()) + self.axis.x * h,
+            self.axis_origin.y + self.x_ref.y * (self.radius * theta.det_cos()) + y_ref.y * (self.radius * theta.det_sin()) + self.axis.y * h,
+            self.axis_origin.z + self.x_ref.z * (self.radius * theta.det_cos()) + y_ref.z * (self.radius * theta.det_sin()) + self.axis.z * h,
         )
     }
 
@@ -208,7 +209,7 @@ pub(crate) fn build(
         normalized(if axis.x.abs() < 0.9 { cross(axis, x_axis) } else { cross(axis, Vec3::new(0.0, 1.0, 0.0)) })
     };
     let x0 = x0.ok_or_else(|| DocError::Invalid("helix axis".into()))?;
-    let x_ref = add(scale(x0, a0.cos()), scale(cross(axis, x0), a0.sin()));
+    let x_ref = add(scale(x0, a0.det_cos()), scale(cross(axis, x0), a0.det_sin()));
     let x_ref = normalized(x_ref).ok_or_else(|| DocError::Invalid("start angle".into()))?;
     let along = Vec3::new(base_p.x - axis_origin.x, base_p.y - axis_origin.y, base_p.z - axis_origin.z);
     let dot = along.x * axis.x + along.y * axis.y + along.z * axis.z;

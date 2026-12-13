@@ -1004,7 +1004,8 @@ mod checkbox_in_use {
                 crate::dialogs_motion::window_rows(app, ui, editor);
             }),
             "appearance" => ui_kit::scope(ui, |ui| {
-                crate::dialogs::tool_body::desktop_fields(ui, |host| crate::dialogs_appearance::rows(app, host, appearance, inputs));
+                let mut drafts = crate::dialogs::ModeDrafts::default();
+                crate::dialogs::tool_body::desktop_fields(ui, |host| crate::dialogs_appearance::rows(app, host, appearance, inputs, &mut drafts));
             }),
             "preferences" => crate::prefs::show(app, ui.ctx()),
             "menu" => {

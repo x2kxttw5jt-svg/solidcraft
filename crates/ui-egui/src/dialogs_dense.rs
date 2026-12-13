@@ -851,6 +851,15 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Align { .. }) {
         enter |= align_rows(app, d, host);
+    } else if matches!(d.kind, Kind::Construct { command: "construct.coordinate_system", .. }) {
+        crate::coordinate_system_dialog::render_picks(app, d, host, &app.session);
+    } else if matches!(&d.kind, Kind::Construct { command, .. } if crate::model_curve_pick::is_curve_command(command)) {
+        enter |= crate::curve_points::rows(app, d, host);
+        if matches!(d.kind, Kind::Construct { command: "curve.helix", .. }) {
+            let range = 1..d.inputs.len();
+            picks_range(host, d, &app.session, range, PickLayout::Group);
+            crate::helix_fields::rows(d, host, &app.session);
+        }
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
@@ -921,7 +930,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
     let hole_form = matches!(d.kind, Kind::Hole { .. }).then(|| (d.kind.clone(), to_object_on(&d.inputs)));
     let project_tool = matches!(d.kind, Kind::SketchProject { .. });
     match &mut d.kind {
-        Kind::Appearance(k) => enter |= crate::dialogs_appearance::rows(app, host, k, &mut d.inputs),
+        Kind::Appearance(k) => enter |= crate::dialogs_appearance::rows(app, host, k, &mut d.inputs, &mut d.mode_drafts),
         Kind::Motion(k) => enter |= crate::dialogs_motion::rows(app, host, k, &mut d.inputs),
         Kind::PartSize(k) => enter |= crate::dialogs_part_size::rows(app, host, k),
         Kind::SaveMesh(k) => enter |= crate::dialogs_save_mesh::rows(app, host, k, &mut d.inputs),
@@ -1960,7 +1969,9 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             // for the label column.
             enter |= render(host, [Field::positive("thickness", "Thickness", thickness, "")]);
             extra_segments(host, "Direction", &mut d.extra, "direction", &[("Inside", "inside"), ("Outside", "outside"), ("Both", "both")]);
-            extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
+            if !crate::edge_chain_bar::hides_shell_tangent_chain(d) {
+                extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
+            }
         }
         Kind::Mirror => {
             // Feature replay retains the source operation; Join is for body copies.

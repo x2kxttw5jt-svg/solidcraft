@@ -6,6 +6,7 @@
 
 use std::f64::consts::PI;
 
+use cad_geom::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::curve::ModelCurveDef;
 use solidcraft_doc::{FeatureKind, PathEntry, SketchId, SweepRail};
@@ -233,8 +234,8 @@ fn a_helix_climbs_its_turns_at_its_radius() {
     let st = s.world_state().unwrap();
     let c = st.model_curves.iter().find(|c| c.name == "Coil").unwrap();
     let (first, last) = (c.samples[0], *c.samples.last().unwrap());
-    assert!((first.x.hypot(first.y) - 10.0).abs() < 1e-6 && first.z.abs() < 1e-9, "{first:?}");
-    assert!((last.x.hypot(last.y) - 10.0).abs() < 1e-6 && (last.z - 10.0).abs() < 1e-6, "{last:?}");
+    assert!((first.x.det_hypot(first.y) - 10.0).abs() < 1e-6 && first.z.abs() < 1e-9, "{first:?}");
+    assert!((last.x.det_hypot(last.y) - 10.0).abs() < 1e-6 && (last.z - 10.0).abs() < 1e-6, "{last:?}");
     let doc = s.doc.clone();
     for bad in [json!({"radius": [1]}), json!({"clockwise": "yes"}), json!({"pitch": true})] {
         let mut p = json!({"base": point([0.0, 0.0, 0.0]), "axis_point": point([0.0, 0.0, 10.0]), "radius": 10, "pitch": 5, "turns": 2});
@@ -511,7 +512,7 @@ fn a_point_along_a_curve_keeps_its_arc_length_or_its_fraction_from_either_end() 
     run(&mut s, "curve.line", json!({"name": "PastEnd", "start": point([0.0, 0.0, 5.0]), "end": on(json!({"length": 1000.0}))}));
     let near = |p: cad_values::Vec3, q: [f64; 3]| (p.x - q[0]).abs() < 1e-6 && (p.y - q[1]).abs() < 1e-6 && (p.z - q[2]).abs() < 1e-6;
     // 10 mm round a radius of 10 is one radian; a quarter from the end is three quarters round.
-    let at = |r: f64, angle: f64| [r * angle.cos(), r * angle.sin(), 0.0];
+    let at = |r: f64, angle: f64| [r * angle.det_cos(), r * angle.det_sin(), 0.0];
     assert!(near(line_end(&s, "ByLength"), at(10.0, 1.0)), "{:?}", line_end(&s, "ByLength"));
     assert!(near(line_end(&s, "FromEnd"), at(10.0, 0.75 * PI)), "{:?}", line_end(&s, "FromEnd"));
     assert!(near(line_end(&s, "LengthFromEnd"), at(10.0, PI - 1.0)), "{:?}", line_end(&s, "LengthFromEnd"));

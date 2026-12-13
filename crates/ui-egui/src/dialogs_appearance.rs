@@ -705,31 +705,6 @@ fn live_if_changed(app: &mut SolveApp, k: &mut Ap, inputs: &[SelInput], before: 
     }
 }
 
-/// Apply To: bodies or faces, or the component the Browser handed over. It sits above the Objects
-/// input, which follows it (#29019).
-pub(crate) fn apply_to_row(host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput], drafts: &mut crate::dialogs::ModeDrafts) {
-    if let Some(component) = &k.component {
-        let mut switch = false;
-        host.show([
-            Field::value("target", "Apply To", &format!("Component: {component}")).target(&format!("dialog:cell:Component: {component}")),
-            Field::action("switch_target", "Select bodies or faces instead", true, &mut switch),
-        ]);
-        if switch {
-            k.component = None;
-        }
-    } else {
-        let mut mode = usize::from(k.faces);
-        host.show([Field::choice("ap_mode", "Apply To", &mut mode, &["Bodies", "Faces"])]);
-        if (mode == 1) != k.faces {
-            k.faces = mode == 1;
-            if let Some(input) = inputs.first_mut() {
-                let (label, accept) = if k.faces { ("Faces", FACES) } else { ("Bodies", BODIES) };
-                drafts.replace_pick(input, label, accept);
-            }
-        }
-    }
-}
-
 /// What Apply To offers: the input takes what it names.
 const APPLY_TO: &[&str] = &["Bodies", "Faces", "Reference geometry", "Curves"];
 /// Apply To's Curves: sketch curves (3D curves too) and model curves.
@@ -863,20 +838,51 @@ fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: 
 
 /// The dialog's rows (after the Objects input); applies drops and Apply at once, and previews a
 /// changed look on the picked objects.
-pub(crate) fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput]) -> bool {
+pub(crate) fn rows(
+    app: &mut SolveApp,
+    host: &mut impl ToolBody,
+    k: &mut Ap,
+    inputs: &mut [SelInput],
+    drafts: &mut crate::dialogs::ModeDrafts,
+) -> bool {
+    let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
+    if k.component.is_none() && crate::sketch_curve_appearance::items_are_sketch_curves(&picked, &app.session) {
+        k.curves = true;
+        k.sketch_curves = true;
+        k.faces = false;
+        k.reference = false;
+        if let Some(input) = inputs.first_mut() {
+            input.label = "Curves";
+            input.accept = crate::selection::SKETCH_LINES;
+        }
+    } else if let Some(input) = inputs.first_mut() {
+        crate::model_curve_color::normalize_curve_items(&mut input.items, &app.session);
+        if k.component.is_none() && crate::model_curve_color::items_are_model_curves(&picked, &app.session) {
+            k.curves = true;
+            k.sketch_curves = false;
+            k.faces = false;
+            k.reference = false;
+            input.label = "Curves";
+            input.accept = MODEL_CURVES | selection::FEATURES;
+        }
+    }
+    if k.component.is_none() {
+        apply_to(app, host, k, inputs, drafts);
+    }
     let before = look_state(k);
     if k.curves {
         return curve_rows(app, host, k, inputs, &before);
     }
-    // Apply To: bodies or faces (the input follows).
     if let Some(component) = &k.component {
         let mut switch = false;
+        host.show([
+            Field::value("target", "Apply To", &format!("Component: {component}")).target(&format!("dialog:cell:Component: {component}")),
+            Field::action("switch_target", "Select bodies or faces instead", true, &mut switch),
+        ]);
         if switch {
             k.component = None;
         }
     }
-    let previous = (k.color, k.opacity);
-    let caption = k.look.clone().unwrap_or_else(|| hex(k.color));
     let previous = (k.color, k.opacity);
     let caption = k.look.clone().unwrap_or_else(|| hex(k.color));
     let pbr = k.pbr.is_some();
