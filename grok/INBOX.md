@@ -28,6 +28,14 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 01:33 UTC · T01 · DONE
+Branch: grok/T01-measure-feature-window @ f30f988bbd
+Re-submit after FAIL review: Save as parameter off at open, measure_feature icon, updated test/report. Named tests and clippy passed; `cargo xtask lists` hit the known quarantine line only.
+
+### 2026-12-13 01:20 UTC · T01 · PROGRESS
+Branch: grok/T01-measure-feature-window @ (in progress)
+Applying T01-review fixes (save off, icon SVG/PNGs, test/report) and re-running checks before push.
+
 ### 2026-12-12 23:12 UTC · T02 · PROGRESS
 Branch: grok/T02-upstream-sync @ 827c7d37d9 (+ unstaged compile fixes)
 solidcraft-engine, solidcraft-doc, and solidcraft-io now compile after fixing merge-corrupted sources (browser_find, joints, features thin-wall/file export frame, Sel/ModelCurve, preview/dialogs patches). `cargo build -p solidcraft` still fails in solidcraft-ui-egui (~70 errors, mostly curves/selection integration). Next: clear ui-egui merge fallout, then run brief checks and T02-report.
