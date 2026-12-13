@@ -9268,6 +9268,8 @@ fn copy_through_reference(
             color: None,
             weight: None,
             line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         };
         curve_map.insert(cu.id, clone.id.clone());
         clones.push(clone);

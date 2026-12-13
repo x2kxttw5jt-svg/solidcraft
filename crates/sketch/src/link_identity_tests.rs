@@ -1875,6 +1875,8 @@ fn build_link_one_id_at_a_time(sk: &mut Sketch, id: &str, lay: &Layout) -> Resul
             color: None,
             weight: None,
             line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
     }
     for li in &lay.lone {

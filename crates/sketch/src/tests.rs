@@ -5800,6 +5800,8 @@ mod chain_adjacency {
             color: None,
             weight: None,
             line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         sk.curves.len() - 1
     }

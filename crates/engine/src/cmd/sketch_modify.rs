@@ -314,6 +314,8 @@ fn detach_linked(sk: &mut Sketch, ci: usize, cmd: &str) -> Result<usize> {
         weight: None,
         line_style: None,
         cut_from: Some(src.id.clone()),
+        stroke_weight: None,
+        marks: Default::default(),
     });
     let copy = sk.curves.len() - 1;
     for (p, q) in joins {
