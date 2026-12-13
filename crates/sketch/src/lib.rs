@@ -142,6 +142,7 @@ pub use group::Released;
 pub use group::SketchGroup;
 pub use line_style::CurveLineStyle;
 pub use line_style::CurveStrokeWeight;
+pub use line_style::{CurveEnds, CurveMarks};
 pub use link::FACE_OFFSET_TOLERANCE;
 pub use link::Link;
 pub use link::LinkGeom;

@@ -949,11 +949,13 @@ fn sketch_lines_in(
             out.push((run.iter().map(|q| plane.to_world(*q)).collect(), p.sketch_construction, true));
         }
     }
-    // 3D curves are in world coordinates already.
-    let hidden_link = |w: &solidcraft_sketch::Wire| w.link.as_deref().and_then(|l| sk.link(l)).is_some_and(|l| l.hidden);
-    for w in sk.wires.iter().filter(|w| w.ink_diameter.is_none() && (!w.fit.is_empty() || !sk.view.hide_projected) && !hidden_link(w)) {
+    // 3D curves are in world coordinates already, one line each, last ([`sketch_wires_shown`]).
+    for w in sketch_wires_shown(sk) {
         // Curves drawn in a 3D sketch look like the sketch's own; included ones are references.
-        let col = if w.fit.is_empty() {
+        // A colour of its own shows wherever the sketch's state colours don't.
+        let col = if let Some([r, g, b]) = w.color.filter(|_| !status_colours) {
+            Rgb(r, g, b)
+        } else if w.fit.is_empty() {
             p.sketch_projected
         } else if !status_colours {
             if active { p.sketch } else { p.sketch_done }
@@ -1011,12 +1013,28 @@ fn sketch_curve_custom_colour(
     if active { p.sketch } else { done }
 }
 
-/// Sketch stroke width for curve `index`: construction curves are thinner; `weight` scales both.
+/// Sketch stroke width for curve `index`: construction curves are thinner; the curve's stroke
+/// weight scales both.
 pub fn sketch_curve_stroke_weight(sk: &Sketch, index: usize) -> f32 {
     let base = sk.curves.get(index).is_some_and(|c| c.construction || c.centerline);
     let base = if base { 1.2 } else { 2.0 };
-    let scale = sk.curves.get(index).and_then(|c| c.weight).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(1.0);
+    let scale = sk.curves.get(index).and_then(solidcraft_sketch::Curve::stroke).map_or(1.0, solidcraft_sketch::CurveStrokeWeight::sketch_scale);
     base * scale
+}
+
+/// The 3D curves of `sk` that are drawn, in the order [`sketch_lines_in_own_color`] gives their
+/// lines (the last of them, one each): not brush strokes, not included curves while projected
+/// geometry is hidden, not the curves of a hidden link.
+pub fn sketch_wires_shown(sk: &Sketch) -> impl Iterator<Item = &solidcraft_sketch::Wire> {
+    let hidden_link = |w: &solidcraft_sketch::Wire| w.link.as_deref().and_then(|l| sk.link(l)).is_some_and(|l| l.hidden);
+    sk.wires.iter().filter(move |w| w.ink_diameter.is_none() && (!w.fit.is_empty() || !sk.view.hide_projected) && !hidden_link(w))
+}
+
+/// A 3D sketch curve's stroke: its dash mode ([`solidcraft_sketch::CurveLineStyle::segment_mode`])
+/// and width in pixels, on the sketch's 2 px default.
+pub fn sketch_wire_stroke(w: &solidcraft_sketch::Wire) -> (u8, f32) {
+    let mode = w.line_style.map_or(0, solidcraft_sketch::CurveLineStyle::segment_mode);
+    (mode, 2.0 * w.stroke_weight.map_or(1.0, solidcraft_sketch::CurveStrokeWeight::sketch_scale))
 }
 
 /// Should sketch curve `i` be drawn and picked? The Sketch Palette's two geometry toggles each
@@ -1571,9 +1589,11 @@ fn build_scene(
             if solidcraft_doc::is_identity(&m) { c.samples.clone() } else { c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect() };
         // The look is read from the design, as a sketch's colour is: `curve.set_color` rebuilds
         // nothing, so the solved copy may still hold the look it had before.
-        let (own_color, own_style, own_weight) = match &f.kind {
-            solidcraft_doc::FeatureKind::ModelCurve { color, line_style, stroke_weight, .. } => (*color, *line_style, *stroke_weight),
-            _ => (c.color, c.line_style, c.stroke_weight),
+        let (own_color, own_style, own_weight, alpha) = match &f.kind {
+            solidcraft_doc::FeatureKind::ModelCurve { color, line_style, stroke_weight, marks, .. } => {
+                (*color, *line_style, *stroke_weight, marks.alpha())
+            }
+            _ => (c.color, c.line_style, c.stroke_weight, 1.0),
         };
         let color = model_curve_rgb(own_color, construction_default);
         let mode = own_style.map(|s| s.segment_mode()).unwrap_or(0);
@@ -1585,7 +1605,7 @@ fn build_scene(
             solidcraft_render::stroke_segments(&points, mode, unit, 0.0)
         };
         for (a, b) in parts {
-            sc.lines.push(SceneLine { points: vec![a, b], color, alpha: 1.0, width, on_top: false, motion_slot: 0 });
+            sc.lines.push(SceneLine { points: vec![a, b], color, alpha, width, on_top: false, motion_slot: 0 });
         }
     }
     for (_, points) in s.shown_routes() {
@@ -2112,9 +2132,23 @@ pub fn model_curves(
             } else {
                 c.samples.iter().map(|p| solidcraft_doc::apply_point(&m, *p)).collect()
             };
-            Some((c.feature, c.name.clone(), samples, c.color, c.line_style, c.stroke_weight))
+            // The look is read from the design: `curve.set_color` rebuilds nothing.
+            let (color, line_style, stroke_weight) = match &f.kind {
+                solidcraft_doc::FeatureKind::ModelCurve { color, line_style, stroke_weight, .. } => (*color, *line_style, *stroke_weight),
+                _ => (c.color, c.line_style, c.stroke_weight),
+            };
+            Some((c.feature, c.name.clone(), samples, color, line_style, stroke_weight))
         })
         .collect()
+}
+
+/// How standalone curve `feature` is shown beyond its colour, line type and weight
+/// ([`solidcraft_sketch::CurveMarks`]): nothing set for anything else.
+pub fn model_curve_marks(s: &Session, feature: u64) -> solidcraft_sketch::CurveMarks {
+    match s.doc.feature(feature).map(|f| &f.kind) {
+        Some(solidcraft_doc::FeatureKind::ModelCurve { marks, .. }) => *marks,
+        _ => solidcraft_sketch::CurveMarks::default(),
+    }
 }
 
 /// The RGB a model curve draws in: its stored override, or `default`.

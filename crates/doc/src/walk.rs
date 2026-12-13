@@ -130,6 +130,7 @@ impl Walk for crate::hardware_catalog::HardwareKind {}
 impl Walk for solidcraft_kernel::Continuity {}
 impl Walk for solidcraft_sketch::CurveLineStyle {}
 impl Walk for solidcraft_sketch::CurveStrokeWeight {}
+impl Walk for solidcraft_sketch::CurveMarks {}
 impl Walk for solidcraft_kernel::DraftCorner {}
 impl Walk for crate::MorphMapMode {}
 impl Walk for crate::MorphProjection {}

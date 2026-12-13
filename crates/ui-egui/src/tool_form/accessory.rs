@@ -229,6 +229,10 @@ pub(super) fn show(ui: &mut egui::Ui, id: &str, control: Accessory<'_>, control_
                 kit::text(ui, caption, kit::Text::MonoCell);
             });
         }
+        Accessory::CurveSample { label, rgb, opacity, dashes, width, dots, arrow, points } => {
+            let height = solidcraft_theme::Tokens::get().control_height * 1.5;
+            kit::sized_row(ui, label, height, |ui| curve_sample(ui, height, CurveSample { rgb, opacity, dashes, width, dots, arrow, points }));
+        }
         Accessory::Swatches { items, chosen, dragged } => {
             use kit::BackingTooltipExt as _;
             kit::swatch_grid(ui, &items, |ui, item| {
@@ -394,4 +398,87 @@ pub(super) fn show(ui: &mut egui::Ui, id: &str, control: Accessory<'_>, control_
         }
     }
     false
+}
+
+struct CurveSample<'a> {
+    rgb: [u8; 3],
+    opacity: f32,
+    dashes: &'a [f32],
+    width: f32,
+    dots: bool,
+    arrow: bool,
+    points: bool,
+}
+
+/// Draw a gentle S-shaped stroke in the curve's own look on a field-coloured strip.
+fn curve_sample(ui: &mut egui::Ui, height: f32, look: CurveSample<'_>) {
+    let t = solidcraft_theme::Tokens::get();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect(rect, f32::from(t.radius_sm), t.field, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let [r, g, b] = look.rgb;
+    let colour = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
+    let width = look.width.clamp(0.5, 8.0);
+    let inset = t.space_12.max(width * 3.0);
+    let (left, right) = (rect.left() + inset, rect.right() - inset);
+    let mid = rect.center().y;
+    let swing = (rect.height() * 0.5 - inset * 0.5).max(2.0);
+    const STEPS: usize = 48;
+    let at = |k: usize| {
+        let u = k as f32 / STEPS as f32;
+        egui::pos2(left + (right - left) * u, mid - swing * (u * std::f32::consts::TAU).sin() * 0.6)
+    };
+    let path: Vec<egui::Pos2> = (0..=STEPS).map(at).collect();
+    let stroke = egui::Stroke::new(width, colour);
+    if look.dashes.len() < 2 || look.dashes.iter().any(|d| !d.is_finite() || *d <= 0.0) {
+        painter.add(egui::Shape::line(path.clone(), stroke));
+    } else {
+        // Walk the path, switching between drawn and gap runs by length.
+        let scale = width.max(1.0);
+        let (mut k, mut left_in_run, mut drawn) = (0usize, look.dashes[0] * scale, true);
+        let mut run = vec![path[0]];
+        for pair in path.windows(2) {
+            let (mut from, to) = (pair[0], pair[1]);
+            let mut span = from.distance(to);
+            while span > left_in_run {
+                let cut = from + (to - from) * (left_in_run / span);
+                if drawn {
+                    run.push(cut);
+                    painter.add(egui::Shape::line(std::mem::take(&mut run), stroke));
+                }
+                span -= left_in_run;
+                from = cut;
+                k = (k + 1) % look.dashes.len();
+                left_in_run = look.dashes[k] * scale;
+                drawn = k % 2 == 0;
+                run = vec![cut];
+            }
+            left_in_run -= span;
+            if drawn {
+                run.push(to);
+            }
+        }
+        if drawn && run.len() > 1 {
+            painter.add(egui::Shape::line(run, stroke));
+        }
+    }
+    let mark = (width * 1.6).max(3.0);
+    if look.points {
+        for k in (0..=STEPS).step_by(STEPS / 4) {
+            let square = egui::Rect::from_center_size(at(k), egui::Vec2::splat(mark * 1.4));
+            painter.rect_stroke(square, 0.0, egui::Stroke::new(1.0, colour), egui::StrokeKind::Middle);
+        }
+    }
+    if look.dots {
+        painter.circle_filled(path[0], mark, colour);
+        painter.circle_filled(path[STEPS], mark, colour);
+    }
+    if look.arrow {
+        let tip = path[STEPS];
+        let along = (tip - path[STEPS - 2]).normalized();
+        let side = egui::vec2(-along.y, along.x);
+        let back = tip - along * mark * 3.0;
+        painter.add(egui::Shape::convex_polygon(vec![tip, back + side * mark * 1.4, back - side * mark * 1.4], colour, egui::Stroke::NONE));
+    }
 }

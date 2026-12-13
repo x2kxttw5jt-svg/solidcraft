@@ -368,6 +368,8 @@ fn split_at(sk: &mut Sketch, ci: usize, ts: &[f64], cmd: &str) -> Result<(Vec<us
             color: None,
             weight: None,
             line_style: None,
+            stroke_weight: None,
+            marks: Default::default(),
         });
         pieces.push(sk.curves.len() - 1);
         Ok(())
@@ -5225,6 +5227,8 @@ fn copy_through(
             color: cu.color,
             weight: cu.weight,
             line_style: cu.line_style,
+            stroke_weight: cu.stroke_weight,
+            marks: cu.marks,
         };
         curve_map.insert(cu.id, clone.id.clone());
         clones.push(clone);

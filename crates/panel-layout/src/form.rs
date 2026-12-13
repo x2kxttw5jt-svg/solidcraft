@@ -468,6 +468,25 @@ pub enum Accessory<'a> {
         label: &'a str,
         caption: &'a str,
     },
+    /// A short sample stroke showing how a curve will look: colour, opacity, line type, weight
+    /// and the marks at its ends. Read-only; it follows the window's other rows.
+    CurveSample {
+        label: &'a str,
+        rgb: [u8; 3],
+        /// 0 (clear) to 1 (opaque).
+        opacity: f32,
+        /// Alternating drawn and gap lengths in points, starting with a drawn one; empty for a
+        /// continuous line.
+        dashes: &'a [f32],
+        /// Line width in points.
+        width: f32,
+        /// A dot at the start and the end.
+        dots: bool,
+        /// An arrowhead at the end, pointing along the curve.
+        arrow: bool,
+        /// Small squares where the curve's points would be.
+        points: bool,
+    },
 
     Checked {
         label: &'a str,

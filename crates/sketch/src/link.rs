@@ -1391,6 +1391,8 @@ impl Sketch {
                 color: None,
                 weight: None,
                 line_style: None,
+                stroke_weight: None,
+                marks: Default::default(),
             });
         }
         for li in &lay.lone {

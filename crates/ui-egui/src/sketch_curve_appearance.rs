@@ -24,19 +24,3 @@ pub fn ref_from_sel(sel: &Sel, session: &Session) -> Option<SketchCurveRef> {
         _ => None,
     }
 }
-
-pub fn curve_refs_from_items(items: &[Sel], session: &Session) -> Vec<SketchCurveRef> {
-    let mut out = Vec::new();
-    for sel in items {
-        if let Some(r) = ref_from_sel(sel, session)
-            && !out.contains(&r)
-        {
-            out.push(r);
-        }
-    }
-    out
-}
-
-pub fn items_are_sketch_curves(items: &[Sel], session: &Session) -> bool {
-    !items.is_empty() && items.iter().all(|s| ref_from_sel(s, session).is_some())
-}

@@ -565,20 +565,20 @@ pub struct ConstructionParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = curves_only)]
 pub struct CurveColourParams {
-    /// The curves, by id.
+    /// The curves, by id: sketch curves and 3D curves.
     #[serde(default, deserialize_with = "curves", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<EntityIds>")]
     pub curves: Option<EntityIds>,
     /// `#rrggbb`, `[r, g, b]` with values 0–255, or null to clear the colour override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<serde_json::Value>,
-    /// Line-width multiple 0.25…4, or null to clear.
+    /// Line-width multiple 0.25…4 (the stroke weight it stands for), or null to clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<serde_json::Value>,
     /// Line type name, or null to clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_style: Option<serde_json::Value>,
-    /// Preset (`thin`, `normal`, `thick`) or pixel width; null to clear.
+    /// Preset (`thin`, `normal`, `thick`) or a pixel width from 0.5 to 8; null to clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_weight: Option<serde_json::Value>,
     /// The sketch. Default: the one being edited.
