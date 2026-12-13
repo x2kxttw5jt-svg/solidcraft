@@ -4066,7 +4066,7 @@ mod header_report_tests {
     fn an_off_selection_filter_row_is_muted() {
         let mut app = SolveApp::new(Default::default(), Default::default());
         app.ui.pick_off = vec!["edges".into()];
-        let items = selection_filter_items(&app);
+        let items = app.selection_filter_rows(ui_kit::present::selection_filter::Placement::Ribbon);
         let row = |id: &str| items.iter().find(|item| item.id == format!("selection_filter:{id}")).unwrap();
         assert!(row("edges").muted && row("edges").checked == Some(false));
         assert!(!row("faces").muted && row("faces").checked == Some(true));

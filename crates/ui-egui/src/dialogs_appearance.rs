@@ -1558,7 +1558,8 @@ mod tests {
     fn reference_geometry_mode_assigns_construction_plane_colours() {
         let mut h = crate::scenario::Harness::new();
         h.app.run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "TintPlane"})).unwrap();
-        h.app.session.selection = vec![Sel::Plane { name: "TintPlane".into() }];
+        let plane_id = h.app.session.doc.find_feature("TintPlane").map(|f| f.id);
+        h.app.session.selection = vec![Sel::Plane { name: "TintPlane".into(), feature: plane_id }];
         h.app.start("appearance.assign");
         let Kind::Appearance(k) = &h.app.dialog.as_ref().unwrap().kind else { panic!("appearance") };
         assert!(k.reference);

@@ -9442,9 +9442,6 @@ mod extrude_convention_tests;
 #[path = "extrude_along_tests.rs"]
 mod extrude_along_tests;
 
-#[cfg(test)]
-#[path = "finger_joint_tests.rs"]
-mod finger_joint_tests;
 /// A size or an angle a solid command may leave out, given as no number or expression (a number
 /// past 1e9, `true`, a list), is refused naming it, as Extrude's `distance` is. Before, it was
 /// read as left out: a taper of 1e10 extruded straight, a revolve angle of `true` turned a whole

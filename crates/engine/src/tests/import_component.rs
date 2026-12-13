@@ -318,22 +318,30 @@ fn split_to_files_writes_a_subassembly_that_shares_all_its_parts() {
     let part = |name: &str, body| ExportProduct {
         name: name.into(),
         bodies: vec![ExportBody { name: name.into(), body, color: None }],
+        wire_curves: Vec::new(),
         children: Vec::new(),
     };
     let products = vec![
         ExportProduct {
             name: "TOP".into(),
             bodies: Vec::new(),
+            wire_curves: Vec::new(),
             children: vec![(1, at(0.0, 0.0, 0.0), "A-1".into()), (4, at(0.0, 40.0, 0.0), "S1-1".into())],
         },
         ExportProduct {
             name: "A".into(),
             bodies: Vec::new(),
+            wire_curves: Vec::new(),
             children: vec![(2, at(0.0, 0.0, 0.0), "P-1".into()), (3, at(20.0, 0.0, 0.0), "Q-1".into())],
         },
         part("P", &p),
         part("Q", &q),
-        ExportProduct { name: "S1".into(), bodies: Vec::new(), children: vec![(2, at(0.0, 0.0, 0.0), "P-2".into())] },
+        ExportProduct {
+            name: "S1".into(),
+            bodies: Vec::new(),
+            wire_curves: Vec::new(),
+            children: vec![(2, at(0.0, 0.0, 0.0), "P-2".into())],
+        },
     ];
     let path = dir.join("shared.step");
     std::fs::write(&path, step_export_products(&products, 0, &StepHeader::default()).unwrap()).unwrap();
@@ -410,19 +418,26 @@ fn alike_subassemblies_keep_the_names_of_their_own_placements() {
     let module = |name: &str, placement: &str| ExportProduct {
         name: name.into(),
         bodies: Vec::new(),
+        wire_curves: Vec::new(),
         children: vec![(3, at(0.0, 0.0, 0.0), placement.into())],
     };
     let products = vec![
         ExportProduct {
             name: "Board".into(),
             bodies: Vec::new(),
+            wire_curves: Vec::new(),
             children: vec![(1, at(0.0, 0.0, 0.0), "Module-1".into()), (2, at(10.0, 0.0, 0.0), "Module-2".into())],
         },
         module("Module", "R1"),
         // Written under another name, then renamed in the text: the writer keeps one product per
         // name.
         module("Twin", "R2"),
-        ExportProduct { name: "resistor".into(), bodies: vec![ExportBody { name: "Res".into(), body: &res, color: None }], children: Vec::new() },
+        ExportProduct {
+            name: "resistor".into(),
+            bodies: vec![ExportBody { name: "Res".into(), body: &res, color: None }],
+            wire_curves: Vec::new(),
+            children: Vec::new(),
+        },
     ];
     let text = step_export_products(&products, 0, &StepHeader::default()).unwrap().replace("'Twin'", "'Module'");
     assert!(!text.contains("Twin"), "{text}");
@@ -2205,6 +2220,7 @@ fn block_file(dir: &std::path::Path) -> String {
     let products = vec![ExportProduct {
         name: "Block".into(),
         bodies: vec![ExportBody { name: "Block".into(), body: &block, color: None }],
+        wire_curves: Vec::new(),
         children: Vec::new(),
     }];
     let path = dir.join("block.step").to_string_lossy().to_string();

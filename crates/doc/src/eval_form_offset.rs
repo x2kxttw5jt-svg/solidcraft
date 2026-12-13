@@ -146,6 +146,7 @@ mod tests {
             translate: [x.into(), "3".into(), "0".into()],
             rotate_axis: Some(Vec3::new(0.6, 0.0, 0.8).into()),
             rotate_about: None,
+            frames: None,
             origin: None,
             angle: Some(angle.into()),
             copy: false,
@@ -279,6 +280,8 @@ mod tests {
                 body: Some("Body1".into()),
                 direction: String::new(),
                 tangent_chain: false,
+                face_chain_rule: None,
+                face_chain_between: Vec::new(),
             };
             document.add_feature(shell, None).unwrap();
             let mut model = crate::Model::new();

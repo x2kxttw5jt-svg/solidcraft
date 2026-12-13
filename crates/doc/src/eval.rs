@@ -36852,6 +36852,10 @@ mod blend_failing_edge_diagnostic_tests {
                 extent: extent10,
                 operation: crate::Operation::NewBody,
                 targets: Vec::new(),
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
+                profile_region_flip: false,
             },
             Some("Extrude1"),
         )
@@ -36906,6 +36910,10 @@ mod blend_failing_edge_diagnostic_tests {
                 extent: extent_cut,
                 operation: crate::Operation::Cut,
                 targets: vec!["Body1".into()],
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
+                profile_region_flip: false,
             },
             None,
         )
@@ -36989,13 +36997,23 @@ mod blend_failing_edge_diagnostic_tests {
                     extent: extent_s,
                     operation: crate::Operation::NewBody,
                     targets: Vec::new(),
+                    profile_body: None,
+                    profile_edges: vec![],
+                    surface: false,
+                    profile_region_flip: false,
                 },
                 Some("Extrude1"),
             )
             .unwrap();
         split_doc
             .add_feature(
-                FeatureKind::OffsetFace { faces: vec![crate::FacePick(picked.origin)], distance: crate::Expr::new("2"), body: Some("Body1".into()) },
+                FeatureKind::OffsetFace {
+                    faces: vec![crate::FacePick(picked.origin)],
+                    distance: crate::Expr::new("2"),
+                    body: Some("Body1".into()),
+                    face_chain_rule: None,
+                    face_chain_between: Vec::new(),
+                },
                 Some("OffsetFace1"),
             )
             .unwrap();

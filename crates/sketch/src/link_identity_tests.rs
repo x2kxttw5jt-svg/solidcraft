@@ -1872,6 +1872,9 @@ fn build_link_one_id_at_a_time(sk: &mut Sketch, id: &str, lay: &Layout) -> Resul
             spline_handle_of: None,
             spline_control_polygon_of: None,
             cut_from: None,
+            color: None,
+            weight: None,
+            line_style: None,
         });
     }
     for li in &lay.lone {

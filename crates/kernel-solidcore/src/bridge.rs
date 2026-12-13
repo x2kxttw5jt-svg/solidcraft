@@ -147,7 +147,7 @@ pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usiz
                     let mut turns: Vec<(f64, u32, usize)> = Vec::new();
                     for &c in many {
                         let Some(out_dir) = crate::blend::leaving(r, c, v) else { continue };
-                        let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).acos();
+                        let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
                         let on = faces(prev_e).intersection(&faces(c)).copied().filter(|f| keep.contains(f)).min();
                         if let (true, Some(face)) = (turn.is_finite(), on) {
                             turns.push((turn, face, c));

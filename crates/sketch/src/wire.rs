@@ -338,7 +338,7 @@ pub fn tangent_arc_points(start: Vec3, leaving: Vec3, end: Vec3, radius: Option<
     let last = centre + toward.normalized().ok_or("the end is at the arc's centre: it says nowhere for the arc to end")? * r;
     // The sweep from the start to the end, counter-clockwise about `normal` (the way `dir` runs).
     let (u, v) = (start - centre, last - centre);
-    let mut sweep = u.cross(v).dot(normal).atan2(u.dot(v));
+    let mut sweep = u.cross(v).dot(normal).det_atan2(u.dot(v));
     if sweep <= 1e-9 {
         sweep += std::f64::consts::TAU;
     }
@@ -347,7 +347,7 @@ pub fn tangent_arc_points(start: Vec3, leaving: Vec3, end: Vec3, radius: Option<
     }
     let half = sweep * 0.5;
     let w = normal.cross(u);
-    let through = centre + u * half.cos() + w * half.sin();
+    let through = centre + u * half.det_cos() + w * half.det_sin();
     Ok([start, through, last])
 }
 

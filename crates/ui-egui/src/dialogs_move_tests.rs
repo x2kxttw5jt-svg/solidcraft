@@ -2,7 +2,7 @@
 //! It follows the move type, because each type uses a different value.
 use cad_geom::det::DetMath;
 use serde_json::json;
-use solidcraft_engine::PickMode;
+use solidcraft_engine::{PickMode, Session};
 
 use super::*;
 use crate::Services;

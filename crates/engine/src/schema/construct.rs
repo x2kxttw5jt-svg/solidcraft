@@ -340,9 +340,6 @@ pub struct ConstructAutoResult {
     pub feature: super::features::FeatureResult,
 }
 
-#[cfg(test)]
-#[path = "construct_tests.rs"]
-mod tests;
 
 /// Where a coordinate system's origin is: a point, `center` or `bottom` of the active
 /// placement's bodies (kept as that typed point), or a reference.

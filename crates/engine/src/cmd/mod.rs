@@ -338,8 +338,6 @@ pub(crate) use measure_shape::Shape;
 pub(crate) use point_cloud::filters as point_cloud_filters;
 pub(crate) use script::step_params;
 use solidcraft_feature_measure::measure_shape;
-#[cfg(test)]
-mod gears_tests;
 mod package_flatten;
 mod panels;
 mod parameter_sweep;

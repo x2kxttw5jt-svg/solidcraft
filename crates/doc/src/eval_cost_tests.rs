@@ -2342,6 +2342,10 @@ fn an_extrude_from_a_construction_plane_extrudes_again_when_any_part_moves() {
         extent: serde_json::from_value(extent).unwrap(),
         operation: Operation::NewBody,
         targets: vec![],
+    profile_body: None,
+    profile_edges: vec![],
+    surface: false,
+    profile_region_flip: false,
     };
     let extrude = doc.add_feature(kind, None).unwrap();
     let mut model = Model::new();
@@ -12297,6 +12301,10 @@ fn cross_component_thin_extrude_recomputes_and_matches_fresh() {
                     whole_curves: false,
                     outline: false,
                 }),
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
+            profile_region_flip: false,
             },
             None,
         )
@@ -13523,7 +13531,18 @@ fn plate_run_through(operation: Operation, y: [f64; 2]) -> Document {
     let plane = PlaneRef::Offset { base: Box::new(PlaneRef::Origin { name: "XY".into() }), distance: "-2 mm".into() };
     let sketch = doc.add_feature(FeatureKind::Sketch { plane, sketch: sk }, Some("Sk")).unwrap();
     let extent: Extent = serde_json::from_value(serde_json::json!({"distance": "1", "direction": "symmetric", "through_all": true})).unwrap();
-    let kind = FeatureKind::Extrude { sketch: SketchId(sketch), profiles: ProfileSel::All, extent, operation, targets: Vec::new(), thin: None };
+    let kind = FeatureKind::Extrude {
+        sketch: SketchId(sketch),
+        profiles: ProfileSel::All,
+        extent,
+        operation,
+        targets: Vec::new(),
+        thin: None,
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
+        profile_region_flip: false,
+    };
     doc.add_feature(kind, Some("Run")).unwrap();
     doc
 }
@@ -14988,7 +15007,13 @@ fn ok_checks_its_previewed_face_offset_without_building_it_again() {
     let mut after = before.clone();
     let offset = after
         .add_feature(
-            FeatureKind::OffsetFace { faces: vec![FacePick(Vec3::new(10.0, 10.0, 20.0))], distance: "5".into(), body: Some("Block".into()) },
+            FeatureKind::OffsetFace {
+                faces: vec![FacePick(Vec3::new(10.0, 10.0, 20.0))],
+                distance: "5".into(),
+                body: Some("Block".into()),
+                face_chain_rule: None,
+                face_chain_between: Vec::new(),
+            },
             Some("Offset top"),
         )
         .unwrap();
@@ -15706,6 +15731,9 @@ fn plate_of_rounded_holes(count: usize) -> Document {
         setbacks: Vec::new(),
         turn: Default::default(),
         tangent_chain: false,
+        edge_chain_rule: None,
+        edge_chain_options: Default::default(),
+        edge_chain_between: Vec::new(),
         edge_radii: Vec::new(),
         overflow: crate::FilletOverflow::RollPast,
     };
@@ -15886,7 +15914,7 @@ fn an_older_patterns_copies_keep_their_names_by_place_for_a_later_pick() {
     // together, the round is made earlier and would be `face:2`, so a design saved on main would
     // pick another face.
     assert_eq!(name, format!("F{pattern}:face:6"), "copy 2's round keeps the name by place main gives it");
-    let unround = FeatureKind::DeleteFace { faces: vec![crate::FacePick(copy3)], body: None, heal: true, grow: false };
+    let unround = FeatureKind::DeleteFace { faces: vec![crate::FacePick(copy3)], body: None, heal: true, grow: false, face_chain_rule: None };
     let unround = doc.add_feature(unround, Some("Unround")).unwrap();
     doc.feature_mut(unround).unwrap().face_names = vec![name.clone()];
     let mut m = Model::new();
@@ -17246,6 +17274,9 @@ fn a_chamfer_of_many_lost_edge_names_looks_each_name_up_a_fixed_number_of_times(
                 flip: false,
                 body: None,
                 tangent_chain: false,
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
             },
             Some("Chamfer1"),
         )

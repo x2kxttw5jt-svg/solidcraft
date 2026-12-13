@@ -2733,6 +2733,9 @@ mod tests {
                 setbacks: Vec::new(),
                 turn: crate::FilletTurn::Auto,
                 tangent_chain: false,
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
                 overflow: crate::FilletOverflow::RollPast,
             },
@@ -2789,6 +2792,9 @@ mod tests {
                 setbacks: Vec::new(),
                 turn: crate::FilletTurn::Auto,
                 tangent_chain: false,
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
                 overflow: crate::FilletOverflow::RollPast,
             },
@@ -2852,6 +2858,9 @@ mod tests {
                 setbacks: Vec::new(),
                 turn: crate::FilletTurn::Auto,
                 tangent_chain: false,
+                edge_chain_rule: None,
+                edge_chain_options: Default::default(),
+                edge_chain_between: Vec::new(),
                 edge_radii: Vec::new(),
                 overflow: crate::FilletOverflow::RollPast,
             },
@@ -2860,7 +2869,7 @@ mod tests {
         .unwrap();
         // The round's middle: its axis runs along x at y = 2, z = 18.
         let on_round = Vec3::new(10.0, 2.0 - std::f64::consts::SQRT_2, 18.0 + std::f64::consts::SQRT_2);
-        doc.add_feature(FeatureKind::DeleteFace { faces: vec![crate::FacePick(on_round)], body: None, heal: true, grow: false }, None).unwrap();
+        doc.add_feature(FeatureKind::DeleteFace { faces: vec![crate::FacePick(on_round)], body: None, heal: true, grow: false, face_chain_rule: None }, None).unwrap();
         let mut model = Model::new();
         model.evaluate(&doc);
         assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
@@ -2926,6 +2935,10 @@ mod tests {
                 extent: serde_json::from_value(json!({"distance": "10"})).unwrap(),
                 operation: Operation::NewBody,
                 targets: Vec::new(),
+            profile_body: None,
+            profile_edges: vec![],
+            surface: false,
+            profile_region_flip: false,
             },
             None,
         )
@@ -3028,7 +3041,7 @@ mod tests {
         block(&mut opened, ["20", "20", "20"]);
         opened
             .add_feature(
-                FeatureKind::DeleteFace { faces: vec![crate::FacePick(Vec3::new(10.0, 10.0, 20.0))], body: None, heal: false, grow: false },
+                FeatureKind::DeleteFace { faces: vec![crate::FacePick(Vec3::new(10.0, 10.0, 20.0))], body: None, heal: false, grow: false, face_chain_rule: None },
                 None,
             )
             .unwrap();
@@ -3303,6 +3316,9 @@ mod tests {
                     setbacks: Vec::new(),
                     turn: crate::FilletTurn::Auto,
                     tangent_chain: false,
+                    edge_chain_rule: None,
+                    edge_chain_options: Default::default(),
+                    edge_chain_between: Vec::new(),
                     edge_radii: Vec::new(),
                     overflow: crate::FilletOverflow::RollPast,
                 },

@@ -387,7 +387,11 @@ mod tests {
     fn an_off_pick_filter_row_is_muted() {
         let mut app = SolveApp::new(Default::default(), Default::default());
         app.ui.pick_off = vec!["faces".into()];
-        let row = pick_filters_row(&app);
+        let row = app
+            .selection_filter_rows(ui_kit::present::selection_filter::Placement::Navigation)
+            .into_iter()
+            .find(|item| item.id == "pick_filters")
+            .unwrap();
         let filter = |id: &str| row.children.iter().find(|item| item.id == format!("filter:{id}")).unwrap();
         assert!(filter("faces").muted && filter("faces").checked == Some(false));
         assert!(["edges", "vertices", "sketch"].iter().all(|id| !filter(id).muted && filter(id).checked == Some(true)));

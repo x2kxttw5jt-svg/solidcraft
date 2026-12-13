@@ -8,6 +8,7 @@
 // The stub build answers without reading the arguments.
 #![cfg_attr(not(feature = "solidcore"), allow(unused_variables))]
 
+use cad_geom::det::DetMath;
 use solidcraft_kernel_api::OpKind;
 use solidcraft_kernel_api::record::{Loop2, Region2, Seg2, Vec2};
 #[cfg(feature = "solidcore")]
@@ -54,7 +55,7 @@ pub fn axis_angle(matrix: &Matrix) -> ([f64; 3], f64) {
     let skew = [m[1][2] - m[2][1], m[2][0] - m[0][2], m[0][1] - m[1][0]];
     let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let cosine = ((m[0][0] + m[1][1] + m[2][2] - 1.0) * 0.5).clamp(-1.0, 1.0);
-    let angle = (len(skew) * 0.5).atan2(cosine);
+    let angle = (len(skew) * 0.5).det_atan2(cosine);
     if cosine > -0.999_999 {
         let l = len(skew);
         return (if l > 0.0 { [skew[0] / l, skew[1] / l, skew[2] / l] } else { [0.0, 0.0, 1.0] }, angle);

@@ -1,5 +1,6 @@
 //! Measuring picked geometry for `inspect.measure` and associative Measure features.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -144,7 +145,7 @@ fn sketch_curve_item(id: &str, curve: SketchCurve) -> Result<Item> {
             let radius = center.dist(a);
             let x = (a - center).normalized().ok_or_else(|| bad("an arc with no radius"))?;
             let y = normal.normalized().ok_or_else(|| bad("the sketch plane has no normal"))?.cross(x);
-            let mut angle = (b - center).dot(y).atan2((b - center).dot(x));
+            let mut angle = (b - center).dot(y).det_atan2((b - center).dot(x));
             if angle <= 0.0 {
                 angle += std::f64::consts::TAU;
             }
@@ -433,7 +434,7 @@ pub fn measure_items(host: &dyn MeasureHost, items: &[Value]) -> Result<Value> {
         }
         if let (Some(da), Some(db)) = (a.dir, b.dir) {
             let cos = da.dot(db);
-            out.insert("angle_deg".into(), json!(cos.clamp(-1.0, 1.0).acos().to_degrees()));
+            out.insert("angle_deg".into(), json!(cos.clamp(-1.0, 1.0).det_acos().to_degrees()));
         }
         out.insert("measure".into(), json!(if c.is_some() { "center" } else { "min" }));
     }
