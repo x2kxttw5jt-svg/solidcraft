@@ -1835,7 +1835,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
             None => (feature_sketch(s, p, cmd)?, None, None, None),
         }
     };
-    let (edge_thin, surface_extrude, profile_edges, profile_body_name) = match edge_model {
+    let (_edge_thin, surface_extrude, profile_edges, profile_body_name) = match edge_model {
         Some((t, surface, edges)) => (t, surface, edges, face_body.as_deref().map(BodyName::from)),
         None => (None, false, Vec::new(), None),
     };

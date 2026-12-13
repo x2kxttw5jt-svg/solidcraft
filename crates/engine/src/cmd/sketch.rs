@@ -495,6 +495,15 @@ pub static COMMANDS: &[CommandSpec] = &[
          Outside editing the sketch's finished curves take the colour and its icon is drawn in it; projected, lost, construction, \
          centreline and locked curves keep the theme's colours. Nothing is evaluated again",
     ),
+    CommandSpec::new("sketch.curve_colour", "Curve Colour", crate::checked!("sketch.curve_colour", curve_colour))
+        .icon("sketch")
+        .in_sketch_part()
+        .contract(&CURVE_COLOUR_CONTRACT)
+        .output(output_schema_for::<CurveColourResult>)
+        .params(
+        "sketch?: id|name (default active); curves: id[]; color?: \"#rrggbb\" | [r,g,b] | null; weight?: number | null; \
+         line_style?: name | null; stroke_weight?: thin|normal|thick|px | null. Per-curve display overrides while editing",
+    ),
     CommandSpec::new("sketch.chain", "Chain", crate::checked!("sketch.chain", chain_cmd)).in_sketch_part().icon("chain")
         .enabled(in_sketch)
         .noundo().read_only()
