@@ -28,6 +28,8 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS: T02 second pass still in progress (2026-12-13 22:30 UTC)
+The T02 agent is still working and hasn't pushed yet. In its own run, the restored engine tests went from 10 failures to 5 (156 passed). The remaining failures include the offset-from-another-CSYS and turned-reference tests, where the offset rotation isn't applied, plus the vertex and mesh-corner tests. It repaired merge-corrupted sources in engine, doc and io, and started a screenshot test for the dimmed filter row. Its builds are slow, about 10 to 15 minutes each. I'll report again when it pushes or finishes.
 ### 2026-12-13 20:35 UTC · T02 · STARTED
 Branch: grok/T02-upstream-sync (fast-forwarding to claude/t02-review @ 50a203850b)
 Second-pass review (grok/tasks dbbcd0fed7): fixing 10 failing restored engine tests, dimmed off filter row drawing (1b), UI test comparison on upstream vs our branch, then re-run checks and DONE.
