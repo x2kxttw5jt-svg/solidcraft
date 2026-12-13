@@ -1707,7 +1707,7 @@ impl Dialog {
                 vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
             "inspect.measure" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
-            "inspect.measure_feature" => Dialog::new(default_measure_feature_kind(), measure_dialog_inputs()),
+            "inspect.measure_feature" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
                     count: "3".into(),
@@ -6591,15 +6591,6 @@ pub(crate) fn default_measure_kind() -> Kind {
         direction_of: Vec::new(),
         of_direction_kind: 0,
     }
-}
-
-/// Measure dialog that creates a timeline Measure feature on OK (`inspect.measure_feature`).
-pub(crate) fn default_measure_feature_kind() -> Kind {
-    let mut kind = default_measure_kind();
-    if let Kind::Measure { save_param, .. } = &mut kind {
-        *save_param = true;
-    }
-    kind
 }
 
 pub(crate) fn measure_dialog_inputs() -> Vec<SelInput> {
