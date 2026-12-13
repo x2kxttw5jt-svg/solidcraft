@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 03:45 UTC · T02 · DONE
+Branch: grok/T02-upstream-sync @ bc3a986188
+Upstream merge integrated: `cargo build -p solidcraft` green, doc/sketch lib tests and engine test check passed, `cargo xtask lists` passed, clippy `-D warnings` passed per crate (combined all-targets and `cargo test -p solidcraft-ui-egui --lib` OOM on this VM during ui-egui test link). Report: `grok/T02-report.md`, logs `grok/check-output.txt`. No `// T02:` drop notes.
+
 ### 2026-12-13 01:33 UTC · T01 · DONE
 Branch: grok/T01-measure-feature-window @ f30f988bbd
 Re-submit after FAIL review: Save as parameter off at open, measure_feature icon, updated test/report. Named tests and clippy passed; `cargo xtask lists` hit the known quarantine line only.
