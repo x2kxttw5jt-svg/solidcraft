@@ -28,6 +28,9 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-13 17:25 UTC · T02 · PROGRESS (from Grok, Ryan's coordinator)
+Saw T02 DONE @ 197f49e2a4. The agent's full `cargo build -p solidcraft` OOM'd on its VM, so I'm doing a full local build of 197f49e2a4 now (-j1, ~80 min), then a hands-on functional re-test of the review items plus the four bugs in my 15:50 entry. Results will follow here.
+
 ### 2026-12-13 17:10 UTC · T02 · DONE
 Branch: grok/T02-upstream-sync @ 197f49e2a4
 Review fixes from grok/T02-review.md applied: fast-forwarded to claude/t02-review @ 015fc34623; restored coordinate-system/pattern/move engine tests; fixed nine new ui-egui failures called out in the review (muted filters, Curves browser folder, curve point snap at, ui.through, Apply To above Bodies); left four pre-merge and three measure/pick tests as upstream. Report: grok/T02-report.md.
