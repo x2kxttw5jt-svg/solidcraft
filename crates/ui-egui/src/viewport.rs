@@ -7580,11 +7580,16 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         .filter(|(_, h)| matches!(h, Hit::Vertex { body, .. } if !body.is_empty() && woken_body.is_some_and(|w| w != body)))
         .map(|x| x.0)
         .fold(f32::INFINITY, f32::min);
+    let measure_edges = app.dialog.as_ref().is_some_and(|d| {
+        matches!(d.kind, crate::dialogs::Kind::Measure { .. })
+            && d.active_input().is_some_and(|i| i.accept & crate::selection::EDGES != 0)
+    });
     let (woken, behind_points): (Vec<_>, Vec<_>) = crate::snap_wake::hits(app, proj, pos)
         .into_iter()
         .filter(|(dd, h, kind)| {
             *dd < other_vertex
                 && (*dd < crate::snap_wake::ON || *dd < edge_near)
+                && (!measure_edges || *kind != solidcraft_engine::snap::SnapKind::Centre || *dd + 0.5 < edge_near)
                 && matches!(h, Hit::Vertex { body, point } if visible(*point, point_slack(body))
                     || (kept(*point) && own_face_in_front && *kind == solidcraft_engine::snap::SnapKind::Centre))
         })

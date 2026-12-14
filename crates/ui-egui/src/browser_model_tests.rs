@@ -1230,3 +1230,20 @@ fn standalone_curves_are_listed_in_the_curves_folder_not_construction() {
     h.app.run("browser.visibility", json!({"folder": "curves", "visible": true})).unwrap();
     assert!(h.app.session.construction_visible("Up"));
 }
+
+#[test]
+fn double_click_on_a_model_curve_in_the_curves_folder_opens_its_editor_not_sketch_edit() {
+    let mut h = Harness::new();
+    h.app.run("curve.line", json!({"start": {"point": [0, 0, 0]}, "end": {"point": [0, 0, 20]}, "name": "Up"})).unwrap();
+    let id = h.app.session.doc.find_feature("Up").unwrap().id;
+    super::prepare_model(&mut h.app);
+    h.step(&json!({"click": {"browser": "Up"}, "double": true})).unwrap();
+    h.frames(2);
+    let status = h.app.status.as_ref().map(|(_, m, _)| m.as_str()).unwrap_or("");
+    assert!(!status.contains("not a sketch"), "{status}");
+    assert!(
+        h.app.dialog.as_ref().is_some_and(|d| d.editing.is_some_and(|(fid, _)| fid == id)),
+        "expected the curve editor: {:?}",
+        h.app.dialog.as_ref().map(|d| d.editing)
+    );
+}

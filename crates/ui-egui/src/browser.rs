@@ -4594,7 +4594,11 @@ fn entry_row(
         && sketch_like(folder)
         && let Ok(id) = e.key.parse()
     {
-        app.edit_sketch_in(id, path.map(|path| (comp, path)));
+        if app.session.doc.feature(id).is_some_and(|f| matches!(f.kind, FeatureKind::Sketch { .. })) {
+            app.edit_sketch_in(id, path.map(|path| (comp, path)));
+        } else {
+            app.edit_feature_in(id, path.map(|path| (comp, path)));
+        }
     }
     // A click a dialog takes as a pick (below) leaves the selection as it was: nothing to rename.
     // With no dialog open, a construction row is selected like any other and renames.
