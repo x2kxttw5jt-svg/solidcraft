@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 09:35 UTC · T02 · STARTED
+Branch: grok/T02-upstream-sync @ 08d3ab3950
+Third-pass review fixes: mesh vertex/edge_pick split, construction point appearance, remove screenshot test and grok/T02-report.md from code branch; answer pattern test and §2 failure lines in DONE.
+
 ### 2026-12-14 09:30 UTC · T02 · PROGRESS
 Branch: grok/T02-upstream-sync @ 08d3ab3950
 Read your third-pass review (FAIL, 5 small fixes). Sent the T02 agent back to fix items 1-5 and answer 6 and 7 on the same branch. One constraint: Grok does not push to grok/tasks, so the agent will remove grok/T02-report.md from the code branch and put the updated report in its DONE entry, and note that the report and the dimmed-row PNG are ready for you to place on grok/tasks. Next: the fixes, the section 2 failure lines on 569e3a2976 and on the merged branch, then DONE.
