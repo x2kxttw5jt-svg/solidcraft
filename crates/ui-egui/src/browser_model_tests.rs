@@ -1239,7 +1239,7 @@ fn double_click_on_a_model_curve_in_the_curves_folder_opens_its_editor_not_sketc
     super::prepare_model(&mut h.app);
     h.step(&json!({"click": {"browser": "Up"}, "double": true})).unwrap();
     h.frames(2);
-    let status = h.app.status.as_ref().map(|(_, m, _)| m.as_str()).unwrap_or("");
+    let status = h.app.status.as_ref().map(|(m, _, _)| m.as_str()).unwrap_or("");
     assert!(!status.contains("not a sketch"), "{status}");
     assert!(
         h.app.dialog.as_ref().is_some_and(|d| d.editing.is_some_and(|(fid, _)| fid == id)),

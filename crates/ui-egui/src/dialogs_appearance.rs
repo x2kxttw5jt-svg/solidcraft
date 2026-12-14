@@ -1238,7 +1238,7 @@ mod tests {
 
     #[test]
     fn curve_colour_command_opens_the_appearance_dialog_for_curves() {
-        let mut h = Harness::new();
+        let mut h = crate::scenario::Harness::new();
         h.app
             .run(
                 "curve.line",
@@ -1252,7 +1252,7 @@ mod tests {
         h.app.run("select.set", json!({"items": [{"type": "model_curve", "name": "Path"}]})).unwrap();
         h.app.start("curve.set_color");
         let d = h.app.dialog.as_ref().expect("Appearance opens, not Create Sketch");
-        assert!(matches!(d.kind, Kind::Appearance(k) if k.curves));
+        assert!(matches!(&d.kind, Kind::Appearance(k) if k.curves));
     }
 
     #[test]
