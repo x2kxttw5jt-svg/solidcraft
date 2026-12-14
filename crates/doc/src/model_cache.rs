@@ -307,6 +307,32 @@ fn neg_zero_positions<T: serde::Serialize>(value: &T) -> Option<Vec<usize>> {
     Some(visitor.neg_zeros)
 }
 
+/// A state's Measure parameter values as a record: each name's number and its powers of length,
+/// angle and mass, `{"thickness": [20.0, 1, 0, 0]}`.
+fn measure_values(values: &BTreeMap<String, Value>) -> Json {
+    Json::Object(values.iter().map(|(name, v)| (name.clone(), json!([v.v, v.len, v.ang, v.mass]))).collect())
+}
+
+/// The values [`measure_values`] wrote. The file is hostile: anything else is refused, and the
+/// design is then evaluated again.
+fn read_measure_values(record: &Json) -> Result<BTreeMap<String, Value>> {
+    let refuse = || bad("saved model: measure values");
+    let map = record.as_object().ok_or_else(refuse)?;
+    if map.len() > MAX_ITEMS {
+        return Err(refuse());
+    }
+    let power = |p: &Json| p.as_i64().and_then(|p| i8::try_from(p).ok()).ok_or_else(refuse);
+    map.iter()
+        .map(|(name, v)| match v.as_array().map(Vec::as_slice) {
+            Some([x, len, ang, mass]) => {
+                let x = x.as_f64().filter(|x| x.is_finite()).ok_or_else(refuse)?;
+                Ok((name.clone(), Value { v: x, len: power(len)?, ang: power(ang)?, mass: power(mass)? }))
+            }
+            _ => Err(refuse()),
+        })
+        .collect()
+}
+
 fn hex(v: u64) -> String {
     format!("{v:016x}")
 }
@@ -823,6 +849,11 @@ impl Writer {
         // `model.threads` lists it after the design is opened again (#26387).
         if !st.modelled_threads.is_empty() {
             r["modelled_threads"] = serde_json::to_value(&st.modelled_threads).ok()?;
+        }
+        // A Measure feature's value is a parameter other features and the parameter list read:
+        // keep it, or a design opened from its saved model has the parameter with no value.
+        if !st.measure_params.is_empty() {
+            r["measure_params"] = measure_values(&st.measure_params);
         }
         self.states.push(r);
         self.state_index.insert(id, self.states.len() - 1);
@@ -1489,8 +1520,13 @@ impl SavedModel {
                 // A Tab and Slot's report is for the evaluation that made it too.
                 tab_slots: BTreeMap::new(),
                 mating: BTreeMap::new(),
-                measure_params: BTreeMap::new(),
-                // Not kept either: a saved model's states carry no lineage, so the check of a
+                // Older saved models have none: their Measure parameters read no value until the
+                // design is evaluated again.
+                measure_params: match s.get("measure_params") {
+                    Some(v) => read_measure_values(v)?,
+                    None => BTreeMap::new(),
+                },
+                // Not kept: a saved model's states carry no lineage, so the check of a
                 // legacy split's picks (`lineage::legacy_picks_digest`) finds no pieces in them
                 // and takes them as the design's evaluation they were saved as.
                 legacy_picks: BTreeMap::new(),

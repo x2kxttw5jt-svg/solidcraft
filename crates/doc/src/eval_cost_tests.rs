@@ -6560,6 +6560,33 @@ fn a_heal_that_ends_after_the_preference_turned_off_leaves_no_healed_note() {
 /// keeps the cache, and turning off the heal preference or re-evaluating the import itself drops
 /// the digest cleanly.
 #[test]
+fn a_measure_features_value_is_kept_in_the_saved_model() {
+    // A design opened from its saved model reads a Measure parameter's value at once, before
+    // anything is evaluated again.
+    let mut doc = Document::new("measure cache");
+    let id = doc
+        .add_feature(
+            FeatureKind::Measure {
+                items: vec![construct::GeoRef::Point { p: Vec3::ZERO }, construct::GeoRef::Point { p: Vec3::new(0.0, 0.0, 20.0) }],
+                quantity: measure_feature::MeasureQuantity::Distance,
+                between: Default::default(),
+                direction: None,
+            },
+            None,
+        )
+        .unwrap();
+    doc.features.iter_mut().find(|f| f.id == id).unwrap().param_names = vec!["gap".into()];
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let gap = |m: &Model| m.state().driven_params().get("gap").copied();
+    assert_eq!(gap(&model), Some(expr::Value::length(20.0)), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
+    let saved = model.saved_if_checked(&doc).expect("the model is saved");
+    let adopted = Model::adopt(&doc, &saved).expect("the saved model is read back");
+    assert!(adopted.is_current(&doc));
+    assert_eq!(gap(&adopted), Some(expr::Value::length(20.0)));
+}
+
+#[test]
 fn a_healed_import_keeps_its_model_cache_across_save_and_open() {
     let _on = kernel::heal_preference_for_tests(true);
     let mut doc = placed_imports(1);
