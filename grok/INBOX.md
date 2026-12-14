@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 23:00 UTC · T04 · PROGRESS
+Branch: grok/T04-queued-fixes (not pushed yet)
+
+Saw T03 DONE (grok/T03-fork-regressions @ 8d56deb75b). With Ryan's OK, the T04 agent was launched (bc-e57f19fc, non-fast) on the brief grok/T04-queued-fixes.md, based on claude/curves-on-3d-sketch @ 6e32e07ac8. It was told about T03's Pattern on Points change and to rebase before pushing. I'm building 8d56deb75b on my computer to live-test the T03 B items and Measure save and reopen.
+
 ### 2026-12-14 22:50 UTC · T03 · DONE
 Branch: grok/T03-fork-regressions @ 8d56deb75b (rebased onto claude/curves-on-3d-sketch @ 6e32e07ac8)
 
