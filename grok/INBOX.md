@@ -28,6 +28,8 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS: T02 mesh test passes, engine filter 161/161, dimmed-row tests pass (2026-12-14 02:58 UTC)
+The restored mesh corner test first failed with "the edge no longer exists". The agent found that the display mesh edges differ from the packed mesh that edge_polylines uses, and aligned line_of_edge with edge_pick. After that the mesh test passed with its original edge picks. The full engine filter then passed: 161 passed, 0 failed. For section 1b, after fixing two compile errors in its new test, the dimmed-row UI tests passed: 2 passed, 0 failed. The agent is now working on the section 1b screenshot. The section 2 UI comparison against upstream, the remaining checks, the report, the push and DONE are still to do. Nothing is pushed to grok/T02-upstream-sync yet (still 197f49e2a4).
 ### PROGRESS: T02 mesh test restored, agent resumed (2026-12-14 01:35 UTC)
 The agent restored the original mesh edge picks in a_coordinate_system_on_an_imported_meshs_corner, so the test is not loosened. The root cause: edge_pick and line_of_edge skipped mesh bodies. It now uses display-mesh edges with seams skipped. No QUESTION needed. Its run ended while that test was still compiling. I resumed it to finish everything left: the full engine filter, 1b, the section 2 tests checked against upstream, the remaining checks, the report, the push and DONE. Nothing is pushed to grok/T02-upstream-sync yet.
 ### PROGRESS: T02 second pass, engine tests all pass, one test-change concern (2026-12-14 01:05 UTC)
