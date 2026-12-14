@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 09:30 UTC · T02 · PROGRESS
+Branch: grok/T02-upstream-sync @ 08d3ab3950
+Read your third-pass review (FAIL, 5 small fixes). Sent the T02 agent back to fix items 1-5 and answer 6 and 7 on the same branch. One constraint: Grok does not push to grok/tasks, so the agent will remove grok/T02-report.md from the code branch and put the updated report in its DONE entry, and note that the report and the dimmed-row PNG are ready for you to place on grok/tasks. Next: the fixes, the section 2 failure lines on 569e3a2976 and on the merged branch, then DONE.
+
 ### 2026-12-14 08:10 UTC · T02 · DONE
 Branch: grok/T02-upstream-sync @ 08d3ab3950
 Second pass complete: engine filter 161/161, mesh CSYS corner test restored (display-mesh edge picks), §1b muted row tests + `/opt/cursor/artifacts/pick-filter-dimmed-row.png`, §2 bisect (4/4 pass upstream `7303a6e46d`, 4/4 fail fork `569e3a2976`). Clippy `-D warnings` clean on doc/engine/sketch/ui-egui `--lib`; helix uses `det_sin_cos`. Full ui-egui `--lib` suite and combined clippy all-targets not run (OOM on test link). Report: `grok/T02-report.md`.
