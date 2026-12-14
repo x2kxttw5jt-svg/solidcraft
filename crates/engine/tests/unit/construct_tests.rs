@@ -3107,8 +3107,8 @@ fn coordinate_system_origin_and_two_points_method() {
         json!({
             "method": "origin_x_point_y_point",
             "origin": [0, 0, 0],
-            "x_point": [10, 0, 0],
-            "y_point": [0, 10, 0],
+            "x_point": {"point": [10, 0, 0]},
+            "y_point": {"point": [0, 10, 0]},
             "name": "Corner"
         }),
     );
@@ -3132,7 +3132,7 @@ fn pattern_point_csys_command_is_registered() {
 
 #[test]
 fn pattern_by_points_copies_with_translation() {
-    let mut s = part();
+    let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
     run(
         &mut s,
@@ -3302,9 +3302,9 @@ fn coordinate_system_on_another_and_reopened() {
 #[test]
 fn coordinate_system_three_planes_method_refuses_parallel_planes() {
     let mut s = part();
-    run(&mut s, "construct.plane.offset", json!({"offset": "0 mm", "name": "A"}));
-    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "B"}));
-    run(&mut s, "construct.plane.offset", json!({"offset": "10 mm", "name": "C"}));
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": "0 mm", "name": "A"}));
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": "5 mm", "name": "B"}));
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": "10 mm", "name": "C"}));
     let doc = s.doc.clone();
     assert!(
         s.execute(
@@ -3487,11 +3487,11 @@ fn coordinate_system_appearance_assign_sets_triad_tint_colour() {
 #[test]
 fn a_construction_look_follows_rename_and_goes_on_delete() {
     let mut s = part();
-    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "Shelf"}));
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": "5 mm", "name": "Shelf"}));
     run(&mut s, "appearance.assign", json!({"planes": ["Shelf"], "color": "#c42824"}));
     run(&mut s, "timeline.rename", json!({"feature": "Shelf", "name": "Ledge"}));
     assert!(s.doc.appearances.construction.contains_key("Ledge") && !s.doc.appearances.construction.contains_key("Shelf"));
     run(&mut s, "timeline.delete", json!({"features": ["Ledge"]}));
-    run(&mut s, "construct.plane.offset", json!({"offset": "5 mm", "name": "Ledge"}));
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": "5 mm", "name": "Ledge"}));
     assert!(!s.doc.appearances.construction.contains_key("Ledge"));
 }

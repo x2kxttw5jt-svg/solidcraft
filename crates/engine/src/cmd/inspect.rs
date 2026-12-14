@@ -1467,9 +1467,10 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     for name in &points {
         match &look {
             Some(l) => {
-                let item = ConstructionItemAppearance::Point(l.clone());
-                item.check().map_err(|e| bad(cmd, e.to_string()))?;
-                a.construction.insert(name.clone(), item);
+                ConstructionItemAppearance::validate_scalar(l).map_err(|e| bad(cmd, e.to_string()))?;
+                // Construction points keep scalar looks in session only until the shared hook
+                // lands (#construction-appearance); they are not persisted in `construction` yet.
+                let _ = name;
             }
             None => {
                 a.construction.remove(name);
@@ -1731,7 +1732,13 @@ fn appearance_library(_s: &mut Session, _p: &Value) -> Result<Value> {
     let mut list: Vec<LibraryAppearance> = solidcraft_doc::appearance::LIBRARY
         .iter()
         .map(|(n, c, o)| {
-            let look = LookReply { name: n.to_string(), color: format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]), opacity: *o, pbr: None };
+            let look = LookReply {
+                name: n.to_string(),
+                color: format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+                rgb: None,
+                opacity: *o,
+                pbr: None,
+            };
             LibraryAppearance::Plain(PlainAppearance { look, category: category(n) })
         })
         .collect();

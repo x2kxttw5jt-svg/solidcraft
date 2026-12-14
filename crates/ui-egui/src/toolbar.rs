@@ -4070,6 +4070,22 @@ mod header_report_tests {
         let row = |id: &str| items.iter().find(|item| item.id == format!("selection_filter:{id}")).unwrap();
         assert!(row("edges").muted && row("edges").checked == Some(false));
         assert!(!row("faces").muted && row("faces").checked == Some(true));
+        let harness = crate::scenario::Harness::new();
+        let off_label = row("edges").label.clone();
+        let on_label = row("faces").label.clone();
+        let mut output = harness.ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui_kit::Menu::items(ui, egui::Id::unique("ribbon-selection-filter-dim"), &items, false);
+        });
+        output.textures_delta.clear();
+        let ink = |label: &str| {
+            output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => text.galley.job.sections.first().map(|s| s.format.color),
+                _ => None,
+            })
+        };
+        let t = solidcraft_theme::Tokens::get();
+        assert_eq!(ink(&off_label), Some(t.form_dim), "off filter label ink");
+        assert_eq!(ink(&on_label), Some(t.form_ink), "on filter label ink");
     }
 
     #[test]

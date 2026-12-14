@@ -274,7 +274,7 @@ pub(crate) fn resolve(app: &SolveApp, v: &Value) -> Option<Vec3> {
     solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g)
         .ok()
         .filter(|p| p.is_finite())
-        .or_else(|| match &g {
+        .or(match &g {
             GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
             _ => None,
         })
@@ -341,7 +341,7 @@ pub(crate) fn describe(app: &SolveApp, v: &Value) -> Option<Shown> {
     let at = solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g)
         .ok()
         .filter(|p| p.is_finite())
-        .or_else(|| match &g {
+        .or(match &g {
             GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
             _ => None,
         });

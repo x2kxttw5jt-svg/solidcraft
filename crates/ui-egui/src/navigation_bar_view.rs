@@ -395,6 +395,23 @@ mod tests {
         let filter = |id: &str| row.children.iter().find(|item| item.id == format!("filter:{id}")).unwrap();
         assert!(filter("faces").muted && filter("faces").checked == Some(false));
         assert!(["edges", "vertices", "sketch"].iter().all(|id| !filter(id).muted && filter(id).checked == Some(true)));
+        let harness = crate::scenario::Harness::new();
+        let off = filter("faces").label.clone();
+        let on = filter("edges").label.clone();
+        let menu_rows: Vec<_> = row.children.iter().filter(|item| item.id.starts_with("filter:")).cloned().collect();
+        let mut output = harness.ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui_kit::Menu::items(ui, egui::Id::unique("nav-pick-filters-dim"), &menu_rows, false);
+        });
+        output.textures_delta.clear();
+        let ink = |label: &str| {
+            output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => text.galley.job.sections.first().map(|s| s.format.color),
+                _ => None,
+            })
+        };
+        let t = solidcraft_theme::Tokens::get();
+        assert_eq!(ink(&off), Some(t.form_dim));
+        assert_eq!(ink(&on), Some(t.form_ink));
     }
 
     #[test]

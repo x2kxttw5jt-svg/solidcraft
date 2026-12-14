@@ -282,10 +282,11 @@ fn eval_lengths(ctx: &Ctx, p: &PointExpr) -> Result<Vec3> {
 }
 
 fn eval_angles(ctx: &Ctx, p: &PointExpr) -> Result<Vec3> {
+    // Typed offsets are in degrees; the expression evaluator works in radians.
     Ok(Vec3::new(
-        crate::eval::val(ctx.vals, &p[0], Kind::Angle)?,
-        crate::eval::val(ctx.vals, &p[1], Kind::Angle)?,
-        crate::eval::val(ctx.vals, &p[2], Kind::Angle)?,
+        crate::eval::val(ctx.vals, &p[0], Kind::Angle)?.to_degrees(),
+        crate::eval::val(ctx.vals, &p[1], Kind::Angle)?.to_degrees(),
+        crate::eval::val(ctx.vals, &p[2], Kind::Angle)?.to_degrees(),
     ))
 }
 
@@ -407,9 +408,13 @@ fn frame_from_x_y_origin(o: Vec3, xv: Vec3, yv: Vec3, y_label: &str) -> Result<(
 }
 
 fn axis_dir(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
-    construct::line(ctx, g)
-        .and_then(|(a, b)| unit(b - a).ok_or_else(|| invalid("axis has no length")))
-        .or_else(|_| construct::plane(ctx, g).and_then(|p| unit(p.normal()).ok_or_else(|| invalid("plane has no normal"))))
+    let dir = match g {
+        GeoRef::Edge { .. } | GeoRef::Face { .. } => construct::model_axis(ctx.st, g).map(|(_, d)| d)?,
+        _ => construct::line(ctx, g)
+            .and_then(|(a, b)| unit(b - a).ok_or_else(|| invalid("axis has no length")))
+            .or_else(|_| construct::plane(ctx, g).and_then(|p| unit(p.normal()).ok_or_else(|| invalid("plane has no normal"))))?,
+    };
+    Ok(construct::canonical_dir(dir))
 }
 
 fn dir_ref(ctx: &Ctx, r: &Option<GeoRef>, typed: &Option<Dir>, flip: bool, what: &str) -> Result<Vec3> {
@@ -530,6 +535,19 @@ mod tests {
 
     /// The offset moves along the reference's axes and turns right-handed about them, a turned
     /// reference included.
+    #[test]
+    fn an_offset_csys_method_reads_rotate() {
+        let v = serde_json::json!({
+            "method": "offset_csys",
+            "reference": "Base",
+            "translate": ["0", "20 mm", "0"],
+            "rotate": ["0", "0", "90 deg"],
+        });
+        let m: CsysMethod = serde_json::from_value(v).unwrap();
+        let CsysMethod::OffsetCsys { offset, .. } = m else { panic!("expected offset csys") };
+        assert_eq!(offset.rotate[2].as_str(), "90 deg");
+    }
+
     #[test]
     fn an_offset_moves_then_turns_in_the_reference() {
         let world = (Vec3::ZERO, Vec3::X, Vec3::Y);

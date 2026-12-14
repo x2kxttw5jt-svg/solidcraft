@@ -630,14 +630,32 @@ fn edge_pick<'a>(st: &'a ModelState, at: Vec3, name: &Option<String>) -> Result<
     if let Some(n) = name {
         // Bodies one feature made share edge names (a frame's members): the named edge nearest the pick.
         let pick = at;
-        at = bodies(st)
+        at = st
+            .bodies
+            .iter()
             .filter_map(|b| crate::naming::find_edge(b, n, pick).ok())
             .min_by(|p, q| p.dist(pick).total_cmp(&q.dist(pick)))
             .ok_or_else(|| DocError::reselect(n.as_str()))?;
     }
     let mut best: Option<(f64, &ModelBody, usize, Vec<Vec3>)> = None;
-    for b in bodies(st) {
+    for b in st.bodies.iter() {
         let tol = (b.body.size() * 1e-3).max(1e-3);
+        if b.body.is_mesh() {
+            let m = b.mesh();
+            for (i, points) in m.edges.iter().enumerate() {
+                if m.seams.get(i).copied().unwrap_or(false) {
+                    continue;
+                }
+                if points.len() < 2 {
+                    continue;
+                }
+                let d = points.windows(2).map(|w| at.dist_to_segment(w[0], w[1])).fold(f64::MAX, f64::min);
+                if best.as_ref().is_none_or(|(bd, ..)| d < *bd) {
+                    best = Some((d, b, i, points.clone()));
+                }
+            }
+            continue;
+        }
         let Ok(edges) = b.body.edge_polylines(tol) else { continue };
         for (i, points) in edges.into_iter().enumerate() {
             let d = points.windows(2).map(|w| at.dist_to_segment(w[0], w[1])).fold(f64::MAX, f64::min);
@@ -914,13 +932,45 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
                 return Ok(v);
             }
             let mut best: Option<(f64, Vec3)> = None;
-            for b in bodies(ctx.st) {
+            for b in ctx.st.bodies.iter() {
                 let tol = (b.body.size() * 1e-3).max(1e-3);
                 let Ok(ends) = b.body.edge_ends(tol) else { continue };
                 for v in ends.into_iter().flatten() {
                     let d = v.dist(*at);
                     if best.is_none_or(|(bd, _)| d < bd) {
                         best = Some((d, v));
+                    }
+                }
+                let reach = (b.body.size() * 1e-3).max(1e-6);
+                for vi in 0..b.body.vertex_count() {
+                    let Some(vp) = b.body.vertex_point(vi) else { continue };
+                    let d = vp.dist(*at);
+                    if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                        best = Some((d, vp));
+                    }
+                }
+            }
+            if best.is_none() {
+                for b in ctx.st.bodies.iter() {
+                    if !b.body.is_mesh() {
+                        continue;
+                    }
+                    let bb = b.body.outline_bounds();
+                    let reach = (b.body.size() * 1e-3).max(1e-3);
+                    for c in [
+                        Vec3::new(bb.min.x, bb.min.y, bb.min.z),
+                        Vec3::new(bb.max.x, bb.min.y, bb.min.z),
+                        Vec3::new(bb.min.x, bb.max.y, bb.min.z),
+                        Vec3::new(bb.max.x, bb.max.y, bb.min.z),
+                        Vec3::new(bb.min.x, bb.min.y, bb.max.z),
+                        Vec3::new(bb.max.x, bb.min.y, bb.max.z),
+                        Vec3::new(bb.min.x, bb.max.y, bb.max.z),
+                        Vec3::new(bb.max.x, bb.max.y, bb.max.z),
+                    ] {
+                        let d = c.dist(*at);
+                        if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                            best = Some((d, c));
+                        }
                     }
                 }
             }
@@ -1165,6 +1215,20 @@ pub(crate) fn scale_point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
 /// An edge of the model as a line: along a straight edge, or through the centre of a circular
 /// edge along its normal. The edge's curve decides which.
 fn line_of_edge(body: &ModelBody, index: usize) -> Result<(Vec3, Vec3)> {
+    if body.body.is_mesh() {
+        // The same display mesh [`edge_pick`] indexes; the packed mesh on [`Body`] can differ.
+        let mesh = body.mesh();
+        let pts = mesh
+            .edges
+            .get(index)
+            .filter(|p| p.len() >= 2)
+            .ok_or_else(|| bad("the edge no longer exists"))?;
+        let end = *pts.last().ok_or_else(|| bad("the edge no longer exists"))?;
+        return kernel::datum::line_through_points(pts[0], end).map_err(|e| match e {
+            kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad("the edge has no length"),
+            other => DocError::from(other),
+        });
+    }
     match kernel::datum::edge_line(&body.body, index) {
         Err(kernel::KernelError::Datum(DatumRefusal::NotStraight { .. })) => {
             kernel::datum::edge_circle(&body.body, index).map(|(c, axis, _)| (c, axis)).map_err(|e| worded(Asked::ModelLine, e))
@@ -1176,7 +1240,14 @@ fn line_of_edge(body: &ModelBody, index: usize) -> Result<(Vec3, Vec3)> {
 fn model_line(st: &ModelState, g: &GeoRef) -> Result<(Vec3, Vec3)> {
     match g {
         GeoRef::Edge { at, name } => {
-            let (b, i, _) = edge_pick(st, *at, name)?;
+            let (b, i, pts) = edge_pick(st, *at, name)?;
+            if b.body.is_mesh() {
+                let end = *pts.last().ok_or_else(|| bad("the edge no longer exists"))?;
+                return kernel::datum::line_through_points(pts[0], end).map_err(|e| match e {
+                    kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad("the edge has no length"),
+                    other => DocError::from(other),
+                });
+            }
             line_of_edge(b, i)
         }
         GeoRef::Face { at, name } => {
@@ -1689,7 +1760,8 @@ fn model_curve_helix_ends(ctx: &Ctx, feature: u64) -> Option<Result<[(Vec3, Vec3
     let y_ref = geom.axis.cross(geom.x_ref);
     let at = |t: f64| -> Result<(Vec3, Vec3)> {
         let theta = turn * t;
-        let d = (geom.x_ref * -theta.sin() + y_ref * theta.cos()) * (geom.radius * turn) + geom.axis * geom.height;
+        let (s, c) = theta.det_sin_cos();
+        let d = (geom.x_ref * -s + y_ref * c) * (geom.radius * turn) + geom.axis * geom.height;
         Ok((geom.point_at(t), d.normalized().ok_or_else(|| bad("the curve has no length"))?))
     };
     Some(at(0.0).and_then(|start| Ok([start, at(1.0)?])))

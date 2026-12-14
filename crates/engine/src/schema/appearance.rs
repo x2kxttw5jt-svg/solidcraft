@@ -9,7 +9,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
-use solidcraft_doc::appearance::Look;
+use solidcraft_doc::appearance::{Look, CUSTOM};
 use solidcraft_doc::pbr_appearance::PbrParameters;
 
 use super::check::whole;
@@ -237,6 +237,9 @@ pub struct LookReply {
     pub name: String,
     /// `"#rrggbb"`.
     pub color: String,
+    /// sRGB components 0–255, when the look is a plain colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgb: Option<[u8; 3]>,
     /// 0 (clear) to 1 (opaque).
     pub opacity: f64,
     /// Its opaque PBR response, when it has one.
@@ -246,7 +249,8 @@ pub struct LookReply {
 
 impl From<&Look> for LookReply {
     fn from(l: &Look) -> Self {
-        LookReply { name: l.name.clone(), color: l.hex(), opacity: l.opacity, pbr: l.pbr.map(PbrReply::from) }
+        let rgb = (l.name == CUSTOM).then_some(l.color);
+        LookReply { name: l.name.clone(), color: l.hex(), rgb, opacity: l.opacity, pbr: l.pbr.map(PbrReply::from) }
     }
 }
 

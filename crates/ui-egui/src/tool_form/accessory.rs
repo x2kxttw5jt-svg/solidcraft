@@ -1,4 +1,5 @@
 //! Shared controls for editable lists and parameter validation.
+use cad_geom::det::DetMath;
 use super::{Accessory, render};
 use crate::ui_kit as kit;
 
@@ -424,7 +425,7 @@ fn curve_sample(ui: &mut egui::Ui, height: f32, look: CurveSample<'_>) {
     const STEPS: usize = 48;
     let at = |k: usize| {
         let u = k as f32 / STEPS as f32;
-        egui::pos2(left + (right - left) * u, mid - swing * (u * std::f32::consts::TAU).sin() * 0.6)
+        egui::pos2(left + (right - left) * u, mid - swing * (u * std::f32::consts::TAU).det_sin() * 0.6)
     };
     let path: Vec<egui::Pos2> = (0..=STEPS).map(at).collect();
     let stroke = egui::Stroke::new(width, colour);
