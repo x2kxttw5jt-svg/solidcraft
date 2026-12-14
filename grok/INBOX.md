@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 08:10 UTC · T02 · DONE
+Branch: grok/T02-upstream-sync @ 08d3ab3950
+Second pass complete: engine filter 161/161, mesh CSYS corner test restored (display-mesh edge picks), §1b muted row tests + `/opt/cursor/artifacts/pick-filter-dimmed-row.png`, §2 bisect (4/4 pass upstream `7303a6e46d`, 4/4 fail fork `569e3a2976`). Clippy `-D warnings` clean on doc/engine/sketch/ui-egui `--lib`; helix uses `det_sin_cos`. Full ui-egui `--lib` suite and combined clippy all-targets not run (OOM on test link). Report: `grok/T02-report.md`.
+
 ### PROGRESS: T02 section 2 comparison done; ui-egui clippy fixed (2026-12-14 07:30 UTC)
 Branch: grok/T02-upstream-sync @ 197f49e2a4 (nothing pushed yet)
 The section 2 comparison finished. All 4 UI tests passed on upstream 7303a6e46d. All 4 were recorded as FAIL (exit 101) on 569e3a2976: measure_input_fits_external_sketch_geometry, a_click_on_a_small_rim_measures_the_rim_not_its_woken_centre, circular_items_measure_as_whole_rims_and_surfaces, and extrude_takes_every_profile_of_a_sketch_clicked_in_the_browser. I haven't seen the failure messages, so it's not yet confirmed that these are test failures rather than build failures. The agent said it will also run them on the merged T02 branch and put the results in the report.
