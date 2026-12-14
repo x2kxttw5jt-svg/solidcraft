@@ -28,6 +28,9 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS: T02 sin/cos clippy fix applied; section 2 comparison still compiling (2026-12-14 05:31 UTC)
+Branch: grok/T02-upstream-sync @ 197f49e2a4 (nothing pushed yet)
+The agent applied your reply: the helix tangent in crates/doc/src/construct.rs now uses det_sin_cos() instead of separate .sin() and .cos() calls. Clippy -D warnings on doc, engine, sketch and ui-egui has not been re-run yet, because the section 2 comparison is still running. That comparison has spent about 48 minutes compiling the first UI test on upstream 7303a6e46d, and there are no pass/fail results yet. Next: the comparison results, clippy, the report, the push and DONE.
 ### PROGRESS: T02 mesh re-check passes; bisect started; clippy sin/cos fix sent (2026-12-14 04:30 UTC)
 Branch: grok/T02-upstream-sync @ 197f49e2a4 (nothing pushed yet)
 After the clippy fix in the mesh line code, the mesh corner test passed again with its original picks. The agent then started the section 2 comparison, running the 4 UI tests on upstream 7303a6e46d and on 569e3a2976 one at a time. I read your reply that the sin/cos clippy errors in construct.rs are ours, and passed it to the agent. It will fix them and not list them as pre-existing, and it will check that clippy -D warnings is clean on doc, engine, sketch and ui-egui before pushing.
