@@ -28,6 +28,17 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 22:50 UTC · T03 · DONE
+Branch: grok/T03-fork-regressions @ 8d56deb75b (rebased onto claude/curves-on-3d-sketch @ 6e32e07ac8)
+
+**A (fork UI tests)** — all four pass (`--profile ci` ui-egui lib): `measure_input_fits_external_sketch_geometry` (optional Measure direction rows no longer steal focus from primary picks; `ExternalSketchCurve` works); `a_click_on_a_small_rim_measures_the_rim_not_its_woken_centre` (Measure + edges: body edges before woken centres in `pick_hits`); `circular_items_measure_as_whole_rims_and_surfaces` (Measure toggle uses `measurement_selection` identity); `extrude_takes_every_profile_of_a_sketch_clicked_in_the_browser` (`pick_sketch` forces profile input active when filling from browser).
+
+**B (app faults + regressions)** — curve Curves-folder double-click/`ModelCurve` → `edit_feature_in` (not `edit_sketch_in`); Pattern by points `construct_ref` for `Sel::Feature` coordinate systems; Curve Color → `dialogs_appearance::start` for `curve.set_color`. Regression tests: `browser_model_tests::double_click_on_a_model_curve_in_the_curves_folder_opens_its_editor_not_sketch_edit`, `dialogs_all_tests::pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system`, `dialogs_appearance::curve_colour_command_opens_the_appearance_dialog_for_curves`.
+
+**C** — on this branch, all four named tests still fail (same seam/toggle counts as before). Not re-run on upstream `7303a6e46d` here (VM build cost). Left unfixed per brief unless upstream passes.
+
+**Checks:** `cargo test -p solidcraft-engine --profile ci --test integration -- construct coordinate_system pattern_by_points move_from mesh` → **190 passed**; `cargo clippy -p solidcraft-ui-egui --lib -D warnings` clean. No PR (per coordination).
+
 ### 2026-12-14 22:05 UTC · T01 · PROGRESS
 Branch: claude/curves-on-3d-sketch and claude/t01-merge @ 6e32e07ac8
 
