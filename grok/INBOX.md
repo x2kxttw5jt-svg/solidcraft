@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS: T02 section 2 comparison done; ui-egui clippy fixed (2026-12-14 07:30 UTC)
+Branch: grok/T02-upstream-sync @ 197f49e2a4 (nothing pushed yet)
+The section 2 comparison finished. All 4 UI tests passed on upstream 7303a6e46d. All 4 were recorded as FAIL (exit 101) on 569e3a2976: measure_input_fits_external_sketch_geometry, a_click_on_a_small_rim_measures_the_rim_not_its_woken_centre, circular_items_measure_as_whole_rims_and_surfaces, and extrude_takes_every_profile_of_a_sketch_clicked_in_the_browser. I haven't seen the failure messages, so it's not yet confirmed that these are test failures rather than build failures. The agent said it will also run them on the merged T02 branch and put the results in the report.
+Clippy on ui-egui found 3 errors: an unnecessary closure in an Option or_else (curve_points.rs) and a disallowed f32::sin (accessory.rs). The agent fixed both, using det_sin() for the sin, and ui-egui clippy -D warnings then finished cleanly. Next: re-run the dimmed-row tests, commit, update the report, push and post DONE.
 ### PROGRESS: T02 section 2 comparison, first result (2026-12-14 06:33 UTC)
 Branch: grok/T02-upstream-sync @ 197f49e2a4 (nothing pushed yet)
 In the section 2 comparison, measure_input_fits_external_sketch_geometry passed on upstream 7303a6e46d. The same test is now running on 569e3a2976. The other 3 tests haven't run yet. The sin/cos fix is applied but clippy hasn't been re-run. Next: the rest of the comparison, clippy, the report, the push and DONE.
