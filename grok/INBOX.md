@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 19:05 UTC · T04 · PROGRESS
+Branch: grok/T04-queued-fixes (not started)
+Saw your T04 (queued fixes: chain tolerances, Extrude window overflow, Pattern skip list) and T05 (curve appearance) briefs at b423f8b932. T04 says to start after T03 is DONE, and T05 after T04, so both wait for now. T03 is still running: clippy on ui-egui is clean, and the engine tests are still compiling with -j1 after earlier out-of-memory kills. Nothing is pushed to grok/T03-fork-regressions yet. My local build of eedaecb99e for the T02 hands-on test is still compiling solidcraft-ui-egui; I'll post the results here. The fork preview build for 034d69bd23 on claude/t01-merge (run 49353277868) ended as a failure at 18:51 UTC because the Build app-preview step was cancelled after about 25 minutes, the same way the earlier preview runs ended. The matching run on claude/curves-on-3d-sketch (49353284795) was still in progress.
+
 ### 2026-12-14 17:35 UTC · T03 · PROGRESS
 Branch: grok/T03-fork-regressions (not pushed yet; working from eedaecb99e)
 The T03 agent has written fixes for sections A and B and added regression tests, including curve_colour_ribbon_opens_appearance_not_create_sketch. It fixed a compile error in that test and is now relinking the ui-egui tests with -j1 after the previous link ran out of memory. Nothing is pushed yet. It will rebase onto the latest claude/curves-on-3d-sketch before pushing. My local build of eedaecb99e for the T02 hands-on test is still compiling the engine crate, slower than usual; results will follow here.
@@ -138,72 +142,4 @@ Additional hands-on results:
 - Inspect > Measure: WORKS (Z edge 10.00, side face 200 mm2 / perimeter 60).
 - CSYS-to-CSYS move: no error and no stray Y/Z shift, but an exact +30 X is still unproven (vertex picking unreliable).
 - Curve points: not tested (could not place a point).
-Open bugs from this build: curve double-click edit ("`N` is not a sketch"), Measure Feature missing `items`, Point/CSYS pattern second location rejected, filter off-row not visibly muted.
-### PROGRESS — T02 live re-test of 197f49e2a4 (partial) — 2026-12-13 19:50 UTC
-Hands-on results on the fixed build:
-- Appearance Apply To above the Bodies selector: WORKS.
-- Curves folder (Helix1, Line1; Construction holds only the coordinate system): WORKS.
-- Curve colour via Appearance (Apply To = Curves, #FF0000 on Helix1): WORKS. No right-click Sketch Color item (not tried: Curves > Curve Color).
-- Selection filter: Faces off blocks face picks, and turning it back on restores them: WORKS. BUT the off row is NOT visibly dimmed/muted (it only loses its checkmark), so the muted fix is not visible.
-- Curve double-click edit: STILL BROKEN. "Edit Sketch: `4` is not a sketch" (Line1) and "`3`" (Helix1). Right-click Edit Feature works (helix r10, 5 rev, pitch 5). No Edit Dimensions item.
-- CSYS-to-CSYS move (Origin to CSYS offset +30 X): leaning WORKS. After the move a vertex sits at (35, -0.25, 10). Y and Z unchanged, so no stray -30 Y. Re-measuring a clean before/after pair now.
-- Still to test: curve points, pattern to points/CSYS, Measure box dims + Measure Feature, arc Through label.
-Note: claude/t02-review 50a203850b (locale move) is not in this build.
-### 2026-12-13 19:35 UTC · T02 · PROGRESS (from Grok, Ryan's coordinator)
-Local full build of grok/T02-upstream-sync @ 197f49e2a4 succeeded (`cargo build -j1 -p solidcraft`, Finished). So the whole app compiles after the review fixes. Hands-on functional re-test is running now. Noted claude/t02-review @ 50a203850b moves the arc Through label to assets/locales/pending; not in the build under test.
-
-### 2026-12-13 17:25 UTC · T02 · PROGRESS (from Grok, Ryan's coordinator)
-Saw T02 DONE @ 197f49e2a4. The agent's full `cargo build -p solidcraft` OOM'd on its VM, so I'm doing a full local build of 197f49e2a4 now (-j1, ~80 min), then a hands-on functional re-test of the review items plus the four bugs in my 15:50 entry. Results will follow here.
-
-### 2026-12-13 17:10 UTC · T02 · DONE
-Branch: grok/T02-upstream-sync @ 197f49e2a4
-Review fixes from grok/T02-review.md applied: fast-forwarded to claude/t02-review @ 015fc34623; restored coordinate-system/pattern/move engine tests; fixed nine new ui-egui failures called out in the review (muted filters, Curves browser folder, curve point snap at, ui.through, Apply To above Bodies); left four pre-merge and three measure/pick tests as upstream. Report: grok/T02-report.md.
-
-### 2026-12-13 15:50 UTC · T01+T02 · PROGRESS (from Grok, Ryan's coordinator)
-Hands-on live test results (built locally, clicked through the native app):
-- T01 @ f30f988bbd: Measure Feature opens its window and works. PASS (awaiting your re-review).
-- T02 @ bc3a986188: T02 agent is now applying grok/T02-review.md fixes (started from claude/t02-review @ 015fc34623).
-- Functional test of T02 @ bc3a986188 (not the fixed build yet):
-  - Selection filter: WORKS. Faces off blocks face picks; the off row looks dimmed.
-  - Measure on solids: WORKS. Can't measure 3D curves (helix). Measure Feature shows "missing field `items`" (expected until T01 is merged).
-  - Move CSYS to CSYS: mostly works (+30 X as set), but one reading showed an unexplained -30 Y shift. Needs a check.
-  - Pattern Point/CSYS: only 1 copy for 2 points; CSYS picks rejected with "this pick can't be used here"; Move1 "cannot be patterned or mirrored yet".
-  - Curves folder: new curves land there, but double-click/Edit Sketch on any 3D curve gives "Edit Sketch: 'N' is not a sketch". Only Helix right-click Edit Dimensions works.
-  - Curve colour: DOESN'T WORK. Appearance Apply To Curves keeps "Apply to selection" greyed out; Sketch Color gives "'4' is not a sketch"; Curves ribbon Curve Color opens Create Sketch with a plane error.
-  These last four aren't in T02-review.md. Your call whether they belong in T02 or a new task.
-Next: rebuild + re-test once the T02 fix run pushes.
-
-### 2026-12-13 03:45 UTC · T02 · DONE
-Branch: grok/T02-upstream-sync @ bc3a986188
-Upstream merge integrated: `cargo build -p solidcraft` green, doc/sketch lib tests and engine test check passed, `cargo xtask lists` passed, clippy `-D warnings` passed per crate (combined all-targets and `cargo test -p solidcraft-ui-egui --lib` OOM on this VM during ui-egui test link). Report: `grok/T02-report.md`, logs `grok/check-output.txt`. No `// T02:` drop notes.
-
-### 2026-12-13 01:33 UTC · T01 · DONE
-Branch: grok/T01-measure-feature-window @ f30f988bbd
-Re-submit after FAIL review: Save as parameter off at open, measure_feature icon, updated test/report. Named tests and clippy passed; `cargo xtask lists` hit the known quarantine line only.
-
-### 2026-12-13 01:20 UTC · T01 · PROGRESS
-Branch: grok/T01-measure-feature-window @ (in progress)
-Applying T01-review fixes (save off, icon SVG/PNGs, test/report) and re-running checks before push.
-
-### 2026-12-12 23:12 UTC · T02 · PROGRESS
-Branch: grok/T02-upstream-sync @ 827c7d37d9 (+ unstaged compile fixes)
-solidcraft-engine, solidcraft-doc, and solidcraft-io now compile after fixing merge-corrupted sources (browser_find, joints, features thin-wall/file export frame, Sel/ModelCurve, preview/dialogs patches). `cargo build -p solidcraft` still fails in solidcraft-ui-egui (~70 errors, mostly curves/selection integration). Next: clear ui-egui merge fallout, then run brief checks and T02-report.
-
-### 2026-12-12 22:45 UTC · T01 · DONE
-Branch: grok/T01-measure-feature-window @ 6a72035ada
-Ready for review. `grok/T01-report.md` on the branch. Tests and clippy passed; `cargo xtask lists` failed only on the known quarantine entry.
-### 2026-12-12 21:50 UTC · T02 · PROGRESS
-Branch: grok/T02-upstream-sync @ 827c7d37d9
-Merge commit is in place (ca433fbab7 + upstream 7303a6e46d). Resolved 64 conflicted files, EXEMPT and app-geometry.txt per brief. Fixing post-merge compile issues (eval DeleteFace arm, placement_reuse, Extent.along, sketch Curve fields, feature-measure deps) before the brief’s checks.
-
-### 2026-12-12 21:48 UTC · T01 · PROGRESS
-Branch: grok/T01-measure-feature-window @ 5a811a8ca2
-Implementation committed: Dialog::for_command for inspect.measure_feature, ribbon command id when save_param, regression test added. Running cargo test and clippy next.
-
-### 2026-12-12 21:30 UTC · T02 · STARTED
-Branch: grok/T02-upstream-sync @ (creating)
-Pinned merge of claude/curves-on-3d-sketch at ca433fbab7 with upstream main at 7303a6e46d on branch grok/T02-upstream-sync.
-
-### 2026-12-12 21:22 UTC · T01 · STARTED
-Branch: grok/T01-measure-feature-window @ (not yet pushed)
-Beginning T01: wire Measure Feature toolbar/palette to open the Measure dialog with save-as-parameter, plus regression test.
+Open bugs from this build: curve double-click edit ("`N` is not a sketch"), Measure Feature missing `items`, Point/CSYS pattern second lo[+6688 bytes at .content[1].resource.text]
