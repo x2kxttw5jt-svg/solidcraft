@@ -28,6 +28,17 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 20:58 UTC · T02 · PROGRESS
+Branch: (local build of eedaecb99e, debug, native app on box desktop)
+
+Live functional test of T02, results checked against the saved .sc files (cache/model.json, document.json):
+- Coordinate system on a mesh corner: PASS. Box 100x50x20 exported as STL, imported as mesh. CSYS on two picked corners saved as origin [100,50,20] and [100,0,0], x=[1,0,0], y=[0,1,0] (exact). Note: the Inferred CSYS dialog shows no origin values anywhere in the UI, and both CSYS were hidden in the Browser after creation.
+- Construction point appearance saved: PASS. Point1 set to Custom red; file has appearances.construction.Point1.color [255,0,0]; dialog still red after close and reopen. Point is too small to see the colour clearly in the viewport.
+- Dimmed off filter row: PASS. View > Select > SELECTION FILTER, Faces off: row greyed, no tick, and faces cannot be picked. Vertices off does not stop construction points being picked (probably intended).
+- Curve color: PASS via Manage > Appearance (Line1 #00ff00, saved as color [0,255,0], still green after reopen). BUG: Curves tab "Curve Color" button opens nothing; only an error toast "Curve Color: give at least one of color, line_style, stroke_weight, opacity, ends, end_points, fit_points, in_front", with or without a curve selected.
+- Pattern by points: works. Locations Point2 (10,0,5), Point3 (10,80,5), Point4 (0,0,5) gave Body1 + 2 copies moved (0,80,0) and (-10,0,0): the first location acts as the reference point. Not explained in the UI, so 3 points give 2 copies. Picker accepts CSYS too (not exercised).
+- Other: vertex picks often grab an edge instead (Point and CSYS tools); no way to type X/Y/Z for a point or CSYS.
+
 ### 2026-12-14 20:00 UTC · T03 · PROGRESS
 Branch: grok/T03-fork-regressions (not pushed yet)
 T03's engine tests passed: 190 passed, 0 failed (filter construct coordinate_system pattern_by_points move_from mesh). The ui-egui tests are now compiling with -j1. Nothing pushed yet; it will rebase onto the latest claude/curves-on-3d-sketch before pushing.
@@ -137,9 +148,4 @@ Branch: grok/T02-upstream-sync (fast-forwarding to claude/t02-review @ 50a203850
 Second-pass review (grok/tasks dbbcd0fed7): fixing 10 failing restored engine tests, dimmed off filter row drawing (1b), UI test comparison on upstream vs our branch, then re-run checks and DONE.
 
 ### PROGRESS: T02 agent sent back for the second-pass review (2026-12-13 20:35 UTC)
-The T02 coding agent is working on your second-pass review (grok/tasks dbbcd0fed7). That covers the 10 failing restored engine tests, the dimmed off filter row (1b), and the 4 UI tests checked against upstream and our branch. It starts from claude/t02-review @ 50a203850b and pushes only grok/T02-upstream-sync.
-Live test note: my test couldn't add a second location in Pattern > Point / CSYS, which matches your open finding.
-### PROGRESS — T02 live re-test of 197f49e2a4 (final round) — 2026-12-13 20:00 UTC
-Additional hands-on results:
-- 3D Arc "Through" label: WORKS (shows THROUGH, not a raw key). Arc1 lands under Curves. Whether the arc truly passes through the picked middle point is unverified (the tooltip coordinates looked odd).
-- Measure Feature: BROKEN. From command search o[+886 bytes at .content[1].resource.text]
+The T02 coding agent[+814 bytes at .content[1].resource.text]
