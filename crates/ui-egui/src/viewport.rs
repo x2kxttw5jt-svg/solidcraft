@@ -7589,7 +7589,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         .filter(|(dd, h, kind)| {
             *dd < other_vertex
                 && (*dd < crate::snap_wake::ON || *dd < edge_near)
-                && (!measure_edges || *kind != solidcraft_engine::snap::SnapKind::Centre || *dd + 0.5 < edge_near)
+                && (!measure_edges || *kind != solidcraft_engine::snap::SnapKind::Centre)
                 && matches!(h, Hit::Vertex { body, point } if visible(*point, point_slack(body))
                     || (kept(*point) && own_face_in_front && *kind == solidcraft_engine::snap::SnapKind::Centre))
         })
@@ -7600,11 +7600,16 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
     // Align's From and To mean the face under the pointer when that face's centre, or the
     // middle of one of its edges, snaps there (`dialogs_align::snap_as_face`).
     let face_under = bestf.as_ref().map(|(_, h)| h);
-    let woken = woken.into_iter().map(|(_, h, kind)| match (face_under, &h) {
-        (Some(face), Hit::Vertex { point, .. }) if crate::dialogs_align::snap_as_face(app, *point, kind, face) => face.clone(),
-        _ => h,
-    });
-    hits.splice(0..0, woken);
+    let woken_hits: Vec<Hit> = woken
+        .into_iter()
+        .map(|(_, h, kind)| match (face_under, &h) {
+            (Some(face), Hit::Vertex { point, .. }) if crate::dialogs_align::snap_as_face(app, *point, kind, face) => face.clone(),
+            _ => h,
+        })
+        .collect();
+    if !measure_edges {
+        hits.splice(0..0, woken_hits.iter().cloned());
+    }
     if crate::snap_filter::active(app) {
         hits.retain(|h| crate::snap_filter::keeps(app, h));
     }
@@ -7636,7 +7641,14 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
             _ => true,
         });
     }
-    hits.extend(bestv.hits());
+    let body_edges: Vec<Hit> = beste.hits().collect();
+    if measure_edges {
+        hits.extend(body_edges.iter().cloned());
+        hits.extend(bestv.hits());
+        hits.extend(woken_hits);
+    } else {
+        hits.extend(bestv.hits());
+    }
     // Visible point-cloud points (#8933): respect filters (including playing sliders), section
     // clipping, and body/cap occlusion. Large clouds building their index off the window thread
     // defer hover scans and repaint once ready.
@@ -7669,7 +7681,9 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         }
     }
     hits.extend(best_cloud.hits());
-    hits.extend(beste.hits());
+    if !measure_edges {
+        hits.extend(body_edges);
+    }
     // Origin axes, at the size they are drawn (`origin_axis_size_at`).
     let size = origin_axis_size_at(app, Vec3::ZERO);
     let mut besta = Near::new(all).keeping(scope);

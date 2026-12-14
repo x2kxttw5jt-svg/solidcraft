@@ -6109,11 +6109,12 @@ fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
             json!({"origin": [20, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "There"}),
         )
         .unwrap();
+    let seed = h.app.session.doc.find_feature("Seed").unwrap().id;
     let csys = h.app.session.doc.find_feature("There").unwrap().id;
-    h.app.session.selection = vec![Sel::Body { name: "Seed".into() }];
+    h.app.session.selection = vec![Sel::Feature { id: seed }];
     h.app.start("solid.pattern.point_csys");
     let mut d = h.app.dialog.take().unwrap();
-    d.inputs[0].items = vec![Sel::Body { name: "Seed".into() }];
+    d.inputs[0].items = vec![Sel::Feature { id: seed }];
     let v0 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(0.0, 0.0, 5.0) };
     let v1 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(30.0, 0.0, 5.0) };
     d.pick(&h.app.session, v0);

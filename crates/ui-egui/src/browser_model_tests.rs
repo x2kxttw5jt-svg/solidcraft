@@ -1237,7 +1237,10 @@ fn double_click_on_a_model_curve_in_the_curves_folder_opens_its_editor_not_sketc
     h.app.run("curve.line", json!({"start": {"point": [0, 0, 0]}, "end": {"point": [0, 0, 20]}, "name": "Up"})).unwrap();
     let id = h.app.session.doc.find_feature("Up").unwrap().id;
     super::prepare_model(&mut h.app);
-    h.step(&json!({"click": {"browser": "Up"}, "double": true})).unwrap();
+    h.app.ui.show_browser = true;
+    h.app.tree.collapsed.retain(|key| key != "c0/curves");
+    h.frames(2);
+    h.step(&json!({"click": {"handle": "row:Up"}, "double": true})).unwrap();
     h.frames(2);
     let status = h.app.status.as_ref().map(|(m, _, _)| m.as_str()).unwrap_or("");
     assert!(!status.contains("not a sketch"), "{status}");

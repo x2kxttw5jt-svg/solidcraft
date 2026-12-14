@@ -4590,8 +4590,18 @@ fn entry_row(
             set_visible(app, folder, &[e], !visible);
         }
     }
+    let mut opened_curve_editor = false;
+    if r.double
+        && folder == "curves"
+        && let Some(Sel::ModelCurve { name }) = &e.sel
+        && let Some(f) = app.session.doc.find_feature(name)
+    {
+        app.edit_feature_in(f.id, path.map(|path| (comp, path)));
+        opened_curve_editor = true;
+    }
     if r.double
         && sketch_like(folder)
+        && !opened_curve_editor
         && let Ok(id) = e.key.parse()
     {
         if app.session.doc.feature(id).is_some_and(|f| matches!(f.kind, FeatureKind::Sketch { .. })) {
