@@ -365,7 +365,7 @@ fn change_param(s: &mut Session, p: &Value) -> Result<Value> {
         super::sketch_group::refuse_held_parameters(&s.doc, &[name.as_str()], cmd)?;
     }
     match &e {
-        Some(e) => s.doc_mut().change_param(&name, e, unit, comment)?,
+        Some(e) => s.doc_mut().change_param_with(&name, e, unit, comment, Some(&live_before))?,
         None => {
             if !known(s, &name) {
                 return Err(bad(cmd, format!("no parameter `{name}`")));
@@ -688,7 +688,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let name = param_name(cmd, p)?.to_string();
     let e = expr_arg(p, "expression").or_else(|| expr_arg(p, "value")).ok_or_else(|| bad(cmd, "`expression` must be a number or text"))?;
     let solved = s.solved_sketches();
-    s.doc_mut().add_user_param(&name, &e, str_(p, "unit"), str_(p, "comment"))?;
+    // A formula may read a Measure feature's value, which only the evaluated model holds.
+    let live = s.model.state().driven_params();
+    s.doc_mut().add_user_param_with(&name, &e, str_(p, "unit"), str_(p, "comment"), Some(&live))?;
     s.settle_value_edit(&solved)?;
     if let Some(f) = bool_(p, "favorite") {
         s.doc_mut().set_favorite(&name, f)?;

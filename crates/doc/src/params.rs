@@ -684,11 +684,24 @@ impl Document {
     }
 
     pub fn change_param(&mut self, name: &str, expr_s: &str, unit: Option<&str>, comment: Option<&str>) -> Result<()> {
+        self.change_param_with(name, expr_s, unit, comment, None)
+    }
+
+    /// [`Document::change_param`], checked against the evaluated model's driven values (see
+    /// [`Document::set_param_with`]).
+    pub fn change_param_with(
+        &mut self,
+        name: &str,
+        expr_s: &str,
+        unit: Option<&str>,
+        comment: Option<&str>,
+        live_driven: Option<&BTreeMap<String, Value>>,
+    ) -> Result<()> {
         if self.is_driven_param(name) {
             return Err(DocError::Invalid(format!("`{name}` is a read-only driven dimension parameter and cannot be edited")));
         }
         let hit = self.features.iter().enumerate().find_map(|(i, f)| f.param_names.iter().position(|n| n == name).map(|k| (i, k)));
-        let Some((i, k)) = hit else { return self.set_param(name, expr_s, unit, comment) };
+        let Some((i, k)) = hit else { return self.set_param_with(name, expr_s, unit, comment, live_driven) };
         if expr_s.len() > 4096 {
             return Err(DocError::Expr("expression too long".into()));
         }
@@ -703,7 +716,7 @@ impl Document {
         if let Some(c) = comment {
             next.param_comments.insert(name.to_string(), c.to_string());
         }
-        let (_, errors) = next.param_values();
+        let (_, errors) = next.param_values_with(live_driven);
         if let Some(e) = errors.get(name) {
             return Err(DocError::Expr(e.clone()));
         }
@@ -884,7 +897,12 @@ impl Document {
             });
         }
         for d in self.driven_params() {
-            let unit = if d.is_angle { "deg".to_string() } else { expr::length_unit_or_mm(&self.units).to_string() };
+            // A Measure parameter can be an angle, an area or a volume: its value says which.
+            let unit = match vals.get(&d.name).and_then(Value::kind) {
+                Some(k @ (Kind::Angle | Kind::Area | Kind::Volume)) => k.default_unit().to_string(),
+                _ if d.is_angle => "deg".to_string(),
+                _ => expr::length_unit_or_mm(&self.units).to_string(),
+            };
             rows.push(ParamRow {
                 name: d.name.clone(),
                 expression: "(driven)".into(),
@@ -2120,13 +2138,26 @@ impl Document {
 
     /// Add a user parameter (refused when the name exists).
     pub fn add_user_param(&mut self, name: &str, expr_s: &str, unit: Option<&str>, comment: Option<&str>) -> Result<()> {
+        self.add_user_param_with(name, expr_s, unit, comment, None)
+    }
+
+    /// [`Document::add_user_param`], checked against the evaluated model's driven values (see
+    /// [`Document::set_param_with`]).
+    pub fn add_user_param_with(
+        &mut self,
+        name: &str,
+        expr_s: &str,
+        unit: Option<&str>,
+        comment: Option<&str>,
+        live_driven: Option<&BTreeMap<String, Value>>,
+    ) -> Result<()> {
         if self.name_taken(name.trim()) {
             return Err(DocError::Invalid(format!("there is already a parameter `{}`", name.trim())));
         }
         if self.params.len() >= MAX_PARAMS {
             return Err(DocError::Invalid("too many parameters".into()));
         }
-        self.set_param(name.trim(), expr_s, unit, comment)
+        self.set_param_with(name.trim(), expr_s, unit, comment, live_driven)
     }
 }
 
@@ -2946,5 +2977,61 @@ pub(crate) mod param_rows_tests {
         let pks = &doc.assembly.studies[0].params;
         assert_eq!(pks[0].value, "width");
         assert_eq!(pks[1].value, "span * 2");
+    }
+
+    /// A Measure parameter is the kind of number it measures: an area reads in mm², an angle in
+    /// degrees and a distance in the design's length unit, and a formula gets those units.
+    #[test]
+    fn a_measure_parameter_has_the_unit_of_what_it_measures() {
+        use crate::construct::GeoRef;
+        use crate::measure_feature::MeasureQuantity;
+        let mut doc = Document::new("measure units");
+        doc
+            .add_feature(
+                FeatureKind::Box {
+                    corner: ["0".into(), "0".into(), "0".into()],
+                    length: "40".into(),
+                    width: "30".into(),
+                    height: "20".into(),
+                    operation: Operation::NewBody,
+                    centred: false,
+                    turn: None,
+                },
+                None,
+            )
+            .unwrap();
+        let mut measure = |name: &str, items: Vec<GeoRef>, quantity: MeasureQuantity| {
+            let id = doc
+                .add_feature(FeatureKind::Measure { items, quantity, between: Default::default(), direction: None }, None)
+                .unwrap();
+            doc.features.iter_mut().find(|f| f.id == id).unwrap().param_names = vec![name.into()];
+        };
+        // The top face, the gap between two points, and the angle between two faces.
+        measure("top", vec![GeoRef::Face { at: Vec3::new(20.0, 15.0, 20.0), name: None }], MeasureQuantity::Area);
+        measure("gap", vec![GeoRef::Point { p: Vec3::ZERO }, GeoRef::Point { p: Vec3::new(0.0, 0.0, 20.0) }], MeasureQuantity::Distance);
+        measure(
+            "corner",
+            vec![GeoRef::Face { at: Vec3::new(20.0, 15.0, 20.0), name: None }, GeoRef::Face { at: Vec3::new(40.0, 15.0, 10.0), name: None }],
+            MeasureQuantity::Angle,
+        );
+        let mut model = crate::Model::new();
+        model.evaluate(&doc);
+        let errors: Vec<_> = model.results.iter().filter_map(|r| r.error.as_ref()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let live = model.state().driven_params();
+        let rows = doc.param_rows_with(Some(&live));
+        let row = |n: &str| rows.iter().find(|r| r.name == n).cloned().unwrap_or_else(|| panic!("no row {n}: {rows:?}"));
+        let (top, gap, corner) = (row("top"), row("gap"), row("corner"));
+        assert_eq!((top.unit.as_str(), top.display_value), ("mm²", Some(1200.0)));
+        assert_eq!((gap.unit.as_str(), gap.display_value), ("mm", Some(20.0)));
+        assert_eq!((corner.unit.as_str(), corner.display_value), ("deg", Some(90.0)));
+        assert_eq!(live.get("top").and_then(|v| v.kind()), Some(Kind::Area));
+        // A new parameter can read them: the area times a length is a volume. The check needs the
+        // evaluated model's values, which hold a Measure feature's.
+        doc.add_user_param_with("vol", "top * gap", Some("mm³"), None, Some(&live)).unwrap();
+        let (vals, errs) = doc.param_values_with(Some(&live));
+        assert!(errs.get("vol").is_none(), "{errs:?}");
+        assert_eq!(vals.get("vol").and_then(|v| v.kind()), Some(Kind::Volume));
+        assert_eq!(vals.get("vol").map(|v| v.v), Some(24_000.0));
     }
 }

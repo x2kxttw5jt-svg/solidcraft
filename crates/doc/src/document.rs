@@ -9287,6 +9287,20 @@ impl Document {
     /// Add or change a parameter. Fails if the result would not evaluate. A new parameter
     /// without a unit takes the unit of its value (a length in the design's units, deg or none).
     pub fn set_param(&mut self, name: &str, expr_s: &str, unit: Option<&str>, comment: Option<&str>) -> Result<()> {
+        self.set_param_with(name, expr_s, unit, comment, None)
+    }
+
+    /// [`Document::set_param`], checking the expression against the evaluated model's driven values
+    /// (`live_driven`): a Measure feature's value exists only there, so a formula that reads one is
+    /// refused without them.
+    pub fn set_param_with(
+        &mut self,
+        name: &str,
+        expr_s: &str,
+        unit: Option<&str>,
+        comment: Option<&str>,
+        live_driven: Option<&std::collections::BTreeMap<String, crate::expr::Value>>,
+    ) -> Result<()> {
         // A text parameter: one with the text unit, or an existing one when no unit is given.
         match (unit.map(crate::text_params::is_text_unit), self.text_param(name).is_some()) {
             (Some(true), _) | (None, true) => return self.set_text_param(name, expr_s, comment),
@@ -9342,7 +9356,7 @@ impl Document {
                 })
             }
         }
-        let (_, errors) = next.param_values();
+        let (_, errors) = next.param_values_with(live_driven);
         if let Some(e) = errors.get(name) {
             return Err(DocError::Expr(e.clone()));
         }

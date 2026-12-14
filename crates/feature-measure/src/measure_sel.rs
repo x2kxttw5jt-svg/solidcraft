@@ -450,8 +450,21 @@ fn vec3_field(reply: &Value, key: &str) -> Result<Vec3> {
     ))
 }
 
+/// What a measured number is: the unit its value is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeasuredKind {
+    /// Millimetres.
+    Length,
+    /// Degrees.
+    Angle,
+    /// Square millimetres.
+    Area,
+    /// Cubic millimetres.
+    Volume,
+}
+
 /// Distance between the measured pair, projected onto `direction` (absolute scalar).
-pub fn measure_quantity_along_direction(reply: &Value, quantity: &str, between_center: bool, direction: Vec3) -> Result<(f64, bool)> {
+pub fn measure_quantity_along_direction(reply: &Value, quantity: &str, between_center: bool, direction: Vec3) -> Result<(f64, MeasuredKind)> {
     let dir = direction.normalized().filter(|d| d.len() > 1e-12).ok_or_else(|| bad("direction is zero"))?;
     match quantity {
         "distance" | "auto" => {
@@ -462,41 +475,43 @@ pub fn measure_quantity_along_direction(reply: &Value, quantity: &str, between_c
             if !along.is_finite() {
                 return Err(bad("measurement along direction is not finite"));
             }
-            Ok((along, false))
+            Ok((along, MeasuredKind::Length))
         }
         other => measure_quantity_from_reply(reply, other, between_center),
     }
 }
 
-/// Extract a numeric result for an associative measure feature from a measure reply.
-pub fn measure_quantity_from_reply(reply: &Value, quantity: &str, between_center: bool) -> Result<(f64, bool)> {
-    let is_angle = quantity == "angle";
-    let value = match quantity {
-        "auto" => reply
-            .get("distance_mm")
-            .or_else(|| reply.get("center_distance"))
-            .or_else(|| reply.get("length_mm"))
-            .or_else(|| reply.get("area_mm2"))
-            .or_else(|| reply.get("volume_mm3"))
-            .or_else(|| reply.get("diameter"))
-            .or_else(|| reply.get("radius"))
-            .or_else(|| reply.get("angle_deg"))
-            .and_then(Value::as_f64)
+/// The kind of number a measure reply's field holds.
+fn kind_of_field(key: &str) -> MeasuredKind {
+    match key {
+        "area_mm2" => MeasuredKind::Area,
+        "volume_mm3" => MeasuredKind::Volume,
+        "angle_deg" => MeasuredKind::Angle,
+        _ => MeasuredKind::Length,
+    }
+}
+
+/// Extract a numeric result for an associative measure feature from a measure reply, with the
+/// kind of number it is (an area is not a length).
+pub fn measure_quantity_from_reply(reply: &Value, quantity: &str, between_center: bool) -> Result<(f64, MeasuredKind)> {
+    let first = |keys: &[&'static str]| keys.iter().find_map(|&k| reply.get(k).and_then(Value::as_f64).map(|v| (v, kind_of_field(k))));
+    let (value, kind) = match quantity {
+        "auto" => first(&["distance_mm", "center_distance", "length_mm", "area_mm2", "volume_mm3", "diameter", "radius", "angle_deg"])
             .ok_or_else(|| bad("could not determine a value from the measurement"))?,
         "distance" => {
             let key = if between_center { "center_distance" } else { "distance_mm" };
-            reply.get(key).and_then(Value::as_f64).ok_or_else(|| bad("no distance in measurement"))?
+            first(&[key]).ok_or_else(|| bad("no distance in measurement"))?
         }
-        "angle" => reply.get("angle_deg").and_then(Value::as_f64).ok_or_else(|| bad("no angle in measurement"))?,
-        "length" => reply.get("length_mm").or_else(|| reply.get("arc_length")).and_then(Value::as_f64).ok_or_else(|| bad("no length"))?,
-        "radius" => reply.get("radius").and_then(Value::as_f64).ok_or_else(|| bad("no radius"))?,
-        "diameter" => reply.get("diameter").and_then(Value::as_f64).ok_or_else(|| bad("no diameter"))?,
-        "area" => reply.get("area_mm2").and_then(Value::as_f64).ok_or_else(|| bad("no area"))?,
-        "volume" => reply.get("volume_mm3").and_then(Value::as_f64).ok_or_else(|| bad("no volume"))?,
+        "angle" => first(&["angle_deg"]).ok_or_else(|| bad("no angle in measurement"))?,
+        "length" => first(&["length_mm", "arc_length"]).ok_or_else(|| bad("no length"))?,
+        "radius" => first(&["radius"]).ok_or_else(|| bad("no radius"))?,
+        "diameter" => first(&["diameter"]).ok_or_else(|| bad("no diameter"))?,
+        "area" => first(&["area_mm2"]).ok_or_else(|| bad("no area"))?,
+        "volume" => first(&["volume_mm3"]).ok_or_else(|| bad("no volume"))?,
         other => return Err(bad(format!("unknown measure quantity `{other}`"))),
     };
     if !value.is_finite() {
         return Err(bad("measurement is not finite"));
     }
-    Ok((value, is_angle))
+    Ok((value, kind))
 }

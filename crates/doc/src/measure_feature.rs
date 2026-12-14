@@ -131,14 +131,22 @@ pub(crate) fn evaluate_measure(
     if along.is_some() && items.len() != 2 {
         return Err(DocError::Invalid("a measurement direction needs exactly two items".into()));
     }
-    let (v, is_angle) = if let Some(dir) = along {
+    let (v, kind) = if let Some(dir) = along {
         solidcraft_feature_measure::measure_quantity_along_direction(&reply, quantity.as_str(), matches!(between, MeasureBetween::Center), dir)
             .map_err(|e| DocError::Invalid(e.0))?
     } else {
         solidcraft_feature_measure::measure_quantity_from_reply(&reply, quantity.as_str(), matches!(between, MeasureBetween::Center))
             .map_err(|e| DocError::Invalid(e.0))?
     };
-    Ok(if is_angle { ExprValue::angle(v) } else { ExprValue::length(v) })
+    use solidcraft_feature_measure::MeasuredKind;
+    // The measurement's own unit: an area is mm², a volume mm³ and an angle (measured in degrees)
+    // a value in radians, so a formula that uses the parameter gets its units right.
+    Ok(match kind {
+        MeasuredKind::Length => ExprValue::length(v),
+        MeasuredKind::Angle => ExprValue::angle(v.to_radians()),
+        MeasuredKind::Area => ExprValue::of_kind(crate::expr::Kind::Area, v),
+        MeasuredKind::Volume => ExprValue::of_kind(crate::expr::Kind::Volume, v),
+    })
 }
 
 fn geo_ref_to_json(host: &EvalMeasureHost<'_>, r: &GeoRef) -> std::result::Result<Value, DocError> {
