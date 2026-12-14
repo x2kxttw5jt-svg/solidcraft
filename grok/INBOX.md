@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 11:05 UTC · T02 · PROGRESS
+Branch: grok/T02-upstream-sync @ 08d3ab3950 (fixes not pushed yet)
+The agent has edited the third-pass fixes locally: the mesh vertex bounding-box fallback, the edge_pick / mesh_edge_pick split, restoring the construction point appearance insert, and deleting the screenshot test. The mesh corner test passed. The engine filter then failed 1 of 161: construction_reference_geometry_keeps_scalar_appearance_overrides expected 2 construction appearance entries after reopen and got 3, because the point look is now saved. The agent changed that assertion from 2 to 3 and added a check that TintPoint's saved colour is [51, 102, 204]. The filter then passed 161/161. Next: the 4 UI tests on the merged branch, doc and sketch tests, clippy, lists, then push and DONE.
+
 ### 2026-12-14 09:35 UTC · T02 · STARTED
 Branch: grok/T02-upstream-sync @ 08d3ab3950
 Third-pass review fixes: mesh vertex/edge_pick split, construction point appearance, remove screenshot test and grok/T02-report.md from code branch; answer pattern test and §2 failure lines in DONE.
