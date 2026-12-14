@@ -3457,8 +3457,13 @@ fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
     assert!(s.doc.appearances.construction.contains_key("XY"));
     let saved = s.doc.to_json();
     let reopened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
-    assert_eq!(reopened.doc.appearances.construction.len(), 2);
+    assert_eq!(reopened.doc.appearances.construction.len(), 3);
     assert!(!reopened.doc.appearances.construction.contains_key("TintPlane"));
+    let point = reopened.doc.appearances.construction.get("TintPoint").unwrap();
+    let solidcraft_doc::appearance::ConstructionItemAppearance::Point(look) = point else {
+        panic!("expected point override");
+    };
+    assert_eq!(look.color, [51, 102, 204]);
 }
 
 #[test]

@@ -52,8 +52,6 @@ mod popup_owner_capture;
 mod popup_regressions;
 #[path = "projection_preselection.rs"]
 mod projection_preselection;
-#[path = "selection_filter_dimmed_row.rs"]
-mod selection_filter_dimmed_row;
 #[path = "stand_up_offer.rs"]
 mod stand_up_offer;
 #[path = "ui_layout.rs"]

@@ -1467,10 +1467,9 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     for name in &points {
         match &look {
             Some(l) => {
-                ConstructionItemAppearance::validate_scalar(l).map_err(|e| bad(cmd, e.to_string()))?;
-                // Construction points keep scalar looks in session only until the shared hook
-                // lands (#construction-appearance); they are not persisted in `construction` yet.
-                let _ = name;
+                let item = ConstructionItemAppearance::Point(l.clone());
+                item.check().map_err(|e| bad(cmd, e.to_string()))?;
+                a.construction.insert(name.clone(), item);
             }
             None => {
                 a.construction.remove(name);

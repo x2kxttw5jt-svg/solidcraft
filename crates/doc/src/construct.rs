@@ -625,37 +625,52 @@ pub(crate) fn pattern_reference_edge(st: &ModelState, at: Vec3, name: Option<&st
 /// The edge picked: its body, its index there (as `Body::edges` lists it) and its polyline. An
 /// edge picked with a name is the edge the name finds, or the reference fails, asking for it to
 /// be picked again.
-fn edge_pick<'a>(st: &'a ModelState, at: Vec3, name: &Option<String>) -> Result<(&'a ModelBody, usize, Vec<Vec3>)> {
+fn mesh_edge_pick<'a>(st: &'a ModelState, at: Vec3, name: &Option<String>) -> Result<(&'a ModelBody, usize, Vec<Vec3>)> {
     let mut at = at;
     if let Some(n) = name {
-        // Bodies one feature made share edge names (a frame's members): the named edge nearest the pick.
         let pick = at;
         at = st
             .bodies
             .iter()
+            .filter(|b| b.body.is_mesh())
             .filter_map(|b| crate::naming::find_edge(b, n, pick).ok())
             .min_by(|p, q| p.dist(pick).total_cmp(&q.dist(pick)))
             .ok_or_else(|| DocError::reselect(n.as_str()))?;
     }
     let mut best: Option<(f64, &ModelBody, usize, Vec<Vec3>)> = None;
-    for b in st.bodies.iter() {
-        let tol = (b.body.size() * 1e-3).max(1e-3);
-        if b.body.is_mesh() {
-            let m = b.mesh();
-            for (i, points) in m.edges.iter().enumerate() {
-                if m.seams.get(i).copied().unwrap_or(false) {
-                    continue;
-                }
-                if points.len() < 2 {
-                    continue;
-                }
-                let d = points.windows(2).map(|w| at.dist_to_segment(w[0], w[1])).fold(f64::MAX, f64::min);
-                if best.as_ref().is_none_or(|(bd, ..)| d < *bd) {
-                    best = Some((d, b, i, points.clone()));
-                }
+    for b in st.bodies.iter().filter(|b| b.body.is_mesh()) {
+        let m = b.mesh();
+        for (i, points) in m.edges.iter().enumerate() {
+            if m.seams.get(i).copied().unwrap_or(false) || points.len() < 2 {
+                continue;
             }
-            continue;
+            let d = points.windows(2).map(|w| at.dist_to_segment(w[0], w[1])).fold(f64::MAX, f64::min);
+            if best.as_ref().is_none_or(|(bd, ..)| d < *bd) {
+                best = Some((d, b, i, points.clone()));
+            }
         }
+    }
+    match best {
+        Some((d, b, i, pts)) if pts.len() >= 2 && d <= 1e-3 + 1e-2 * pts.iter().fold(0.0, |m: f64, p| m.max(p.len())).max(1.0) => Ok((b, i, pts)),
+        _ => Err(bad(format!("no edge at {at}"))),
+    }
+}
+
+/// The edge picked on a solid body: its body, its index there (as `Body::edges` lists it) and its
+/// polyline. Mesh bodies are excluded; use [`mesh_edge_pick`] for display-mesh edges.
+fn edge_pick<'a>(st: &'a ModelState, at: Vec3, name: &Option<String>) -> Result<(&'a ModelBody, usize, Vec<Vec3>)> {
+    let mut at = at;
+    if let Some(n) = name {
+        // Bodies one feature made share edge names (a frame's members): the named edge nearest the pick.
+        let pick = at;
+        at = bodies(st)
+            .filter_map(|b| crate::naming::find_edge(b, n, pick).ok())
+            .min_by(|p, q| p.dist(pick).total_cmp(&q.dist(pick)))
+            .ok_or_else(|| DocError::reselect(n.as_str()))?;
+    }
+    let mut best: Option<(f64, &ModelBody, usize, Vec<Vec3>)> = None;
+    for b in bodies(st) {
+        let tol = (b.body.size() * 1e-3).max(1e-3);
         let Ok(edges) = b.body.edge_polylines(tol) else { continue };
         for (i, points) in edges.into_iter().enumerate() {
             let d = points.windows(2).map(|w| at.dist_to_segment(w[0], w[1])).fold(f64::MAX, f64::min);
@@ -951,25 +966,27 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
                 }
             }
             if best.is_none() {
-                for b in ctx.st.bodies.iter() {
-                    if !b.body.is_mesh() {
-                        continue;
-                    }
-                    let bb = b.body.outline_bounds();
+                for b in ctx.st.bodies.iter().filter(|b| b.body.is_mesh()) {
                     let reach = (b.body.size() * 1e-3).max(1e-3);
-                    for c in [
-                        Vec3::new(bb.min.x, bb.min.y, bb.min.z),
-                        Vec3::new(bb.max.x, bb.min.y, bb.min.z),
-                        Vec3::new(bb.min.x, bb.max.y, bb.min.z),
-                        Vec3::new(bb.max.x, bb.max.y, bb.min.z),
-                        Vec3::new(bb.min.x, bb.min.y, bb.max.z),
-                        Vec3::new(bb.max.x, bb.min.y, bb.max.z),
-                        Vec3::new(bb.min.x, bb.max.y, bb.max.z),
-                        Vec3::new(bb.max.x, bb.max.y, bb.max.z),
-                    ] {
-                        let d = c.dist(*at);
-                        if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                            best = Some((d, c));
+                    let m = b.mesh();
+                    for (i, points) in m.edges.iter().enumerate() {
+                        if m.seams.get(i).copied().unwrap_or(false) {
+                            continue;
+                        }
+                        for &p in points {
+                            let d = p.dist(*at);
+                            if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                                best = Some((d, p));
+                            }
+                        }
+                    }
+                    for tri in &m.triangles {
+                        for &vi in tri {
+                            let Some(p) = m.positions.get(vi as usize).copied() else { continue };
+                            let d = p.dist(*at);
+                            if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                                best = Some((d, p));
+                            }
                         }
                     }
                 }
@@ -1215,20 +1232,6 @@ pub(crate) fn scale_point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
 /// An edge of the model as a line: along a straight edge, or through the centre of a circular
 /// edge along its normal. The edge's curve decides which.
 fn line_of_edge(body: &ModelBody, index: usize) -> Result<(Vec3, Vec3)> {
-    if body.body.is_mesh() {
-        // The same display mesh [`edge_pick`] indexes; the packed mesh on [`Body`] can differ.
-        let mesh = body.mesh();
-        let pts = mesh
-            .edges
-            .get(index)
-            .filter(|p| p.len() >= 2)
-            .ok_or_else(|| bad("the edge no longer exists"))?;
-        let end = *pts.last().ok_or_else(|| bad("the edge no longer exists"))?;
-        return kernel::datum::line_through_points(pts[0], end).map_err(|e| match e {
-            kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad("the edge has no length"),
-            other => DocError::from(other),
-        });
-    }
     match kernel::datum::edge_line(&body.body, index) {
         Err(kernel::KernelError::Datum(DatumRefusal::NotStraight { .. })) => {
             kernel::datum::edge_circle(&body.body, index).map(|(c, axis, _)| (c, axis)).map_err(|e| worded(Asked::ModelLine, e))
@@ -1240,15 +1243,15 @@ fn line_of_edge(body: &ModelBody, index: usize) -> Result<(Vec3, Vec3)> {
 fn model_line(st: &ModelState, g: &GeoRef) -> Result<(Vec3, Vec3)> {
     match g {
         GeoRef::Edge { at, name } => {
-            let (b, i, pts) = edge_pick(st, *at, name)?;
-            if b.body.is_mesh() {
-                let end = *pts.last().ok_or_else(|| bad("the edge no longer exists"))?;
-                return kernel::datum::line_through_points(pts[0], end).map_err(|e| match e {
-                    kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad("the edge has no length"),
-                    other => DocError::from(other),
-                });
+            if let Ok((b, i, _)) = edge_pick(st, *at, name) {
+                return line_of_edge(b, i);
             }
-            line_of_edge(b, i)
+            let (_, _, pts) = mesh_edge_pick(st, *at, name)?;
+            let end = *pts.last().ok_or_else(|| bad("the edge no longer exists"))?;
+            kernel::datum::line_through_points(pts[0], end).map_err(|e| match e {
+                kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad("the edge has no length"),
+                other => DocError::from(other),
+            })
         }
         GeoRef::Face { at, name } => {
             let (b, fi, _) = face_of(st, *at, name)?;
