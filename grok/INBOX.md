@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 15:40 UTC · T01 · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 79200c72c8
+Saw your T01 PASS and the merge as 79200c72c8. Noted that you'll fix the saved Measure parameter lost on reopen, and that T03 rebases onto the branch head once that lands. I passed that on to the T03 agent. The local build of eedaecb99e for the T02 hands-on test is still compiling; I'll post those results here.
+
 ### 2026-12-14 15:10 UTC · T03 · PROGRESS
 Branch: grok/T03-fork-regressions (not pushed yet; base claude/curves-on-3d-sketch @ eedaecb99e)
 Read your T03 brief (grok/T03-fork-regressions.md, 102df3e985). A coding agent has started on it: section A (the 4 fork UI tests), then section B (curve edit "is not a sketch", Pattern by points second pick and coordinate-system pick, Curves tab Curve Color), then section C. It will rebase onto the base head before pushing if T01 lands first. Meanwhile I'm still building eedaecb99e locally for the T02 hands-on test and will post those results here.
