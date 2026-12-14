@@ -149,3 +149,22 @@ fn measure_feature_takes_a_vector_direction() {
     assert!((param_value(&mut s, "along_y") - 4.0).abs() < 1e-9);
     assert!((param_value(&mut s, "along_up") - 12.0).abs() < 1e-9);
 }
+
+/// A saved Measure parameter is still there after the design is saved and reopened, and still
+/// follows the model: the file reader's name repair once dropped it, as a Measure feature has no
+/// inputs of its own, and the reopened feature then failed with "needs a parameter name".
+#[test]
+fn measure_feature_parameter_survives_save_and_reopen() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
+    let top = json!({"type": "face", "body": "Body1", "point": [20.0, 15.0, 20.0]});
+    let bottom = json!({"type": "face", "body": "Body1", "point": [20.0, 15.0, 0.0]});
+    run(&mut s, "inspect.measure_feature", json!({"items": [top, bottom], "quantity": "distance", "param": "thickness"})).unwrap();
+    let saved = s.doc.to_json();
+    let mut reopened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    let errors: Vec<String> = reopened.model.results.iter().filter_map(|r| r.error.clone()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!((param_value(&mut reopened, "thickness") - 20.0).abs() < 1e-6);
+    run(&mut reopened, "parameters.change", json!({"name": "d3", "expression": "35"})).unwrap();
+    assert!((param_value(&mut reopened, "thickness") - 35.0).abs() < 1e-6);
+}

@@ -3124,6 +3124,46 @@ mod tests {
         assert_eq!(read(&d.to_json()).unwrap(), d);
     }
 
+    /// A Measure feature has no inputs, but its first name is the read-only parameter it drives:
+    /// the repair the reader runs keeps it, or the reopened feature fails ("needs a parameter
+    /// name") and the parameter is gone.
+    #[test]
+    fn a_measure_features_parameter_name_survives_the_reader() {
+        let mut d = Document::new("measure name");
+        let id = d
+            .add_feature(
+                crate::FeatureKind::Box {
+                    corner: ["0".into(), "0".into(), "0".into()],
+                    length: "10".into(),
+                    width: "10".into(),
+                    height: "10".into(),
+                    operation: crate::Operation::NewBody,
+                    centred: false,
+                    turn: None,
+                },
+                None,
+            )
+            .unwrap();
+        let mut measure = d.feature(id).unwrap().clone();
+        measure.id = id + 1;
+        measure.name = "Measure1".into();
+        measure.kind = crate::FeatureKind::Measure {
+            items: Vec::new(),
+            quantity: Default::default(),
+            between: Default::default(),
+            direction: None,
+        };
+        measure.param_names = vec!["thickness".into()];
+        d.features.push(measure);
+        d.next_id = id + 2;
+        let back = read(&d.to_json()).unwrap();
+        assert_eq!(back.features[1].param_names, vec!["thickness".to_string()]);
+        // A Measure feature saved with no name gets one, like an unnamed input.
+        d.features[1].param_names.clear();
+        let back = read(&d.to_json()).unwrap();
+        assert!(back.features[1].param_names.first().is_some_and(|n| !n.is_empty()), "{:?}", back.features[1].param_names);
+    }
+
     #[test]
     fn large_unnamed_timeline_loads_with_unique_inputs() {
         let mut d = Document::new("large input repair");

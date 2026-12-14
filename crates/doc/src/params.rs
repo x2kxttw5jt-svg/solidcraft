@@ -502,7 +502,7 @@ impl Document {
     /// Give a feature's inputs parameter names (keeping existing names in place).
     pub fn name_feature_inputs(&mut self, id: u64) {
         let Some(idx) = self.feature_index(id) else { return };
-        let n = self.features.get(idx).map(|f| f.kind.inputs().len()).unwrap_or(0);
+        let n = self.features.get(idx).map(|f| kept_name_count(&f.kind)).unwrap_or(0);
         let missing = self.features.get(idx).is_some_and(|f| (0..n).any(|k| f.param_names.get(k).is_none_or(|x| x.is_empty())));
         if missing {
             // Text parameters too, as `next_d_name` counts them: an input never takes a text parameter's name,
@@ -560,7 +560,7 @@ impl Document {
         let mut next = 1usize;
         let mut freed: BTreeSet<usize> = BTreeSet::new();
         for f in &mut self.features {
-            let n = f.kind.inputs().len();
+            let n = kept_name_count(&f.kind);
             for k in 0..n {
                 if f.param_names.get(k).is_some_and(|name| !name.is_empty()) {
                     continue;
@@ -1246,6 +1246,16 @@ impl ParamUser {
             ParamUser::Mirror { name, input, .. } => format!("mirror plane of {name} ({input})"),
             ParamUser::Occurrence { name, input, .. } => format!("occurrence {name} ({input})"),
         }
+    }
+}
+
+/// How many parameter names a feature keeps: one per input, and for a Measure feature (which has
+/// no inputs) the read-only parameter it drives. The file reader's repair drops the names past
+/// this count, so a Measure feature must count its own or it loses it on every reopen.
+fn kept_name_count(kind: &FeatureKind) -> usize {
+    match kind {
+        FeatureKind::Measure { .. } => 1,
+        other => other.inputs().len(),
     }
 }
 
