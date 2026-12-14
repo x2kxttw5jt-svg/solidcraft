@@ -1,0 +1,2132 @@
+diff -ruN base/assets/locales/pending/chain-rule-tolerances.json tree/assets/locales/pending/chain-rule-tolerances.json
+--- a/assets/locales/pending/chain-rule-tolerances.json	1970-01-01 00:00:00.000000000 +0000
++++ b/assets/locales/pending/chain-rule-tolerances.json	2026-12-12 21:21:49.930658508 +0000
+@@ -0,0 +1,10 @@
++{
++  "en": {
++    "ui.chain_angle": "Angle",
++    "ui.chain_angle_tip": "How far a joint may turn, or two faces bend, and still chain (0.1° to 30°; default 2°). Edges whose faces meet at under 0.5° are smooth and can't be rounded.",
++    "ui.chain_gap": "Gap",
++    "ui.chain_gap_tip": "How far apart two edge ends may lie and still join the chain (up to 1 mm). 0 joins only ends that meet.",
++    "ui.chain_tolerance": "Tolerance",
++    "ui.chain_tolerance_tip": "Show the angle and gap the lit rule chains by"
++  }
++}
+diff -ruN base/crates/doc/src/chain_between.rs tree/crates/doc/src/chain_between.rs
+--- a/crates/doc/src/chain_between.rs	2026-12-12 21:10:20.337494684 +0000
++++ b/crates/doc/src/chain_between.rs	2026-12-12 21:12:48.332280688 +0000
+@@ -36,10 +36,19 @@
+     pub start: Position,
+     pub end: Position,
+     pub rule: FaceChainRule,
++    #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
++    pub options: crate::FaceChainOptions,
+     #[serde(default, skip_serializing_if = "ChainBetweenSide::is_default")]
+     pub side: ChainBetweenSide,
+ }
+ 
++impl FaceChainBetween {
++    /// The faces of this run on `mb` ([`face_chain_between_with`]).
++    pub fn chain(&self, mb: &ModelBody) -> Result<Vec<(usize, Vec3)>, String> {
++        face_chain_between_with(mb, *self.start, *self.end, self.rule, self.options, self.side.alt_path)
++    }
++}
++
+ /// Edge indices along the shortest walk by length from `start` to `end` under `rule`: round
+ /// the face loop with `face_edges`, along the start's tangent chain with `tangent` (with
+ /// `options.follow_fillet` as the tangent rule takes it), through any shared vertex with
+@@ -74,6 +83,21 @@
+ 
+ /// Face indices (and points) from `start` to `end` across shared edges.
+ pub fn face_chain_between(mb: &ModelBody, start: Vec3, end: Vec3, rule: FaceChainRule, alt_path: bool) -> Result<Vec<(usize, Vec3)>, String> {
++    face_chain_between_with(mb, start, end, rule, crate::FaceChainOptions::default(), alt_path)
++}
++
++/// [`face_chain_between`] with the rule's options: a Tangent run with an angle tolerance keeps
++/// to the faces joined to the start within that angle (exact faces); without one, as before, it
++/// may cross any shared edge.
++pub fn face_chain_between_with(
++    mb: &ModelBody,
++    start: Vec3,
++    end: Vec3,
++    rule: FaceChainRule,
++    options: crate::FaceChainOptions,
++    alt_path: bool,
++) -> Result<Vec<(usize, Vec3)>, String> {
++    options.check()?;
+     let a = crate::appearance::face_index_at(mb, start).ok_or_else(|| "no face at the start".to_string())?;
+     let b = crate::appearance::face_index_at(mb, end).ok_or_else(|| "no face at the end".to_string())?;
+     if a == b {
+@@ -82,7 +106,21 @@
+     if !matches!(rule, FaceChainRule::Single | FaceChainRule::Adjacent | FaceChainRule::Tangent) {
+         return Err("chain between faces needs single, adjacent or tangent face rule".into());
+     }
+-    let adj = solidcraft_kernel::face_adjacency(&mb.body);
++    let mut adj = solidcraft_kernel::face_adjacency(&mb.body);
++    if let (FaceChainRule::Tangent, Some(degrees)) = (rule, options.angle_tolerance) {
++        let ring: std::collections::BTreeSet<usize> =
++            solidcraft_kernel::tangent_face_chain_of_faces(&mb.body, &[a], degrees.to_radians()).map_err(|e| e.to_string())?.into_iter().collect();
++        if !ring.contains(&b) {
++            return Err("no faces joined within the angle tolerance run from the start to the end".into());
++        }
++        for (f, next) in adj.iter_mut().enumerate() {
++            if ring.contains(&f) {
++                next.retain(|g| ring.contains(g));
++            } else {
++                next.clear();
++            }
++        }
++    }
+     let path = solidcraft_kernel::shortest_edge_path(&adj, a, b, alt_path).map_err(|e| e.to_string())?;
+     let samples = crate::eval::face_samples(mb);
+     Ok(path
+diff -ruN base/crates/doc/src/config_certificates.rs tree/crates/doc/src/config_certificates.rs
+--- a/crates/doc/src/config_certificates.rs	2026-12-12 21:10:20.397494686 +0000
++++ b/crates/doc/src/config_certificates.rs	2026-12-12 21:13:04.509184989 +0000
+@@ -1289,6 +1289,7 @@
+                     distance: "5".into(),
+                     body: None,
+                     face_chain_rule: None,
++                    face_chain_options: Default::default(),
+                     face_chain_between: Vec::new(),
+                 },
+                 Some("OffsetFace1"),
+@@ -1365,6 +1366,7 @@
+                     distance: "5".into(),
+                     body: None,
+                     face_chain_rule: None,
++                    face_chain_options: Default::default(),
+                     face_chain_between: Vec::new(),
+                 },
+                 Some("OffsetFace1"),
+@@ -1459,6 +1461,7 @@
+                     distance: "5".into(),
+                     body: None,
+                     face_chain_rule: None,
++                    face_chain_options: Default::default(),
+                     face_chain_between: Vec::new(),
+                 },
+                 Some("OffsetFace1"),
+diff -ruN base/crates/doc/src/config_shell_tests.rs tree/crates/doc/src/config_shell_tests.rs
+--- a/crates/doc/src/config_shell_tests.rs	2026-12-12 21:10:20.389494685 +0000
++++ b/crates/doc/src/config_shell_tests.rs	2026-12-12 21:13:04.487657794 +0000
+@@ -23,6 +23,7 @@
+                 direction: "inside".into(),
+                 tangent_chain: false,
+                 face_chain_rule: None,
++                face_chain_options: Default::default(),
+                 face_chain_between: Vec::new(),
+             },
+             Some("Shell"),
+@@ -346,6 +347,7 @@
+             direction: "inside".into(),
+             tangent_chain: false,
+             face_chain_rule: None,
++            face_chain_options: Default::default(),
+             face_chain_between: Vec::new(),
+         },
+         Some("Shell"),
+diff -ruN base/crates/doc/src/document.rs tree/crates/doc/src/document.rs
+--- a/crates/doc/src/document.rs	2026-12-12 21:10:20.353494684 +0000
++++ b/crates/doc/src/document.rs	2026-12-12 21:12:54.260724739 +0000
+@@ -2079,6 +2079,9 @@
+         /// on `tangent_chain`.
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         face_chain_rule: Option<crate::FaceChainRule>,
++        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
++        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
++        face_chain_options: crate::FaceChainOptions,
+         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+         face_chain_between: Vec<crate::FaceChainBetween>,
+     },
+@@ -2111,6 +2114,9 @@
+         body: Option<BodyName>,
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         face_chain_rule: Option<crate::FaceChainRule>,
++        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
++        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
++        face_chain_options: crate::FaceChainOptions,
+         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+         face_chain_between: Vec<crate::FaceChainBetween>,
+     },
+@@ -2266,6 +2272,9 @@
+         body: Option<BodyName>,
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         face_chain_rule: Option<crate::FaceChainRule>,
++        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
++        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
++        face_chain_options: crate::FaceChainOptions,
+         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+         face_chain_between: Vec<crate::FaceChainBetween>,
+     },
+@@ -2302,6 +2311,9 @@
+         grow: bool,
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         face_chain_rule: Option<crate::FaceChainRule>,
++        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
++        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
++        face_chain_options: crate::FaceChainOptions,
+     },
+     /// A box around bodies, grown by a margin.
+     BoundingSolid {
+diff -ruN base/crates/doc/src/edge_chain.rs tree/crates/doc/src/edge_chain.rs
+--- a/crates/doc/src/edge_chain.rs	2026-12-12 21:10:20.325494683 +0000
++++ b/crates/doc/src/edge_chain.rs	2026-12-12 21:24:54.405867097 +0000
+@@ -45,8 +45,33 @@
+     }
+ }
+ 
++/// The chain rules' angle tolerance when none is stored, in degrees ([`solidcraft_geom::TANGENT_CHAIN`]).
++pub const CHAIN_ANGLE_DEFAULT: f64 = 2.0;
++/// The angle tolerances a chain rule takes, in degrees.
++pub const CHAIN_ANGLE_RANGE: std::ops::RangeInclusive<f64> = 0.1..=30.0;
++/// The largest gap tolerance a chain rule takes, in mm.
++pub const CHAIN_GAP_MAX: f64 = 1.0;
++
++/// Whether `degrees` is an angle tolerance a chain rule takes; why not, if not.
++pub fn check_chain_angle(degrees: f64) -> Result<(), String> {
++    if degrees.is_finite() && CHAIN_ANGLE_RANGE.contains(&degrees) {
++        Ok(())
++    } else {
++        Err(format!("a chain's angle tolerance must be {}° to {}°", CHAIN_ANGLE_RANGE.start(), CHAIN_ANGLE_RANGE.end()))
++    }
++}
++
++/// Whether `mm` is a gap tolerance a chain rule takes; why not, if not.
++pub fn check_chain_gap(mm: f64) -> Result<(), String> {
++    if mm.is_finite() && mm > 0.0 && mm <= CHAIN_GAP_MAX {
++        Ok(())
++    } else {
++        Err(format!("a chain's gap tolerance must be more than 0 mm and at most {CHAIN_GAP_MAX} mm"))
++    }
++}
++
+ /// Options that refine chain walking (stored with the rule).
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+ pub struct EdgeChainOptions {
+     /// Reserved: Connected always stops where more than two edges meet, and a call that asks
+     /// for this is refused.
+@@ -56,11 +81,36 @@
+     /// curve-style tangent chain only).
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub follow_fillet: bool,
++    /// For Tangent and Connected: how far a joint may turn, in degrees, and still run on
++    /// ([`CHAIN_ANGLE_RANGE`]); absent, [`CHAIN_ANGLE_DEFAULT`].
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub angle_tolerance: Option<f64>,
++    /// For Tangent and Connected: how far apart two edge ends may lie, in mm, and still meet
++    /// (up to [`CHAIN_GAP_MAX`]); absent, only the ends the body joins meet.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub gap_tolerance: Option<f64>,
+ }
+ 
+ impl EdgeChainOptions {
+     pub fn is_default(&self) -> bool {
+-        !self.stop_at_intersection && !self.follow_fillet
++        !self.stop_at_intersection && !self.follow_fillet && self.angle_tolerance.is_none() && self.gap_tolerance.is_none()
++    }
++
++    /// The angle tolerance in radians.
++    pub fn angle(&self) -> f64 {
++        self.angle_tolerance.unwrap_or(CHAIN_ANGLE_DEFAULT).to_radians()
++    }
++
++    /// The walk's tolerance for the kernel.
++    pub fn tolerance(&self) -> solidcraft_kernel::ChainTolerance {
++        solidcraft_kernel::ChainTolerance { angle: self.angle(), gap: self.gap_tolerance }
++    }
++
++    /// Why these options cannot be used, if they cannot: a tolerance out of range (a hostile or
++    /// hand-edited design).
++    pub fn check(&self) -> Result<(), String> {
++        self.angle_tolerance.map_or(Ok(()), check_chain_angle)?;
++        self.gap_tolerance.map_or(Ok(()), check_chain_gap)
+     }
+ }
+ 
+@@ -114,17 +164,23 @@
+     if seed_edges.is_empty() {
+         return Err("none of the chain seeds lie on an edge".into());
+     }
++    options.check()?;
++    let tol = options.tolerance();
+     match rule {
+         EdgeChainRule::Single => Ok(seed_edges.to_vec()),
+-        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges(body, seed_edges).map_err(|e| e.to_string()),
++        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges_within(body, seed_edges, tol).map_err(|e| e.to_string()),
+         EdgeChainRule::Adjacent => solidcraft_kernel::adjacent_edge_ring(body, seed_edges).map_err(|e| e.to_string()),
+         EdgeChainRule::Tangent => {
+-            if path_style && !options.follow_fillet {
+-                solidcraft_kernel::curve_chain_of_edges(body, seed_edges, solidcraft_geom::TANGENT_CHAIN).map_err(|e| e.to_string())
+-            } else {
+-                let points = solidcraft_kernel::edge_middles(body, seed_edges).map_err(|e| e.to_string())?;
+-                solidcraft_kernel::tangent_chain_edges(body, &points).map_err(|e| e.to_string())
+-            }
++            let walk = |seeds: &[usize]| -> solidcraft_kernel::Result<Vec<usize>> {
++                if path_style && !options.follow_fillet {
++                    solidcraft_kernel::curve_chain_of_edges(body, seeds, tol.angle)
++                } else {
++                    let points = solidcraft_kernel::edge_middles(body, seeds)?;
++                    solidcraft_kernel::tangent_chain_edges_at(body, &points, tol.angle)
++                }
++            };
++            let chain = walk(seed_edges).map_err(|e| e.to_string())?;
++            solidcraft_kernel::bridge_chain_gaps(body, chain, tol, walk).map_err(|e| e.to_string())
+         }
+         EdgeChainRule::FaceEdges => solidcraft_kernel::face_loop_edges(body, seed_edges).map_err(|e| e.to_string()),
+         EdgeChainRule::FeatureCurves => model.map(|mb| feature_curve_indices(mb, seed_edges)).unwrap_or_else(|| Ok(seed_edges.to_vec())),
+@@ -168,7 +224,7 @@
+ }
+ 
+ #[cfg(test)]
+-mod tests {
++pub(crate) mod tests {
+     use super::*;
+     use solidcraft_kernel::{box_solid, edge_at_pick, edge_middle};
+ 
+@@ -242,4 +298,111 @@
+         assert!(!rim.is_empty() && rim.iter().all(|e| !block_edges.contains(e)), "the bore's rim gives only the bore's edges: {rim:?}");
+         assert_eq!(rim.len() + block_edges.len(), count, "every edge is the block's or the bore's");
+     }
++
++    /// A plate whose front bends by `kink` degrees at x = 10: its outline runs (0,0), (10,0),
++    /// then 10 mm on at the bend, round to the back; 5 mm deep.
++    pub(crate) fn kinked_plate(kink: f64) -> solidcraft_kernel::Body {
++        use cad_values::{Loop2, Plane, Region2, Vec2};
++        let (s, c) = kink.to_radians().sin_cos();
++        let outline =
++            [Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(10.0 + 10.0 * c, 10.0 * s), Vec2::new(10.0 + 10.0 * c, 8.0), Vec2::new(0.0, 8.0)];
++        solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer: Loop2::polygon(&outline), holes: vec![] }], 0.0, 5.0).unwrap().remove(0)
++    }
++
++    fn with_angle(deg: f64) -> EdgeChainOptions {
++        EdgeChainOptions { angle_tolerance: Some(deg), ..Default::default() }
++    }
++
++    /// The Tangent rule's angle tolerance: a 3° bend stops the chain at the default 2° and is
++    /// walked through at 5°, for paths (curve chain) and for blends (edge chain) alike.
++    #[test]
++    fn tangent_rule_walks_a_bend_within_its_angle_tolerance() {
++        let body = kinked_plate(3.0);
++        let seed = [Vec3::new(5.0, 0.0, 5.0)];
++        for path_style in [true, false] {
++            let at = |options| expand_edge_indices(&body, &seed, EdgeChainRule::Tangent, options, path_style).unwrap();
++            assert_eq!(at(EdgeChainOptions::default()).len(), 1, "path {path_style}: a 3° bend stops the default");
++            assert_eq!(at(with_angle(2.0)).len(), 1, "path {path_style}: a 3° bend stops 2°");
++            let through = at(with_angle(5.0));
++            assert_eq!(through.len(), 2, "path {path_style}: 5° runs on through the 3° bend: {through:?}");
++            for e in through {
++                let m = edge_middle(&body, e).unwrap().unwrap();
++                assert!((m.z - 5.0).abs() < 1e-6, "edge {e} at {m:?} is not on the top front");
++            }
++        }
++    }
++
++    /// Two blocks 0.01 mm apart, end to end: their top front edges join across the gap only
++    /// with a gap tolerance that spans it, for Tangent and Connected.
++    #[test]
++    fn a_gap_tolerance_joins_edges_whose_ends_do_not_quite_meet() {
++        let a = box_solid(Vec3::ZERO, Vec3::new(10.0, 6.0, 5.0)).unwrap();
++        let b = box_solid(Vec3::new(10.01, 0.0, 0.0), Vec3::new(20.01, 6.0, 5.0)).unwrap();
++        let body = solidcraft_kernel::union_apart(&[a, b]).unwrap().unwrap();
++        let seed = [Vec3::new(5.0, 0.0, 5.0)];
++        let far = edge_at_pick(&body, Vec3::new(15.0, 0.0, 5.0)).unwrap();
++        let gap = |mm| EdgeChainOptions { gap_tolerance: mm, ..Default::default() };
++        for rule in [EdgeChainRule::Tangent, EdgeChainRule::Connected] {
++            let apart = expand_edge_indices(&body, &seed, rule, gap(None), true).unwrap();
++            assert!(!apart.contains(&far), "{rule:?}: no gap tolerance keeps the blocks apart: {apart:?}");
++            let short = expand_edge_indices(&body, &seed, rule, gap(Some(0.005)), true).unwrap();
++            assert!(!short.contains(&far), "{rule:?}: 0.005 mm does not span 0.01 mm: {short:?}");
++            let joined = expand_edge_indices(&body, &seed, rule, gap(Some(0.02)), true).unwrap();
++            assert!(joined.contains(&far), "{rule:?}: 0.02 mm spans the gap: {joined:?}");
++        }
++        let tangent = expand_edge_indices(&body, &seed, EdgeChainRule::Tangent, gap(Some(0.02)), false).unwrap();
++        assert_eq!(tangent.len(), 2, "the two straight edges and nothing round the corners: {tangent:?}");
++    }
++
++    /// Tolerances out of range (hand-edited or hostile designs) are refused, never walked and
++    /// never a panic; the defaults are stored as nothing.
++    #[test]
++    fn chain_tolerances_out_of_range_are_refused() {
++        let body = kinked_plate(3.0);
++        let seed = [Vec3::new(5.0, 0.0, 5.0)];
++        for deg in [f64::NAN, f64::INFINITY, -2.0, 0.0, 0.05, 30.5, 1e300] {
++            assert!(with_angle(deg).check().is_err(), "{deg}");
++            assert!(expand_edge_indices(&body, &seed, EdgeChainRule::Tangent, with_angle(deg), false).is_err(), "{deg}");
++            assert!(expand_edge_indices(&body, &seed, EdgeChainRule::Connected, with_angle(deg), true).is_err(), "{deg}");
++        }
++        for mm in [f64::NAN, -0.01, 0.0, 1.5, 1e300] {
++            let o = EdgeChainOptions { gap_tolerance: Some(mm), ..Default::default() };
++            assert!(o.check().is_err(), "{mm}");
++            assert!(expand_edge_indices(&body, &seed, EdgeChainRule::Connected, o, true).is_err(), "{mm}");
++        }
++        for deg in [0.1, 2.0, 30.0] {
++            assert!(with_angle(deg).check().is_ok(), "{deg}");
++        }
++        assert_eq!(serde_json::to_value(EdgeChainOptions::default()).unwrap(), serde_json::json!({}));
++        let set = EdgeChainOptions { angle_tolerance: Some(5.0), gap_tolerance: Some(0.02), ..Default::default() };
++        let v = serde_json::to_value(set).unwrap();
++        assert_eq!(v, serde_json::json!({"angle_tolerance": 5.0, "gap_tolerance": 0.02}));
++        assert_eq!(serde_json::from_value::<EdgeChainOptions>(v).unwrap(), set);
++    }
++
++    /// A design saves the tolerances only where they differ from the defaults, and reads them
++    /// back unchanged.
++    #[test]
++    fn chain_tolerances_round_trip_through_a_saved_design() {
++        use crate::Document;
++        let mut doc = Document::new("tolerances");
++        let block = serde_json::json!({"type":"box","corner":["0","0","0"],"length":"20","width":"12","height":"10","operation":"new_body"});
++        doc.add_feature(serde_json::from_value(block).unwrap(), Some("Block")).unwrap();
++        let fillet = |options| serde_json::json!({"type":"fillet","edges":[[10.0,0.0,10.0]],"radius":"1","edge_chain_rule":"tangent","edge_chain_options":options});
++        let shell = serde_json::json!({"type":"shell","faces":[[10.0,6.0,10.0]],"thickness":"1","face_chain_rule":"tangent","face_chain_options":{"angle_tolerance":5.0}});
++        let plain = serde_json::json!({"type":"shell","faces":[[10.0,6.0,10.0]],"thickness":"1","face_chain_rule":"tangent"});
++        doc.add_feature(serde_json::from_value(fillet(serde_json::json!({"angle_tolerance":5.0,"gap_tolerance":0.02}))).unwrap(), Some("Round"))
++            .unwrap();
++        doc.add_feature(serde_json::from_value(fillet(serde_json::json!({}))).unwrap(), Some("Plain round")).unwrap();
++        doc.add_feature(serde_json::from_value(shell).unwrap(), Some("Shell")).unwrap();
++        doc.add_feature(serde_json::from_value(plain).unwrap(), Some("Plain shell")).unwrap();
++        let saved = doc.to_json();
++        assert_eq!(saved.matches("\"angle_tolerance\"").count(), 2, "{saved}");
++        assert_eq!(saved.matches("\"gap_tolerance\"").count(), 1, "{saved}");
++        assert_eq!(saved.matches("face_chain_options").count(), 1, "the default is not saved: {saved}");
++        let back = Document::from_json(&saved).unwrap();
++        let kinds = |d: &Document| d.features.iter().map(|f| f.kind.clone()).collect::<Vec<_>>();
++        assert_eq!(kinds(&back), kinds(&doc));
++        assert_eq!(back.to_json(), saved);
++    }
+ }
+diff -ruN base/crates/doc/src/eval.rs tree/crates/doc/src/eval.rs
+--- a/crates/doc/src/eval.rs	2026-12-12 21:10:20.369494685 +0000
++++ b/crates/doc/src/eval.rs	2026-12-12 21:14:50.137504332 +0000
+@@ -13883,11 +13883,12 @@
+     rule: Option<crate::FaceChainRule>,
+     tangent_chain: bool,
+     face_chain_between: &[crate::FaceChainBetween],
++    options: crate::FaceChainOptions,
+ ) -> Result<Vec<Vec3>> {
+     let rule = rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(tangent_chain));
+     let reach = (mb.body.size() * 1e-3).max(1e-3);
+     let mut out = if rule.is_associative() {
+-        let chain = crate::expand_face_chain(mb, picks, rule).map_err(DocError::Invalid)?;
++        let chain = crate::expand_face_chain_with(mb, picks, rule, options).map_err(DocError::Invalid)?;
+         let mut out = picks.to_vec();
+         for (_, p) in chain {
+             if !out.iter().any(|q| q.dist(p) < reach) {
+@@ -13899,7 +13900,7 @@
+         picks.to_vec()
+     };
+     for seg in face_chain_between {
+-        let chain = crate::face_chain_between(mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
++        let chain = seg.chain(mb).map_err(DocError::Invalid)?;
+         for (_, p) in chain {
+             if !out.iter().any(|q| q.dist(p) < reach) {
+                 out.push(p);
+@@ -13939,7 +13940,11 @@
+         // A variable or spline round takes each picked edge's chain itself (`law_by_law`): it is
+         // given the picks alone, as before chain rules.
+         crate::EdgeChainRule::Tangent if !blend_propagates_tangent_chain(kind) => seeds.to_vec(),
+-        crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(DocError::from)?,
++        // A gap tolerance walks by edge indices below, bridging the gaps.
++        crate::EdgeChainRule::Tangent if options.gap_tolerance.is_none() => {
++            options.check().map_err(DocError::Invalid)?;
++            kernel::tangent_chain_at(body, seeds, options.angle()).map_err(DocError::from)?
++        }
+         // Feature curves need the edges' names (which feature made each), not just the shape.
+         crate::EdgeChainRule::FeatureCurves => {
+             let indices = crate::expand_edge_chain_on_model(mb, seeds, rule, options, false).map_err(DocError::Invalid)?;
+@@ -28211,7 +28216,7 @@
+         }
+         FeatureKind::Thread { .. } => thread::eval(doc, vals, f, st, warning),
+         FeatureKind::ShaftSpline { .. } => shaft_spline::eval(vals, f, st, warning),
+-        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule, face_chain_between } => {
++        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule, face_chain_between, face_chain_options } => {
+             let t = val(vals, thickness, Kind::Length)?;
+             // No face opened (a closed hollow body) picks no body: the one there is, or the named one.
+             let i = match (faces.is_empty(), body, st.bodies.len()) {
+@@ -28240,7 +28245,7 @@
+             }
+             let rule = face_chain_rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(*tangent_chain));
+             let open = if rule.is_associative() {
+-                let chain = crate::expand_face_chain(&mb, &picks, rule).map_err(DocError::Invalid)?;
++                let chain = crate::expand_face_chain_with(&mb, &picks, rule, *face_chain_options).map_err(DocError::Invalid)?;
+                 if !chain.is_empty() && chain.len() == mb.body.face_count() {
+                     return Err(DocError::Invalid(
+                         "this face rule opens every face of this body, leaving no walls; use a narrower rule or select fewer faces".into(),
+@@ -28249,14 +28254,14 @@
+                 let mut open = picks;
+                 open.extend(chain.into_iter().map(|(_, point)| point));
+                 for seg in face_chain_between {
+-                    let chain = crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
++                    let chain = seg.chain(&mb).map_err(DocError::Invalid)?;
+                     open.extend(chain.into_iter().map(|(_, point)| point));
+                 }
+                 open
+             } else {
+                 let mut open = picks;
+                 for seg in face_chain_between {
+-                    let chain = crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
++                    let chain = seg.chain(&mb).map_err(DocError::Invalid)?;
+                     open.extend(chain.into_iter().map(|(_, point)| point));
+                 }
+                 open
+@@ -28320,13 +28325,13 @@
+             }
+             Ok(())
+         }
+-        FeatureKind::Draft { faces, angle, neutral, pull, pull_vector, body, face_chain_rule, face_chain_between } => {
++        FeatureKind::Draft { faces, angle, neutral, pull, pull_vector, body, face_chain_rule, face_chain_between, face_chain_options } => {
+             let a = val(vals, angle, Kind::Angle)?;
+             let pl = doc.resolve_plane_in(vals, neutral, 0, f.component, Some(st))?;
+             let pull = draft_pull(doc, vals, st, f.component, *pull, pull_vector.as_ref())?;
+             let i = body_at(st, body, &crate::plain(faces))?;
+             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
+-            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
++            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between, *face_chain_options)?;
+             let nb = Traced::step(kernel::draft(&mb.body, &picks, &pl, pull, a)?, &[&mb.traced()]);
+             if let Some(slot) = st.bodies.get_mut(i) {
+                 *slot = mb.remade(nb);
+@@ -29694,7 +29699,7 @@
+             }
+             Ok(())
+         }
+-        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule, face_chain_between } => {
++        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule, face_chain_between, face_chain_options } => {
+             let d = val(vals, distance, Kind::Length)?;
+             let i = body_at(st, body, &crate::plain(faces))?;
+             // A distance of 0 leaves the faces where they are, as Offset Plane does; a parameter
+@@ -29703,7 +29708,7 @@
+                 return Ok(());
+             }
+             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
+-            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
++            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between, *face_chain_options)?;
+             let nb = Traced::step(kernel::offset_faces(&mb.body, &picked, d)?, &[&mb.traced()]);
+             if let Some(slot) = st.bodies.get_mut(i) {
+                 *slot = mb.remade(nb);
+@@ -29718,10 +29723,10 @@
+             st.named_faces.entry(f.id).or_insert_with(|| vec![face.0]);
+             Ok(())
+         }
+-        FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule } => {
++        FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule, face_chain_options } => {
+             let i = body_at(st, body, &crate::plain(faces))?;
+             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
+-            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, &[])?;
++            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, &[], *face_chain_options)?;
+             let mut picked: Vec<usize> = Vec::new();
+             for p in &expanded {
+                 let fi = crate::appearance::face_index_at(&mb, *p)
+diff -ruN base/crates/doc/src/eval_cost_tests.rs tree/crates/doc/src/eval_cost_tests.rs
+--- a/crates/doc/src/eval_cost_tests.rs	2026-12-12 21:10:20.405494686 +0000
++++ b/crates/doc/src/eval_cost_tests.rs	2026-12-12 21:13:04.547309237 +0000
+@@ -7377,6 +7377,7 @@
+         direction: String::new(),
+         tangent_chain: false,
+         face_chain_rule: None,
++        face_chain_options: Default::default(),
+         face_chain_between: Vec::new(),
+     };
+     let mut seed = Model::new();
+@@ -7514,6 +7515,7 @@
+         distance: "2".into(),
+         body: Some("PlateC".into()),
+         face_chain_rule: None,
++        face_chain_options: Default::default(),
+         face_chain_between: Vec::new(),
+     };
+     seed.evaluate(&doc);
+@@ -10487,6 +10489,7 @@
+                 direction: String::new(),
+                 tangent_chain: false,
+                 face_chain_rule: None,
++                face_chain_options: Default::default(),
+                 face_chain_between: Vec::new(),
+             },
+             Some("BaseCupShell"),
+@@ -14051,6 +14054,7 @@
+         distance: "5".into(),
+         body: None,
+         face_chain_rule: None,
++        face_chain_options: Default::default(),
+         face_chain_between: Vec::new(),
+     };
+     let offset = doc.add_feature(kind, None).unwrap();
+diff -ruN base/crates/doc/src/face_chain.rs tree/crates/doc/src/face_chain.rs
+--- a/crates/doc/src/face_chain.rs	2026-12-12 21:10:20.333494683 +0000
++++ b/crates/doc/src/face_chain.rs	2026-12-12 21:17:27.427293553 +0000
+@@ -31,14 +31,49 @@
+     }
+ }
+ 
++/// Options that refine a face rule (stored with the rule).
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
++pub struct FaceChainOptions {
++    /// For Tangent: how far two faces may meet off tangent, in degrees, and still join the
++    /// chain ([`crate::edge_chain::CHAIN_ANGLE_RANGE`]); absent, the 2° the rule has always used.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub angle_tolerance: Option<f64>,
++}
++
++impl FaceChainOptions {
++    pub fn is_default(&self) -> bool {
++        self.angle_tolerance.is_none()
++    }
++
++    /// Why these options cannot be used, if they cannot: an angle out of range.
++    pub fn check(&self) -> Result<(), String> {
++        self.angle_tolerance.map_or(Ok(()), crate::edge_chain::check_chain_angle)
++    }
++}
++
+ /// Face index and a point on it, one row per face.
+ pub fn expand_face_chain(mb: &ModelBody, seeds: &[Vec3], rule: FaceChainRule) -> Result<Vec<(usize, Vec3)>, String> {
++    expand_face_chain_with(mb, seeds, rule, FaceChainOptions::default())
++}
++
++/// [`expand_face_chain`] with the rule's options. A Tangent rule with an angle tolerance walks
++/// the body's exact faces ([`solidcraft_kernel::tangent_face_chain_of_faces`]); without one it
++/// keeps the walk it has always made, so a design saved before tolerances opens unchanged.
++pub fn expand_face_chain_with(mb: &ModelBody, seeds: &[Vec3], rule: FaceChainRule, options: FaceChainOptions) -> Result<Vec<(usize, Vec3)>, String> {
+     if seeds.is_empty() {
+         return Err("the face chain needs at least one seed".into());
+     }
++    options.check()?;
+     match rule {
+         FaceChainRule::Single => single_faces(mb, seeds),
+-        FaceChainRule::Tangent => Ok(crate::tangent_face_chain(mb, seeds)),
++        FaceChainRule::Tangent => match options.angle_tolerance {
++            None => Ok(crate::tangent_face_chain(mb, seeds)),
++            Some(degrees) => {
++                let picked: Vec<usize> = single_faces(mb, seeds)?.into_iter().map(|(f, _)| f).collect();
++                let faces = solidcraft_kernel::tangent_face_chain_of_faces(&mb.body, &picked, degrees.to_radians()).map_err(|e| e.to_string())?;
++                order_faces(mb, seeds, &faces.into_iter().collect())
++            }
++        },
+         FaceChainRule::Adjacent => adjacent_faces(mb, seeds),
+         FaceChainRule::Feature => feature_faces(mb, seeds),
+         FaceChainRule::Body => body_faces(mb, seeds),
+@@ -161,4 +196,19 @@
+         let all = expand_face_chain(&mb, &[p], FaceChainRule::Body).unwrap();
+         assert_eq!(all.len(), mb.body.face_count());
+     }
++
++    /// The Tangent face rule's angle tolerance: the two front faces of a plate bent by 3° chain
++    /// at 5° and not at 2°; a value out of range is refused.
++    #[test]
++    fn tangent_face_rule_walks_a_bend_within_its_angle_tolerance() {
++        let mb = ModelBody::new("Plate".into(), crate::edge_chain::tests::kinked_plate(3.0), 0);
++        let p = Vec3::new(5.0, 0.0, 2.5);
++        let at = |deg: f64| expand_face_chain_with(&mb, &[p], FaceChainRule::Tangent, FaceChainOptions { angle_tolerance: Some(deg) });
++        assert_eq!(at(2.0).unwrap().len(), 1);
++        assert_eq!(at(5.0).unwrap().len(), 2);
++        assert_eq!(expand_face_chain(&mb, &[p], FaceChainRule::Tangent).unwrap().len(), 1, "the default stops at the bend");
++        for deg in [f64::NAN, -1.0, 0.0, 31.0, 1e300] {
++            assert!(at(deg).is_err(), "{deg}");
++        }
++    }
+ }
+diff -ruN base/crates/doc/src/format/pending/chain-rule-tolerances.rs tree/crates/doc/src/format/pending/chain-rule-tolerances.rs
+--- a/crates/doc/src/format/pending/chain-rule-tolerances.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/crates/doc/src/format/pending/chain-rule-tolerances.rs	2026-12-12 21:17:36.107106531 +0000
+@@ -0,0 +1,10 @@
++//! Chain rule tolerances: `edge_chain_options`, `path_chain_options` and each
++//! `edge_chain_between[].options` may save `angle_tolerance` (degrees, 0.1 to 30; how far a
++//! joint may turn and still chain under Tangent and Connected) and `gap_tolerance` (mm, at most
++//! 1; how far apart two edge ends may lie and still join). Shell, draft, offset face and delete
++//! face may save `face_chain_options.angle_tolerance`, and each `face_chain_between[]` its
++//! `options.angle_tolerance`, for the Tangent face rule. Each is saved only when it differs from
++//! the default, so an older design, and one that keeps the defaults, chains as before (2°, and
++//! only ends the body joins). The last release warns about the newer format number and opens
++//! the design, chaining with its fixed 2° and no gap; a value out of range is refused when the
++//! chain is walked.
+diff -ruN base/crates/doc/src/forms.rs tree/crates/doc/src/forms.rs
+--- a/crates/doc/src/forms.rs	2026-12-12 21:10:20.377494685 +0000
++++ b/crates/doc/src/forms.rs	2026-12-12 21:13:04.467926299 +0000
+@@ -1806,6 +1806,7 @@
+                 heal: false,
+                 grow: false,
+                 face_chain_rule: None,
++                face_chain_options: Default::default(),
+             },
+             None,
+         )
+diff -ruN base/crates/doc/src/lib.rs tree/crates/doc/src/lib.rs
+--- a/crates/doc/src/lib.rs	2026-12-12 21:10:20.345494684 +0000
++++ b/crates/doc/src/lib.rs	2026-12-12 21:24:48.317525725 +0000
+@@ -246,12 +246,14 @@
+ pub use chain_between::FaceChainBetween;
+ pub use chain_between::edge_chain_between;
+ pub use chain_between::face_chain_between;
++pub use chain_between::face_chain_between_with;
+ pub use document::*;
+ pub use edge_chain::EdgeChainOptions;
+ pub use edge_chain::EdgeChainRule;
+ pub use edge_chain::expand_edge_chain_on_model;
+ pub use edge_chain::expand_edge_indices;
+ pub use edge_chain::expand_edge_positions;
++pub use edge_chain::{CHAIN_ANGLE_DEFAULT, CHAIN_ANGLE_RANGE, CHAIN_GAP_MAX, check_chain_angle, check_chain_gap};
+ pub use eval::EdgeRef;
+ pub use eval::EvalCache;
+ pub use eval::ExtrudeEnds;
+@@ -352,8 +354,10 @@
+ pub use eval::world_state_moved_reusing_keeping_forms;
+ pub use eval::world_state_reusing;
+ pub use expr::Expr;
++pub use face_chain::FaceChainOptions;
+ pub use face_chain::FaceChainRule;
+ pub use face_chain::expand_face_chain;
++pub use face_chain::expand_face_chain_with;
+ pub use feature_geometry::restored_thread_pick;
+ pub use names::BodyName;
+ pub use names::FeatureId;
+diff -ruN base/crates/doc/src/placement_reuse.rs tree/crates/doc/src/placement_reuse.rs
+--- a/crates/doc/src/placement_reuse.rs	2026-12-12 21:10:20.385494685 +0000
++++ b/crates/doc/src/placement_reuse.rs	2026-12-12 21:24:48.369525727 +0000
+@@ -577,7 +577,16 @@
+                     None => modified_or_created_bodies_owned_by(doc, before, after, f.component, true),
+                 }
+         }
+-        FeatureKind::Shell { faces: _, thickness: _, body, direction: _, tangent_chain: _, face_chain_rule: _, face_chain_between: _ } => {
++        FeatureKind::Shell {
++            faces: _,
++            thickness: _,
++            body,
++            direction: _,
++            tangent_chain: _,
++            face_chain_rule: _,
++            face_chain_between: _,
++            face_chain_options: _,
++        } => {
+             no_edge_attachments(f)
+                 && face_names_owned_by(doc, before, f, f.component)
+                 && match body {
+diff -ruN base/crates/engine/src/cmd/edge_chain_tests.rs tree/crates/engine/src/cmd/edge_chain_tests.rs
+--- a/crates/engine/src/cmd/edge_chain_tests.rs	2026-12-12 21:22:53.490883715 +0000
++++ b/crates/engine/src/cmd/edge_chain_tests.rs	2026-12-12 21:22:57.259467609 +0000
+@@ -139,3 +139,49 @@
+     let id = s.doc.features.last().unwrap().id;
+     assert!(s.model.result(id).unwrap().error.is_none());
+ }
++
++/// Chain tolerances on a command: a value out of range, or not a number, is refused with a
++/// message (never a panic); a value in range is saved, and the default angle is saved as none.
++#[test]
++fn chain_tolerances_are_checked_and_saved() {
++    let mut s = Session::default();
++    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "B"}));
++    let fillet = |extra: serde_json::Value| {
++        let mut p = json!({"edges": [[10.0, 0.0, 10.0]], "edge_chain_rule": "tangent", "radius": 1, "body": "B"});
++        for (k, v) in extra.as_object().unwrap() {
++            p[k] = v.clone();
++        }
++        p
++    };
++    for bad in [
++        json!({"chain_angle_tolerance": -2.0}),
++        json!({"chain_angle_tolerance": 0.0}),
++        json!({"chain_angle_tolerance": 45.0}),
++        json!({"chain_angle_tolerance": 1e300}),
++        json!({"chain_angle_tolerance": "5"}),
++        json!({"chain_gap_tolerance": 0.0}),
++        json!({"chain_gap_tolerance": -0.01}),
++        json!({"chain_gap_tolerance": 2.0}),
++        json!({"edge_chain_between": [{"start": [10.0, 0.0, 10.0], "end": [20.0, 10.0, 10.0], "rule": "tangent", "options": {"angle_tolerance": 90.0}}]}),
++    ] {
++        let before = s.doc.features.len();
++        assert!(s.execute("solid.fillet", &fillet(bad.clone())).is_err(), "{bad}");
++        assert_eq!(s.doc.features.len(), before, "{bad}: nothing added");
++    }
++    let saved = |s: &Session| match &s.doc.features.last().unwrap().kind {
++        solidcraft_doc::FeatureKind::Fillet { edge_chain_options, .. } => *edge_chain_options,
++        other => panic!("{other:?}"),
++    };
++    run(&mut s, "solid.fillet", fillet(json!({"chain_angle_tolerance": 2.0})));
++    assert!(saved(&s).is_default(), "the default angle is saved as none");
++    run(&mut s, "edit.undo", json!({}));
++    run(&mut s, "solid.fillet", fillet(json!({"chain_angle_tolerance": 5.0, "chain_gap_tolerance": 0.02})));
++    let o = saved(&s);
++    assert_eq!((o.angle_tolerance, o.gap_tolerance), (Some(5.0), Some(0.02)));
++    let id = s.doc.features.last().unwrap().id;
++    assert!(s.model.result(id).unwrap().error.is_none());
++    for bad in [-1.0, 31.0, f64::MAX] {
++        let p = json!({"faces": [[10.0, 0.0, 10.0]], "face_chain_rule": "tangent", "thickness": 1, "body": "B", "chain_angle_tolerance": bad});
++        assert!(s.execute("solid.shell", &p).is_err(), "{bad}");
++    }
++}
+diff -ruN base/crates/engine/src/cmd/features.rs tree/crates/engine/src/cmd/features.rs
+--- a/crates/engine/src/cmd/features.rs	2026-12-12 21:10:20.417494686 +0000
++++ b/crates/engine/src/cmd/features.rs	2026-12-12 21:15:16.312738127 +0000
+@@ -7428,6 +7428,7 @@
+             face_chain_rule: face_chain_rule_param(p, cmd)?
+                 .or_else(|| bool_(p, "tangent_chain").filter(|&on| on).map(|_| solidcraft_doc::FaceChainRule::Tangent)),
+             face_chain_between: face_chain_between_param(p, cmd)?,
++            face_chain_options: face_chain_options_param(p, cmd)?,
+         },
+     )
+ }
+@@ -7464,6 +7465,7 @@
+             body: picked.body.clone().map(BodyName),
+             face_chain_rule: face_chain_rule_param(p, cmd)?,
+             face_chain_between: face_chain_between_param(p, cmd)?,
++            face_chain_options: face_chain_options_param(p, cmd)?,
+         },
+     )
+ }
+@@ -7655,7 +7657,37 @@
+     if bool_(p, "stop_at_intersection") == Some(true) {
+         return Err(bad(cmd, STOP_AT_INTERSECTION));
+     }
+-    Ok(solidcraft_doc::EdgeChainOptions { stop_at_intersection: false, follow_fillet: bool_(p, "follow_fillet").unwrap_or(false) })
++    Ok(solidcraft_doc::EdgeChainOptions {
++        follow_fillet: bool_(p, "follow_fillet").unwrap_or(false),
++        angle_tolerance: chain_angle_param(p, cmd)?,
++        gap_tolerance: chain_tolerance_param(p, "chain_gap_tolerance", cmd, solidcraft_doc::check_chain_gap)?,
++        ..Default::default()
++    })
++}
++
++/// A face rule's options: its angle tolerance.
++fn face_chain_options_param(p: &Value, cmd: &str) -> Result<solidcraft_doc::FaceChainOptions> {
++    Ok(solidcraft_doc::FaceChainOptions { angle_tolerance: chain_angle_param(p, cmd)? })
++}
++
++/// `chain_angle_tolerance` in degrees; the default is stored as no value, so a design that
++/// keeps it reads as before.
++fn chain_angle_param(p: &Value, cmd: &str) -> Result<Option<f64>> {
++    let deg = chain_tolerance_param(p, "chain_angle_tolerance", cmd, solidcraft_doc::check_chain_angle)?;
++    Ok(deg.filter(|d| (d - solidcraft_doc::CHAIN_ANGLE_DEFAULT).abs() > 1e-9))
++}
++
++/// A tolerance `key`, checked by `check`: absent or null is none; anything else must be a number
++/// `check` takes.
++fn chain_tolerance_param(p: &Value, key: &str, cmd: &str, check: fn(f64) -> std::result::Result<(), String>) -> Result<Option<f64>> {
++    match p.get(key) {
++        None | Some(Value::Null) => Ok(None),
++        Some(v) => {
++            let x = v.as_f64().ok_or_else(|| bad(cmd, format!("`{key}` must be a number")))?;
++            check(x).map_err(|e| bad(cmd, format!("`{key}`: {e}")))?;
++            Ok(Some(x))
++        }
++    }
+ }
+ 
+ const STOP_AT_INTERSECTION: &str = "`stop_at_intersection` is not available: Connected always stops where more than two edges meet";
+@@ -7678,6 +7710,7 @@
+             if pair.options.stop_at_intersection {
+                 return Err(bad(cmd, format!("edge_chain_between[{i}]: {STOP_AT_INTERSECTION}")));
+             }
++            pair.options.check().map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))?;
+             if matches!(pair.rule, solidcraft_doc::EdgeChainRule::SheetBoundary | solidcraft_doc::EdgeChainRule::RegionBoundary) {
+                 return Err(bad(cmd, format!("edge_chain_between[{i}]: the sheet and region boundary chain rules are not available yet")));
+             }
+@@ -7696,7 +7729,10 @@
+     arr.iter()
+         .enumerate()
+         .map(|(i, v)| {
+-            serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone()).map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))
++            let pair = serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone())
++                .map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))?;
++            pair.options.check().map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))?;
++            Ok(pair)
+         })
+         .collect()
+ }
+@@ -8601,6 +8637,7 @@
+             heal,
+             grow,
+             face_chain_rule: face_chain_rule_param(p, "face.delete")?,
++            face_chain_options: face_chain_options_param(p, "face.delete")?,
+         },
+     )
+ }
+@@ -8621,6 +8658,7 @@
+             body: picked.body.clone().map(BodyName),
+             face_chain_rule: face_chain_rule_param(p, cmd)?,
+             face_chain_between: face_chain_between_param(p, cmd)?,
++            face_chain_options: face_chain_options_param(p, cmd)?,
+         },
+     )
+ }
+diff -ruN base/crates/engine/src/schema/features.rs tree/crates/engine/src/schema/features.rs
+--- a/crates/engine/src/schema/features.rs	2026-12-12 21:10:20.425494687 +0000
++++ b/crates/engine/src/schema/features.rs	2026-12-12 21:15:39.035477433 +0000
+@@ -1237,6 +1237,27 @@
+     /// With `tangent`: walk through smooth seams and rounds too.
+     #[serde(default)]
+     pub follow_fillet: Option<bool>,
++    /// With `tangent` or `connected`: how far a joint may turn, in degrees, and still chain
++    /// (0.1 to 30). Default: 2.
++    #[serde(default)]
++    #[schemars(range(min = 0.1, max = 30.0))]
++    pub angle_tolerance: Option<f64>,
++    /// With `tangent` or `connected`: how far apart two edge ends may lie, in mm, and still
++    /// join (more than 0, at most 1). Default: only ends the body joins.
++    #[serde(default)]
++    #[schemars(range(max = 1.0))]
++    pub gap_tolerance: Option<f64>,
++}
++
++/// Refinements of a face chain rule.
++#[derive(Debug, Default, Deserialize, JsonSchema)]
++#[schemars(deny_unknown_fields)]
++pub struct FaceChainOptionsParam {
++    /// With `tangent`: how far two faces may bend, in degrees, and still chain (0.1 to 30).
++    /// Default: 2.
++    #[serde(default)]
++    #[schemars(range(min = 0.1, max = 30.0))]
++    pub angle_tolerance: Option<f64>,
+ }
+ 
+ /// The shortest chain of edges between two picked points, under a rule.
+@@ -1264,6 +1285,8 @@
+     pub end: Point3,
+     pub rule: FaceChainRuleParam,
+     #[serde(default)]
++    pub options: Option<FaceChainOptionsParam>,
++    #[serde(default)]
+     pub side: Option<ChainBetweenSideParam>,
+ }
+ 
+@@ -1275,6 +1298,16 @@
+     /// With `tangent`: walk through smooth seams and rounds too. Default: false.
+     #[serde(default)]
+     pub follow_fillet: Option<bool>,
++    /// With `tangent` or `connected`: how far a joint may turn, in degrees, and still chain
++    /// (0.1 to 30). Default: 2.
++    #[serde(default)]
++    #[schemars(range(min = 0.1, max = 30.0))]
++    pub chain_angle_tolerance: Option<f64>,
++    /// With `tangent` or `connected`: how far apart two edge ends may lie, in mm, and still
++    /// join (more than 0, at most 1). Default: only ends the body joins.
++    #[serde(default)]
++    #[schemars(range(max = 1.0))]
++    pub chain_gap_tolerance: Option<f64>,
+     /// Chains between pairs of picks, added to the picked edges (at most 1000).
+     #[serde(default)]
+     #[schemars(length(max = 1000))]
+@@ -1286,6 +1319,11 @@
+ pub struct FaceChainKeys {
+     #[serde(default)]
+     pub face_chain_rule: Option<FaceChainRuleParam>,
++    /// With `tangent`: how far two faces may bend, in degrees, and still chain (0.1 to 30).
++    /// Default: 2.
++    #[serde(default)]
++    #[schemars(range(min = 0.1, max = 30.0))]
++    pub chain_angle_tolerance: Option<f64>,
+     /// Runs of faces between pairs of picks, added to the picked faces (at most 1000).
+     #[serde(default)]
+     #[schemars(length(max = 1000))]
+@@ -1301,6 +1339,16 @@
+     /// With `tangent`: walk through smooth seams and rounds too. Default: false.
+     #[serde(default)]
+     pub follow_fillet: Option<bool>,
++    /// With `tangent` or `connected`: how far a joint may turn, in degrees, and still chain
++    /// (0.1 to 30). Default: 2.
++    #[serde(default)]
++    #[schemars(range(min = 0.1, max = 30.0))]
++    pub chain_angle_tolerance: Option<f64>,
++    /// With `tangent` or `connected`: how far apart two edge ends may lie, in mm, and still
++    /// join (more than 0, at most 1). Default: only ends the body joins.
++    #[serde(default)]
++    #[schemars(range(max = 1.0))]
++    pub chain_gap_tolerance: Option<f64>,
+ }
+ 
+ /// Faces or edges, and the size the fillet's `type` needs ([`fillet_size`]).
+diff -ruN base/crates/engine/src/schema/features_tests.rs tree/crates/engine/src/schema/features_tests.rs
+--- a/crates/engine/src/schema/features_tests.rs	2026-12-12 21:10:20.433494687 +0000
++++ b/crates/engine/src/schema/features_tests.rs	2026-12-12 21:24:48.805525742 +0000
+@@ -218,6 +218,8 @@
+             "all_bodies_touched",
+             "body_name",
+             "body_names",
++            "chain_angle_tolerance",
++            "chain_gap_tolerance",
+             "component_name",
+             "diameter",
+             "follow_fillet",
+@@ -254,6 +256,8 @@
+             "body",
+             "body_name",
+             "body_names",
++            "chain_angle_tolerance",
++            "chain_gap_tolerance",
+             "corner",
+             "distance",
+             "distance2",
+@@ -287,6 +291,8 @@
+             "body",
+             "body_name",
+             "body_names",
++            "chain_angle_tolerance",
++            "chain_gap_tolerance",
+             "distance",
+             "distance2",
+             "edge_chain_between",
+@@ -654,6 +660,8 @@
+         "body",
+         "body_name",
+         "body_names",
++        "chain_angle_tolerance",
++        "chain_gap_tolerance",
+         "component_name",
+         "exact_regions",
+         "face",
+@@ -1721,6 +1729,8 @@
+             "body_name_start",
+             "body_name_template",
+             "body_names",
++            "chain_angle_tolerance",
++            "chain_gap_tolerance",
+             "components",
+             "count",
+             "distance",
+@@ -2081,6 +2091,7 @@
+             "body",
+             "body_name",
+             "body_names",
++            "chain_angle_tolerance",
+             "direction",
+             "face_chain_between",
+             "face_chain_rule",
+@@ -2093,7 +2104,20 @@
+     );
+     assert_keys(
+         input_schema_for::<DraftParams>(),
+-        &["angle", "body", "body_name", "body_names", "face_chain_between", "face_chain_rule", "faces", "name", "neutral", "participants", "pull"],
++        &[
++            "angle",
++            "body",
++            "body_name",
++            "body_names",
++            "chain_angle_tolerance",
++            "face_chain_between",
++            "face_chain_rule",
++            "faces",
++            "name",
++            "neutral",
++            "participants",
++            "pull",
++        ],
+     );
+ }
+ 
+diff -ruN base/crates/kernel-solidcore/src/blend.rs tree/crates/kernel-solidcore/src/blend.rs
+--- a/crates/kernel-solidcore/src/blend.rs	2026-12-12 21:10:20.309494683 +0000
++++ b/crates/kernel-solidcore/src/blend.rs	2026-12-12 21:11:41.811710929 +0000
+@@ -1514,7 +1514,14 @@
+ /// where the two tubes are tangent): the crease closes up there.
+ /// Picks that find no edge are refused.
+ pub fn tangent_chain(body: &Body, picks: &[Vec3]) -> Result<Vec<Vec3>> {
+-    let (rec, chain, picked) = picked_chain(body, picks)?;
++    tangent_chain_at(body, picks, solidcraft_geom::TANGENT_CHAIN)
++}
++
++/// [`tangent_chain`] continuing through joints within `angle` radians (the chain rule's angle
++/// tolerance) in place of [`solidcraft_geom::TANGENT_CHAIN`]. Which edges are smooth, with
++/// nothing to round, stays [`TANGENT`] whatever the angle.
++pub fn tangent_chain_at(body: &Body, picks: &[Vec3], angle: f64) -> Result<Vec<Vec3>> {
++    let (rec, chain, picked) = picked_chain_at(body, picks, angle)?;
+     let mut out = picks.to_vec();
+     for e in chain.into_iter().skip(picked) {
+         out.push(edge_middle(&rec, e).ok_or_else(|| KernelError::Failed("a point on a chain edge".into()))?);
+@@ -1569,7 +1576,12 @@
+ /// [`Body::edges`]): the edges `picks` take, each once, then the edges that continue them.
+ /// For a caller that shows the chain: it needs no point looked up on a tessellated edge.
+ pub fn tangent_chain_edges(body: &Body, picks: &[Vec3]) -> Result<Vec<usize>> {
+-    picked_chain(body, picks).map(|(_, chain, _)| chain)
++    tangent_chain_edges_at(body, picks, solidcraft_geom::TANGENT_CHAIN)
++}
++
++/// [`tangent_chain_edges`] continuing through joints within `angle` radians ([`tangent_chain_at`]).
++pub fn tangent_chain_edges_at(body: &Body, picks: &[Vec3], angle: f64) -> Result<Vec<usize>> {
++    picked_chain_at(body, picks, angle).map(|(_, chain, _)| chain)
+ }
+ 
+ /// Whether the tangent chain of the edge at `pick` ([`tangent_chain`]) closes on itself: each
+@@ -1619,6 +1631,13 @@
+ /// The body's record, the picked edges' tangent chain as its edge indices (the picked edges
+ /// first, each once), and how many of those the picks took.
+ fn picked_chain(body: &Body, picks: &[Vec3]) -> Result<(Faces, Vec<usize>, usize)> {
++    picked_chain_at(body, picks, solidcraft_geom::TANGENT_CHAIN)
++}
++
++fn picked_chain_at(body: &Body, picks: &[Vec3], angle: f64) -> Result<(Faces, Vec<usize>, usize)> {
++    if !(angle.is_finite() && angle > 0.0) {
++        return Err(KernelError::Invalid("a chain's angle must be a positive number of radians".into()));
++    }
+     if picks.is_empty() || picks.len() > 1000 || picks.iter().any(|p| !p.is_finite()) {
+         return Err(KernelError::Invalid("select 1…1000 edges by finite points".into()));
+     }
+@@ -1630,7 +1649,7 @@
+             picked.push(e);
+         }
+     }
+-    let chain = chain_of(&rec, &picked, &hidden)?;
++    let chain = chain_of_at(&rec, &picked, &hidden, angle)?;
+     Ok((rec, chain, picked.len()))
+ }
+ 
+@@ -1718,8 +1737,13 @@
+ /// within [`solidcraft_geom::TANGENT_CHAIN`], an edge is smooth within [`TANGENT`], and a chain
+ /// stops where the crease of two curved faces closes.
+ fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<Vec<usize>> {
++    chain_of_at(rec, seeds, hidden, solidcraft_geom::TANGENT_CHAIN)
++}
++
++/// [`chain_of`] continuing through joints within `join` radians.
++fn chain_of_at(rec: &Faces, seeds: &[usize], hidden: &[bool], join: f64) -> Result<Vec<usize>> {
+     let passed_over: Vec<usize> = hidden.iter().enumerate().filter(|(_, h)| **h).map(|(i, _)| i).collect();
+-    let angles = solidcore_ops::ChainAngles { join: solidcraft_geom::TANGENT_CHAIN, smooth: TANGENT, stop_where_creases_close: true };
++    let angles = solidcore_ops::ChainAngles { join, smooth: TANGENT, stop_where_creases_close: true };
+     let form = rec.body.ops_body_result("tangent chain", || KernelError::Invalid("a mesh body has no tangent chain".into()))?;
+     let (ops, order) = &*form;
+     let chain = solidcore_ops::tangent_chain_with(ops, Some(order), seeds, &passed_over, angles)
+diff -ruN base/crates/kernel-solidcore/src/bridge.rs tree/crates/kernel-solidcore/src/bridge.rs
+--- a/crates/kernel-solidcore/src/bridge.rs	2026-12-12 21:10:20.205494679 +0000
++++ b/crates/kernel-solidcore/src/bridge.rs	2026-12-12 21:23:40.563564947 +0000
+@@ -85,36 +85,60 @@
+     Ok(chain)
+ }
+ 
+-/// The edges of `body` a path, rail or boundary pick of edges `edges` (the record's edge indices,
+-/// which are the display's) stands for with its curve chain: the picked edges (each once, in
+-/// order), then every edge that continues one of them within `angle` radians at a shared vertex,
+-/// and so on, stopping at a branch (`solidcore_ops::tangent::curve_chain_ordered`). Unlike a
+-/// blend's chain ([`crate::tangent_chain_edges`]) the faces play no part.
++/// How near a chain walk counts as running on (the chain rules' tolerance): `angle` (radians)
++/// a joint may turn and still run straight ahead, and `gap` (mm) two edge ends may lie apart and
++/// still meet. Without a gap only the ends the body itself joins meet, as before tolerances.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct ChainTolerance {
++    pub angle: f64,
++    pub gap: Option<f64>,
++}
++
++impl Default for ChainTolerance {
++    fn default() -> Self {
++        Self { angle: solidcraft_geom::TANGENT_CHAIN, gap: None }
++    }
++}
++
++/// [`connected_chain_of_edges_within`] at the default tolerance.
++pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
++    connected_chain_of_edges_within(body, seeds, ChainTolerance::default())
++}
++
+ /// The edges of `body` that run on from the seed edges, end to end, walking both ways from each
+ /// seed. Where a vertex has one unused continuation the walk takes it. Where it has several (every
+-/// corner of a solid), it takes the one that turns least from the way the walk arrives, by the
+-/// edges' exact tangents at the vertex, among those on a face the chain keeps to: the arriving
+-/// edge's faces at first, narrowed to the face of each such turn, so a box's rim edge gives that
+-/// face's rim and a plate's top edge runs on round its rounded corners. Two equal turns onto
+-/// different faces take the lower face index, once, so the chain keeps to one face; two equal
+-/// turns on one face, or none on a kept face, stop the walk. It stops where it closes a loop.
+-pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
++/// corner of a solid), it runs straight ahead where an edge does (turning within `tol.angle`, by
++/// the edges' exact tangents at the vertex), whatever its faces, and then keeps to that edge's
++/// faces. Otherwise it takes the one that turns least among those on a face the chain keeps to:
++/// the arriving edge's faces at first, narrowed to the face of each such turn, so a box's rim edge
++/// gives that face's rim and a plate's top edge runs on round its rounded corners. Two equal
++/// choices onto different faces take the lower face index, once, so the chain keeps to one face;
++/// two equal choices on one face, or none, stop the walk. It stops where it closes a loop. With
++/// `tol.gap`, edge ends that far apart meet too, and an edge across such a gap is taken only
++/// where it runs straight ahead.
++pub fn connected_chain_of_edges_within(body: &Body, seeds: &[usize], tol: ChainTolerance) -> Result<Vec<usize>> {
+     body.require_brep("an edge chain")?;
+     let r = body.record();
+     let count = r.edges.len();
+     if seeds.is_empty() || seeds.len() > 10_000 || seeds.iter().any(|&e| e >= count) {
+         return Err(KernelError::Invalid("pick 1 to 10000 edges of the body".into()));
+     }
+-    let mut at_vertex: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
++    let group = vertex_groups(r, tol.gap);
++    let joint = |v: u32| group.get(v as usize).copied().unwrap_or(v);
++    let mut at_joint: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+     for (e, edge) in r.edges.iter().enumerate() {
+-        for v in edge.vertices {
+-            at_vertex.entry(v).or_default().push(e);
++        let [a, b] = edge.vertices.map(joint);
++        at_joint.entry(a).or_default().push(e);
++        if b != a {
++            at_joint.entry(b).or_default().push(e);
+         }
+     }
+     let mut in_chain = std::collections::BTreeSet::new();
+     let mut ordered = Vec::new();
+     // The faces of an edge, each once.
+     let faces = |e: usize| -> std::collections::BTreeSet<u32> { r.edges.get(e).map(|x| x.uses.iter().map(|u| u.face).collect()).unwrap_or_default() };
++    // Edge `e`'s own vertex at the joint of vertex `v`.
++    let end_at = |e: usize, v: u32| r.edges.get(e).and_then(|x| x.vertices.iter().copied().find(|&w| joint(w) == joint(v)));
+     // Walks from `start_e` out of its vertex `from_v`, keeping to the faces in `keep`.
+     let walk_from = |start_e: usize,
+                      from_v: u32,
+@@ -124,49 +148,66 @@
+         let mut out = Vec::new();
+         let mut prev_e = start_e;
+         let mut v = from_v;
+-        while let Some(edges) = at_vertex.get(&v) {
++        while let Some(edges) = at_joint.get(&joint(v)) {
+             if edges.iter().any(|&e| e != prev_e && in_chain.contains(&e)) {
+                 break; // the chain has closed into a loop, here or from its other leg
+             }
+             let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
+-            let e = match candidates.as_slice() {
++            let across = |c: usize| end_at(c, v) != Some(v);
++            let (e, crossed) = match candidates.as_slice() {
+                 [] => break,
+-                [only] => {
++                [only] if !across(*only) => {
+                     let shared: std::collections::BTreeSet<u32> = faces(prev_e).intersection(&faces(*only)).copied().collect();
+                     let narrowed: std::collections::BTreeSet<u32> = keep.intersection(&shared).copied().collect();
+                     if !narrowed.is_empty() {
+                         *keep = narrowed;
+                     }
+-                    *only
++                    (*only, false)
+                 }
+                 many => {
+                     let Some(arriving) = crate::blend::leaving(r, prev_e, v).map(|d| d * -1.0) else { break };
+-                    // (turn, face it keeps to, edge) for each continuation on a kept face.
+-                    let mut turns: Vec<(f64, u32, usize)> = Vec::new();
++                    // (turn, face it keeps to, edge, leaves the kept faces) for each continuation that
++                    // may be taken: on a kept face, or running straight ahead (across a gap too).
++                    let mut turns: Vec<(f64, u32, usize, bool)> = Vec::new();
+                     for &c in many {
+-                        let Some(out_dir) = crate::blend::leaving(r, c, v) else { continue };
++                        let Some(w) = end_at(c, v) else { continue };
++                        let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
+                         let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).acos();
++                        if !turn.is_finite() {
++                            continue;
++                        }
+                         let on = faces(prev_e).intersection(&faces(c)).copied().filter(|f| keep.contains(f)).min();
+-                        if let (true, Some(face)) = (turn.is_finite(), on) {
+-                            turns.push((turn, face, c));
++                        match (on, across(c)) {
++                            (Some(face), false) => turns.push((turn, face, c, false)),
++                            _ if turn <= tol.angle => turns.push((turn, u32::MAX, c, true)),
++                            _ => {}
+                         }
+                     }
++                    // Straight ahead first, if any runs on within the angle; else the least turn.
++                    let straight = turns.iter().any(|t| t.0 <= tol.angle);
++                    let turns: Vec<&(f64, u32, usize, bool)> = turns.iter().filter(|t| !straight || t.0 <= tol.angle).collect();
+                     let Some(least) = turns.iter().map(|t| t.0).min_by(f64::total_cmp) else { break };
+-                    let best: Vec<&(f64, u32, usize)> = turns.iter().filter(|t| t.0 - least < 1e-6).collect();
++                    let best: Vec<&(f64, u32, usize, bool)> = turns.into_iter().filter(|t| t.0 - least < 1e-6).collect();
+                     let Some(face) = best.iter().map(|t| t.1).min() else { break };
+-                    let on_face: Vec<usize> = best.iter().filter(|t| t.1 == face).map(|t| t.2).collect();
+-                    let [e] = on_face.as_slice() else { break };
+-                    keep.retain(|f| *f == face);
+-                    *e
++                    let on_face: Vec<&(f64, u32, usize, bool)> = best.into_iter().filter(|t| t.1 == face).collect();
++                    let [&(_, _, e, crossed)] = on_face.as_slice() else { break };
++                    if !crossed {
++                        keep.retain(|f| *f == face);
++                    }
++                    (e, crossed)
+                 }
+             };
+             if !in_chain.insert(e) {
+                 break;
+             }
++            if crossed {
++                // Straight on off the kept faces, or across a gap: it keeps to the new edge's.
++                *keep = faces(e);
++            }
+             out.push(e);
+             prev_e = e;
+-            let Some(edge) = r.edges.get(e) else { break };
+-            v = if edge.vertices[0] == v { edge.vertices[1] } else { edge.vertices[0] };
++            let (Some(edge), Some(at)) = (r.edges.get(e), end_at(e, v)) else { break };
++            v = if edge.vertices[0] == at { edge.vertices[1] } else { edge.vertices[0] };
+         }
+         out
+     };
+@@ -191,6 +232,105 @@
+     Ok(ordered)
+ }
+ 
++/// Each vertex of `r`'s joint: the lowest-numbered vertex within `gap` of it, through any chain of
++/// such neighbours; its own number without a gap (only the vertices the body joins meet).
++fn vertex_groups(r: &Brep, gap: Option<f64>) -> Vec<u32> {
++    let n = r.vertices.len();
++    let mut parent: Vec<usize> = (0..n).collect();
++    let Some(gap) = gap.filter(|g| g.is_finite() && *g > 0.0) else {
++        return (0..n).map(|v| v as u32).collect();
++    };
++    fn root(parent: &mut [usize], mut v: usize) -> usize {
++        while let Some(&p) = parent.get(v) {
++            if p == v {
++                break;
++            }
++            let up = parent.get(p).copied().unwrap_or(p);
++            if let Some(slot) = parent.get_mut(v) {
++                *slot = up;
++            }
++            v = p;
++        }
++        v
++    }
++    let point = |v: usize| r.vertices.get(v).map(|x| crate::body::v3(x.point)).filter(|p| p.is_finite());
++    let mut by_x: Vec<(f64, usize)> = (0..n).filter_map(|v| point(v).map(|p| (p.x, v))).collect();
++    by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
++    for (i, &(x, a)) in by_x.iter().enumerate() {
++        for &(x2, b) in by_x.iter().skip(i + 1) {
++            if x2 - x > gap {
++                break;
++            }
++            if let (Some(pa), Some(pb)) = (point(a), point(b))
++                && pa.dist(pb) <= gap
++            {
++                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
++                if let Some(slot) = parent.get_mut(ra.max(rb)) {
++                    *slot = ra.min(rb);
++                }
++            }
++        }
++    }
++    (0..n).map(|v| root(&mut parent, v) as u32).collect()
++}
++
++/// `chain` (edges of `body` in walk order) carried on across gaps: where an end of the chain lies
++/// within `tol.gap` of an end of an edge outside it, and that edge runs on straight ahead (within
++/// `tol.angle`, by exact tangents), and is the only one that does, the edge and what `walk` gives
++/// from it join the chain, and so on until no end carries on. Without a gap the chain is as given.
++pub fn bridge_chain_gaps(body: &Body, chain: Vec<usize>, tol: ChainTolerance, walk: impl Fn(&[usize]) -> Result<Vec<usize>>) -> Result<Vec<usize>> {
++    let Some(gap) = tol.gap.filter(|g| g.is_finite() && *g > 0.0) else {
++        return Ok(chain);
++    };
++    let r = body.record();
++    let group = vertex_groups(r, Some(gap));
++    let joint = |v: u32| group.get(v as usize).copied().unwrap_or(v);
++    let mut chain = chain;
++    for _ in 0..r.edges.len() {
++        let mut ends: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
++        for &e in &chain {
++            for v in r.edges.get(e).map(|x| x.vertices).into_iter().flatten() {
++                ends.entry(v).or_default().push(e);
++            }
++        }
++        let mut grew = false;
++        for (&v, users) in &ends {
++            let [prev] = users.as_slice() else { continue };
++            let Some(arriving) = crate::blend::leaving(r, *prev, v).map(|d| d * -1.0) else { continue };
++            let mut ahead = Vec::new();
++            for (c, edge) in r.edges.iter().enumerate() {
++                if chain.contains(&c) {
++                    continue;
++                }
++                let Some(w) = edge.vertices.iter().copied().find(|&w| w != v && joint(w) == joint(v)) else { continue };
++                let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
++                let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).acos();
++                if turn.is_finite() && turn <= tol.angle {
++                    ahead.push(c);
++                }
++            }
++            if let [c] = ahead.as_slice() {
++                for e in walk(&[*c])? {
++                    if !chain.contains(&e) {
++                        chain.push(e);
++                    }
++                }
++                grew = true;
++                break;
++            }
++        }
++        if !grew {
++            break;
++        }
++    }
++    Ok(chain)
++}
++
++/// The edges of `body` a path, rail or boundary pick of edges `edges` (the record's edge indices,
++/// which are the display's) stands for with its curve chain: the picked edges (each once, in
++/// order), then every edge that continues one of them within `angle` radians at a shared vertex,
++/// and so on, stopping at a branch (`solidcore_ops::tangent::curve_chain_ordered`). Unlike a
++/// blend's chain ([`crate::tangent_chain_edges`]) the faces play no part.
+ pub fn curve_chain_of_edges(body: &Body, edges: &[usize], angle: f64) -> Result<Vec<usize>> {
+     body.require_brep("an edge chain")?;
+     let count = body.record().edges.len();
+diff -ruN base/crates/kernel-solidcore/src/lib.rs tree/crates/kernel-solidcore/src/lib.rs
+--- a/crates/kernel-solidcore/src/lib.rs	2026-12-12 21:10:20.317494683 +0000
++++ b/crates/kernel-solidcore/src/lib.rs	2026-12-12 21:24:49.065525752 +0000
+@@ -296,6 +296,7 @@
+ pub use blend::tangent_chain_edges;
+ pub use blend::with_fit_note;
+ pub use blend::without_fit_note;
++pub use blend::{tangent_chain_at, tangent_chain_edges_at};
+ pub use blend_corner::fillet_radii;
+ pub use blend_variable::RadiusSpline;
+ pub use blend_variable::Taper;
+@@ -363,6 +364,7 @@
+ pub use bridge::frames_across;
+ pub use bridge::sample_grid;
+ pub use bridge::tangent_face_chain_of_faces;
++pub use bridge::{ChainTolerance, bridge_chain_gaps, connected_chain_of_edges_within};
+ pub use build::PathSeg;
+ pub use build::canonical_revolve_axis;
+ pub use build::level_on_plane;
+diff -ruN base/crates/ui-egui/src/chain_between_ui.rs tree/crates/ui-egui/src/chain_between_ui.rs
+--- a/crates/ui-egui/src/chain_between_ui.rs	2026-12-12 21:10:20.457494688 +0000
++++ b/crates/ui-egui/src/chain_between_ui.rs	2026-12-12 21:24:47.037525679 +0000
+@@ -95,10 +95,15 @@
+     };
+     let Some((start_p, end_p)) = endpoints(start, end) else { return };
+     let mut seg = json!({"start": point_json(start_p), "end": point_json(end_p), "side": {"alt_path": alt}});
+-    if key == "curve_chain_between" {
+-        seg["rule"] = json!(dialogs::fillet_rule_key(matches!(d.kind, Kind::Fillet { chain: true, .. }), &d.extra));
++    // Each segment keeps the tolerances it was walked with, as it keeps its rule.
++    let (curve, face) = if key == "curve_chain_between" {
++        (Some(dialogs::fillet_rule_key(matches!(d.kind, Kind::Fillet { chain: true, .. }), &d.extra)), None)
+     } else {
+-        seg["rule"] = json!(dialogs::face_chain_rule_key(&d.extra));
++        (None, Some(dialogs::face_chain_rule_key(&d.extra)))
++    };
++    seg["rule"] = json!(curve.or(face));
++    if let Some(options) = crate::edge_chain_bar::segment_options(&d.extra, curve, face) {
++        seg["options"] = options;
+     }
+     let mut list = d.extra.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+     list.push(seg);
+@@ -129,8 +134,7 @@
+         let rule = curve_rule(d);
+         let (a, bpt) = endpoints(start, end)?;
+         let indices =
+-            solidcraft_engine::doc::edge_chain_between(&b.body, a, bpt, rule, solidcraft_engine::doc::EdgeChainOptions::default(), alt_path(d))
+-                .ok()?;
++            solidcraft_engine::doc::edge_chain_between(&b.body, a, bpt, rule, crate::edge_chain_bar::curve_options(&d.extra), alt_path(d)).ok()?;
+         return Some(
+             indices
+                 .into_iter()
+@@ -149,7 +153,8 @@
+         let b = world.body(body.as_str())?;
+         let rule = face_rule(d);
+         let (a, bpt) = endpoints(start, end)?;
+-        let faces = solidcraft_engine::doc::face_chain_between(b, a, bpt, rule, alt_path(d)).ok()?;
++        let faces =
++            solidcraft_engine::doc::face_chain_between_with(b, a, bpt, rule, crate::edge_chain_bar::face_options(&d.extra), alt_path(d)).ok()?;
+         return Some(faces.into_iter().map(|(index, point)| Sel::Face { body: body.clone(), index, point }).collect());
+     }
+     None
+@@ -224,12 +229,20 @@
+     };
+     let key = segments_key(caps);
+     let segments = d.extra.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
++    // Each segment walks with its own tolerances; the feature's come back after.
++    let kept = crate::edge_chain_bar::take_tolerances(&mut d.extra);
++    resync_segments(d, s, caps, &segments);
++    crate::edge_chain_bar::put_tolerances(&mut d.extra, kept);
++}
++
++fn resync_segments(d: &mut Dialog, s: &Session, caps: ChainRuleCaps, segments: &[Value]) {
++    let active = d.active;
+     if caps.curve {
+         let seeds = d.picked_edges.clone();
+         if let Some(inp) = d.inputs.get_mut(active) {
+             inp.items = seeds;
+         }
+-        for seg in &segments {
++        for seg in segments {
+             let (Some(start), Some(end)) = (seg.get("start"), seg.get("end")) else { continue };
+             let start_sel = point_to_edge_sel(s, start);
+             let end_sel = point_to_edge_sel(s, end);
+@@ -255,7 +268,7 @@
+         if let Some(inp) = d.inputs.get_mut(active) {
+             inp.items = seeds;
+         }
+-        for seg in &segments {
++        for seg in segments {
+             let (Some(start), Some(end)) = (seg.get("start"), seg.get("end")) else { continue };
+             let start_sel = point_to_face_sel(s, start);
+             let end_sel = point_to_face_sel(s, end);
+@@ -278,6 +291,7 @@
+ }
+ 
+ fn apply_segment_rule(d: &mut Dialog, caps: ChainRuleCaps, seg: &Value) {
++    crate::edge_chain_bar::put_tolerances(&mut d.extra, crate::edge_chain_bar::segment_tolerances(seg));
+     let Some(rule) = seg.get("rule").and_then(Value::as_str) else { return };
+     if caps.curve {
+         d.extra.insert("edge_chain_rule".into(), json!(rule));
+diff -ruN base/crates/ui-egui/src/dialogs.rs tree/crates/ui-egui/src/dialogs.rs
+--- a/crates/ui-egui/src/dialogs.rs	2026-12-12 21:10:20.445494687 +0000
++++ b/crates/ui-egui/src/dialogs.rs	2026-12-12 21:24:47.389525692 +0000
+@@ -2550,7 +2550,11 @@
+         };
+         for (name, points) in by_body {
+             if let Some(body) = state.body(name) {
+-                let Ok(chain) = solidcraft_engine::doc::expand_face_chain(body, &points, chain_rule) else { continue };
++                let Ok(chain) =
++                    solidcraft_engine::doc::expand_face_chain_with(body, &points, chain_rule, crate::edge_chain_bar::face_options(&self.extra))
++                else {
++                    continue;
++                };
+                 faces.extend(chain.into_iter().map(|(index, point)| Sel::Face { body: name.to_string(), index, point }));
+             }
+         }
+@@ -3091,7 +3095,7 @@
+         // Tangent chain: an edge brings the edges that continue it smoothly.
+         let picked = if chain {
+             let rule = fillet_rule_key(true, &self.extra);
+-            fillet_edges_for_rule(s, &sel, rule)
++            fillet_edges_for_rule(s, &sel, rule, crate::edge_chain_bar::curve_options(&self.extra))
+         } else {
+             single.clone()
+         };
+@@ -3303,7 +3307,8 @@
+         let Kind::Fillet { chain, .. } = &self.kind else { return };
+         let curve_rule = fillet_rule_key(*chain, &self.extra).to_string();
+         let face_rule = face_chain_rule_key(&self.extra).to_string();
+-        let sync_key = format!("{curve_rule}|{face_rule}");
++        let sync_key = format!("{curve_rule}|{face_rule}{}", crate::edge_chain_bar::tolerance_key(&self.extra));
++        let (curve_options, face_options) = (crate::edge_chain_bar::curve_options(&self.extra), crate::edge_chain_bar::face_options(&self.extra));
+         if *chain == self.chain_applied && self.edge_chain_rule_synced.as_deref() == Some(sync_key.as_str()) {
+             return;
+         }
+@@ -3315,8 +3320,8 @@
+         let mut items = Vec::new();
+         for pick in &self.picked_edges {
+             let expanded = match pick {
+-                Sel::Face { .. } => fillet_faces_for_rule(s, pick, &face_rule),
+-                _ => fillet_edges_for_rule(s, pick, &curve_rule),
++                Sel::Face { .. } => fillet_faces_for_rule(s, pick, &face_rule, face_options),
++                _ => fillet_edges_for_rule(s, pick, &curve_rule, curve_options),
+             };
+             for x in expanded {
+                 if !items.iter().any(|y| selection::same_item(y, &x)) {
+@@ -3341,6 +3346,7 @@
+     /// only once the earlier pick goes, so a marquee over a smooth loop of N edges walks once.
+     pub fn sync_input_chains(&mut self, s: &Session) {
+         let path_rule = path_chain_rule_key(&self.extra);
++        let options = crate::edge_chain_bar::curve_options(&self.extra);
+         for inp in &mut self.inputs {
+             if inp.chain != Some(true) || inp.items == inp.chain_written {
+                 continue;
+@@ -3367,7 +3373,7 @@
+                         inp.chain_seeds.push((x, None));
+                         continue;
+                     }
+-                    None => expand_rule_edges(s, &x, path_rule, true),
++                    None => expand_rule_edges(s, &x, path_rule, true, options),
+                 };
+                 if old && chain.iter().any(|y| gone.contains(y)) {
+                     continue;
+@@ -3559,6 +3565,7 @@
+         return;
+     }
+     p["face_chain_rule"] = json!(rule);
++    crate::edge_chain_bar::attach_tolerances(&d.extra, p, None, Some(rule));
+     if matches!(d.kind, Kind::Shell { .. }) {
+         p["tangent_chain"] = json!(rule == "tangent");
+     }
+@@ -3593,7 +3600,7 @@
+         .collect()
+ }
+ 
+-fn fillet_faces_for_rule(s: &Session, sel: &Sel, face_rule: &str) -> Vec<Sel> {
++fn fillet_faces_for_rule(s: &Session, sel: &Sel, face_rule: &str, options: solidcraft_engine::doc::FaceChainOptions) -> Vec<Sel> {
+     let Sel::Face { body, point, index, .. } = sel else {
+         return Vec::new();
+     };
+@@ -3605,7 +3612,7 @@
+     let Some(b) = world.body(body) else {
+         return Vec::new();
+     };
+-    let Ok(chain) = solidcraft_engine::doc::expand_face_chain(b, &[*point], rule) else {
++    let Ok(chain) = solidcraft_engine::doc::expand_face_chain_with(b, &[*point], rule, options) else {
+         return face_sel_to_edges(s, body, *index);
+     };
+     let mut out = Vec::new();
+@@ -3632,12 +3639,13 @@
+     if !curve_on && !face_on {
+         return items.to_vec();
+     }
++    let (curve_options, face_options) = (crate::edge_chain_bar::curve_options(extra), crate::edge_chain_bar::face_options(extra));
+     let mut out = Vec::new();
+     for pick in items {
+         match pick {
+             Sel::Face { .. } if caps.face => {
+                 if face_on {
+-                    for x in fillet_faces_for_rule(s, pick, face_rule) {
++                    for x in fillet_faces_for_rule(s, pick, face_rule, face_options) {
+                         push_unique_sel(&mut out, x);
+                     }
+                 } else {
+@@ -3645,7 +3653,7 @@
+                 }
+             }
+             Sel::Edge { .. } | Sel::SketchCurve { .. } if caps.curve => {
+-                let expanded = if curve_on { expand_rule_edges(s, pick, curve_rule, true) } else { vec![pick.clone()] };
++                let expanded = if curve_on { expand_rule_edges(s, pick, curve_rule, true, curve_options) } else { vec![pick.clone()] };
+                 for x in expanded {
+                     push_unique_sel(&mut out, x);
+                 }
+@@ -3662,14 +3670,15 @@
+     }
+ }
+ 
+-fn fillet_edges_for_rule(s: &Session, sel: &Sel, rule: &str) -> Vec<Sel> {
++fn fillet_edges_for_rule(s: &Session, sel: &Sel, rule: &str, options: solidcraft_engine::doc::EdgeChainOptions) -> Vec<Sel> {
+     if rule == "single" {
+         return fillet_edges(s, sel, false);
+     }
+-    if rule == "tangent" {
++    // A tolerance walks the exact edges, as the round itself does; the default keeps the mesh walk.
++    if rule == "tangent" && options.is_default() {
+         return fillet_edges(s, sel, true);
+     }
+-    expand_rule_edges(s, sel, rule, false)
++    expand_rule_edges(s, sel, rule, false, options)
+ }
+ 
+ fn fillet_edges(s: &Session, sel: &Sel, chain: bool) -> Vec<Sel> {
+@@ -3707,7 +3716,7 @@
+     extra.get("path_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
+ }
+ 
+-fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Vec<Sel> {
++fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool, options: solidcraft_engine::doc::EdgeChainOptions) -> Vec<Sel> {
+     let Sel::Edge { body, point, .. } = sel else {
+         return vec![sel.clone()];
+     };
+@@ -3727,9 +3736,9 @@
+     };
+     let seeds = [*point];
+     let indices = if matches!(rule, solidcraft_engine::doc::EdgeChainRule::FeatureCurves) {
+-        solidcraft_engine::doc::expand_edge_chain_on_model(b, &seeds, rule, solidcraft_engine::doc::EdgeChainOptions::default(), path_style)
++        solidcraft_engine::doc::expand_edge_chain_on_model(b, &seeds, rule, options, path_style)
+     } else {
+-        solidcraft_engine::doc::expand_edge_indices(&b.body, &seeds, rule, solidcraft_engine::doc::EdgeChainOptions::default(), path_style)
++        solidcraft_engine::doc::expand_edge_indices(&b.body, &seeds, rule, options, path_style)
+     };
+     let Ok(indices) = indices else {
+         return curve_edges_legacy(s, sel);
+@@ -8915,7 +8924,7 @@
+ 
+ /// The points a fillet or chamfer takes, grouped by the body each lies on, in the order the
+ /// bodies were first picked. A picked face stands for its edges. A point is kept once per body (#12453).
+-fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str) -> Vec<(String, Vec<Vec3>)> {
++fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str, options: solidcraft_engine::doc::FaceChainOptions) -> Vec<(String, Vec<Vec3>)> {
+     let mut groups: Vec<(String, Vec<Vec3>)> = Vec::new();
+     let mut add = |body: &str, p: Vec3| {
+         let i = match groups.iter().position(|(b, _)| b == body) {
+@@ -8933,7 +8942,7 @@
+         match x {
+             Sel::Edge { body, point, .. } => add(body.as_str(), *point),
+             Sel::Face { .. } => {
+-                for edge in fillet_faces_for_rule(s, x, face_rule) {
++                for edge in fillet_faces_for_rule(s, x, face_rule, options) {
+                     if let Sel::Edge { body, point, .. } = edge {
+                         add(body.as_str(), point);
+                     }
+@@ -9802,6 +9811,9 @@
+         p["path_edges"] = json!(edges);
+         if let Some(rule) = rule.filter(|r| *r != "single") {
+             p["path_chain_rule"] = json!(rule);
++            if let Some(d) = app.dialog.as_ref() {
++                crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
++            }
+         }
+     } else {
+         p["path_sketch"] = json!(picks_sketch(app, &picks, None).ok_or("the path curves must be in one sketch")?);
+@@ -10087,7 +10099,8 @@
+             let st = crate::open_meshing::session_world(s);
+             // Faces stand for all their edges. Picks on several bodies are split per body below (#12453).
+             let face_rule = face_chain_rule_key(&d.extra);
+-            let edges: Vec<Value> = edges_by_body(s, sels(d, 0), face_rule).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
++            let face_options = crate::edge_chain_bar::face_options(&d.extra);
++            let edges: Vec<Value> = edges_by_body(s, sels(d, 0), face_rule, face_options).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
+             let seeds: Vec<Value> = if d.picked_edges.is_empty() {
+                 edges.clone()
+             } else {
+@@ -10095,7 +10108,7 @@
+                     .iter()
+                     .filter_map(|x| match x {
+                         Sel::Edge { point, .. } => Some(pt(*point)),
+-                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule).into_iter().next().and_then(|e| match e {
++                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule, face_options).into_iter().next().and_then(|e| match e {
+                             Sel::Edge { point, .. } => Some(pt(point)),
+                             _ => None,
+                         }),
+@@ -10118,7 +10131,9 @@
+                     p["tangent_chain"] = json!(false);
+                     p["edge_chain_rule"] = json!("single");
+                 } else if *chain {
+-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
++                    let rule = d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent");
++                    p["edge_chain_rule"] = json!(rule);
++                    crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
+                 }
+                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
+                 ("solid.chamfer", p)
+@@ -10135,7 +10150,9 @@
+                     p["tangent_chain"] = json!(false);
+                     p["edge_chain_rule"] = json!("single");
+                 } else if *chain {
+-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
++                    let rule = d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent");
++                    p["edge_chain_rule"] = json!(rule);
++                    crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
+                 }
+                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
+                 if matches!(style, Some("variable" | "spline")) {
+@@ -10405,6 +10422,7 @@
+                     p["path_edges"] = json!(edges);
+                     if let Some(rule) = rule.filter(|r| *r != "single") {
+                         p["path_chain_rule"] = json!(rule);
++                        crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
+                     }
+                 } else if !picks.is_empty() {
+                     let st = crate::open_meshing::session_world(s);
+@@ -11573,7 +11591,7 @@
+     }
+     // Picks on two or more bodies: one command per body, with that body's edges and its name (#12453).
+     if matches!(d.kind, Kind::Fillet { .. }) {
+-        let groups = edges_by_body(s, sels(d, 0), face_chain_rule_key(&d.extra));
++        let groups = edges_by_body(s, sels(d, 0), face_chain_rule_key(&d.extra), crate::edge_chain_bar::face_options(&d.extra));
+         if groups.len() > 1 {
+             if d.editing.is_some() {
+                 return Err("pick edges on one body to edit this feature".into());
+@@ -13167,9 +13185,11 @@
+             d.kind = fillet_kind(&shown_expr(radius, ValueKind::Length), chamfer);
+             // The saved edges are the picks alone; whether their chains were rounded with them is
+             // kept as saved (#15939).
+-            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, .. } | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, .. } = &f.kind
++            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, edge_chain_options, .. }
++            | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, edge_chain_options, .. } = &f.kind
+             {
+                 d.extra.insert("tangent_chain".into(), json!(tangent_chain));
++                crate::edge_chain_bar::load_curve_options(&mut d.extra, edge_chain_options);
+                 let rule = edge_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::EdgeChainRule::from_tangent_chain(*tangent_chain));
+                 if rule != solidcraft_engine::doc::EdgeChainRule::Single {
+                     d.extra.insert("edge_chain_rule".into(), json!(edge_chain_rule_name(rule)));
+@@ -13326,9 +13346,10 @@
+             d.chain_applied = false;
+             d
+         }
+-        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, face_chain_between, .. } => {
++        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, face_chain_between, face_chain_options, .. } => {
+             let mut d = start("solid.shell")?;
+             d.kind = Kind::simple_restore(&f.kind)?;
++            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
+             d.extra.insert("tangent_chain".into(), json!(tangent_chain));
+             let rule = face_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::FaceChainRule::from_tangent_chain(*tangent_chain));
+             if rule.is_associative() {
+@@ -13383,9 +13404,10 @@
+             }
+             d
+         }
+-        FeatureKind::Draft { faces, neutral, pull, pull_vector, face_chain_rule, face_chain_between, .. } => {
++        FeatureKind::Draft { faces, neutral, pull, pull_vector, face_chain_rule, face_chain_between, face_chain_options, .. } => {
+             let mut d = start("solid.draft")?;
+             d.kind = Kind::simple_restore(&f.kind)?;
++            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
+             if let Some(rule) = *face_chain_rule
+                 && rule.is_associative()
+             {
+@@ -14583,9 +14605,10 @@
+             }
+             d
+         }
+-        FeatureKind::OffsetFace { faces, body, face_chain_rule, face_chain_between, .. } => {
++        FeatureKind::OffsetFace { faces, body, face_chain_rule, face_chain_between, face_chain_options, .. } => {
+             let mut d = start("solid.offset_face")?;
+             d.kind = Kind::simple_restore(&f.kind)?;
++            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
+             if let Some(inp) = d.inputs.first_mut() {
+                 inp.items = body_face_sels(s, body.as_deref(), faces);
+             }
+@@ -14681,9 +14704,10 @@
+             }
+             d
+         }
+-        FeatureKind::DeleteFace { faces, body, heal, face_chain_rule, .. } => {
++        FeatureKind::DeleteFace { faces, body, heal, face_chain_rule, face_chain_options, .. } => {
+             let mut d = start("face.delete")?;
+             d.kind = Kind::DeleteFaces { heal: *heal };
++            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
+             if let Some(inp) = d.inputs.first_mut() {
+                 inp.items = faces.iter().filter_map(|p| face_sel(s, p.0)).collect();
+             }
+diff -ruN base/crates/ui-egui/src/edge_chain_bar.rs tree/crates/ui-egui/src/edge_chain_bar.rs
+--- a/crates/ui-egui/src/edge_chain_bar.rs	2026-12-12 21:10:20.453494688 +0000
++++ b/crates/ui-egui/src/edge_chain_bar.rs	2026-12-12 21:24:47.089525681 +0000
+@@ -144,6 +144,171 @@
+     d.sync_chain_pick_highlight(session);
+ }
+ 
++/// Where a dialog keeps the chain tolerances: the keys the commands take them under.
++pub(crate) const ANGLE_KEY: &str = "chain_angle_tolerance";
++pub(crate) const GAP_KEY: &str = "chain_gap_tolerance";
++/// Whether the tolerance fields, when they do not fit in the card, are open below it.
++const TOLERANCE_OPEN_KEY: &str = "chain_tolerance_open";
++
++/// Which tolerances the lit rules use, `(angle, gap)`: Tangent and Connected curve rules walk
++/// by both, the Tangent face rule by the angle.
++pub(crate) fn tolerance_fields(curve: Option<&str>, face: Option<&str>) -> (bool, bool) {
++    let curve = matches!(curve, Some("tangent" | "connected"));
++    (curve || face == Some("tangent"), curve)
++}
++
++/// A tolerance the dialog keeps, if it is one a rule takes.
++fn tolerance(extra: &Map<String, Value>, key: &str, check: fn(f64) -> Result<(), String>) -> Option<f64> {
++    extra.get(key).and_then(Value::as_f64).filter(|v| check(*v).is_ok())
++}
++
++/// The curve rule's options in the dialog: its tolerances.
++pub(crate) fn curve_options(extra: &Map<String, Value>) -> solidcraft_engine::doc::EdgeChainOptions {
++    solidcraft_engine::doc::EdgeChainOptions {
++        angle_tolerance: tolerance(extra, ANGLE_KEY, solidcraft_engine::doc::check_chain_angle),
++        gap_tolerance: tolerance(extra, GAP_KEY, solidcraft_engine::doc::check_chain_gap),
++        ..Default::default()
++    }
++}
++
++/// The face rule's options in the dialog: its angle tolerance.
++pub(crate) fn face_options(extra: &Map<String, Value>) -> solidcraft_engine::doc::FaceChainOptions {
++    solidcraft_engine::doc::FaceChainOptions { angle_tolerance: tolerance(extra, ANGLE_KEY, solidcraft_engine::doc::check_chain_angle) }
++}
++
++/// Tells chains walked with other tolerances apart; empty at the defaults.
++pub(crate) fn tolerance_key(extra: &Map<String, Value>) -> String {
++    match curve_options(extra) {
++        solidcraft_engine::doc::EdgeChainOptions { angle_tolerance: None, gap_tolerance: None, .. } => String::new(),
++        o => format!("|{:?}|{:?}", o.angle_tolerance, o.gap_tolerance),
++    }
++}
++
++/// Puts the tolerances the given rules use into a command's params.
++pub(crate) fn attach_tolerances(extra: &Map<String, Value>, p: &mut Value, curve: Option<&str>, face: Option<&str>) {
++    let (angle, gap) = tolerance_fields(curve, face);
++    let o = curve_options(extra);
++    if let (true, Some(a)) = (angle, o.angle_tolerance) {
++        p[ANGLE_KEY] = json!(a);
++    }
++    if let (true, Some(g)) = (gap, o.gap_tolerance) {
++        p[GAP_KEY] = json!(g);
++    }
++}
++
++/// A chain-between segment's `options`: the tolerances its rule uses, if any is set.
++pub(crate) fn segment_options(extra: &Map<String, Value>, curve: Option<&str>, face: Option<&str>) -> Option<Value> {
++    let mut p = json!({});
++    attach_tolerances(extra, &mut p, curve, face);
++    let mut out = Map::new();
++    for (key, name) in [(ANGLE_KEY, "angle_tolerance"), (GAP_KEY, "gap_tolerance")] {
++        if let Some(v) = p.get(key) {
++            out.insert(name.into(), v.clone());
++        }
++    }
++    (!out.is_empty()).then_some(Value::Object(out))
++}
++
++/// The tolerances a stored chain-between segment was walked with.
++pub(crate) fn segment_tolerances(seg: &Value) -> (Option<f64>, Option<f64>) {
++    let at = |name: &str| seg.get("options").and_then(|o| o.get(name)).and_then(Value::as_f64);
++    (at("angle_tolerance"), at("gap_tolerance"))
++}
++
++/// Takes the dialog's tolerances out, to put back with [`put_tolerances`].
++pub(crate) fn take_tolerances(extra: &mut Map<String, Value>) -> (Option<f64>, Option<f64>) {
++    (extra.remove(ANGLE_KEY).and_then(|v| v.as_f64()), extra.remove(GAP_KEY).and_then(|v| v.as_f64()))
++}
++
++/// Sets the dialog's tolerances: none is the default.
++pub(crate) fn put_tolerances(extra: &mut Map<String, Value>, (angle, gap): (Option<f64>, Option<f64>)) {
++    for (key, v) in [(ANGLE_KEY, angle), (GAP_KEY, gap)] {
++        match v {
++            Some(v) => extra.insert(key.into(), json!(v)),
++            None => extra.remove(key),
++        };
++    }
++}
++
++/// An edited feature's curve rule tolerances, into its dialog.
++pub(crate) fn load_curve_options(extra: &mut Map<String, Value>, o: &solidcraft_engine::doc::EdgeChainOptions) {
++    put_tolerances(extra, (o.angle_tolerance, o.gap_tolerance));
++}
++
++/// An edited feature's face rule tolerance, into its dialog.
++pub(crate) fn load_face_options(extra: &mut Map<String, Value>, o: &solidcraft_engine::doc::FaceChainOptions) {
++    put_tolerances(extra, (o.angle_tolerance, None));
++}
++
++/// Walks the dialog's chains again after a tolerance changed, and lights them.
++fn rerun_chains(d: &mut crate::dialogs::Dialog, session: &solidcraft_engine::Session, input: usize) {
++    d.invalidate_face_chain_cache();
++    if matches!(d.kind, Kind::Fillet { .. }) && input == 0 {
++        d.sync_fillet_chain(session);
++    } else {
++        if let Some(inp) = d.inputs.get_mut(input)
++            && inp.chain == Some(true)
++        {
++            inp.chain_written.clear();
++        }
++        d.sync_input_chains(session);
++    }
++    d.sync_chain_pick_highlight(session);
++}
++
++/// The tolerance fields the lit rules use, each a title over its field: Angle in degrees and
++/// Gap in the design's units (0, off). True when one changed.
++fn tolerance_controls(
++    ui: &mut egui::Ui,
++    field_w: f32,
++    (show_angle, show_gap): (bool, bool),
++    angle: &mut f64,
++    gap: &mut f64,
++    units: &str,
++    decimals: u8,
++) -> bool {
++    let t = Tokens::get();
++    let mut changed = false;
++    let field = |ui: &mut egui::Ui, salt: &str, title: &str, tip: &str, add: &mut dyn FnMut(&mut egui::Ui) -> egui::Response| {
++        ui.push_id(salt, |ui| {
++            ui.vertical(|ui| {
++                ui.label(solidcraft_ui_text::tr(title));
++                ui.allocate_ui(egui::vec2(field_w, t.control_height), |ui| {
++                    ui.set_width(field_w);
++                    add(ui).on_hover_text(solidcraft_ui_text::tr(tip)).changed()
++                })
++                .inner
++            })
++            .inner
++        })
++        .inner
++    };
++    if show_angle {
++        let range = solidcraft_engine::doc::CHAIN_ANGLE_RANGE;
++        changed |=
++            field(ui, "chain_angle", "ui.chain_angle", "ui.chain_angle_tip", &mut |ui| ui_kit::number_field(ui, angle, range.clone(), 0.1, " deg"));
++    }
++    if show_gap {
++        if show_angle {
++            ui.add_space(t.space_4);
++        }
++        let max = solidcraft_engine::doc::CHAIN_GAP_MAX;
++        changed |= field(ui, "chain_gap", "ui.chain_gap", "ui.chain_gap_tip", &mut |ui| {
++            ui_kit::bounded_length_field(ui, gap, units, decimals, 0.0..=max, 0.001)
++        });
++    }
++    changed
++}
++
++/// The tolerances, as typed into the fields, back into the dialog: the default angle and a
++/// gap of 0 are kept as nothing.
++fn store_tolerances(extra: &mut Map<String, Value>, angle: f64, gap: f64) {
++    let angle = (solidcraft_engine::doc::check_chain_angle(angle).is_ok() && (angle - solidcraft_engine::doc::CHAIN_ANGLE_DEFAULT).abs() > 1e-9)
++        .then_some(angle);
++    let gap = solidcraft_engine::doc::check_chain_gap(gap).is_ok().then_some(gap);
++    put_tolerances(extra, (angle, gap));
++}
++
+ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
+     let Some(caps) = bar_caps(app) else {
+         app.shell.chain_rule_bar_rect = None;
+@@ -174,6 +339,20 @@
+             crate::chain_between_ui::status_hint(d),
+         )
+     };
++    let (mut angle, mut gap, mut tolerance_open) = {
++        let Some(d) = app.dialog.as_ref() else { return };
++        let o = curve_options(&d.extra);
++        (
++            o.angle_tolerance.unwrap_or(solidcraft_engine::doc::CHAIN_ANGLE_DEFAULT),
++            o.gap_tolerance.unwrap_or(0.0),
++            d.extra.get(TOLERANCE_OPEN_KEY).and_then(Value::as_bool).unwrap_or(false),
++        )
++    };
++    let units = app.session.doc.units.clone();
++    let decimals = app.preferences.length_decimals;
++    // The card keeps to the room beside the Browser: the fields fold in only where they fit.
++    let (_, room_left, room_right) = ribbon_band(app, content);
++    let room = room_right - room_left - t.space_4 * 2.0;
+     let scenario_curve = "chain:curve-intent";
+     let scenario_face = "chain:face-intent";
+     if app.dialog.is_none() {
+@@ -194,6 +373,8 @@
+     let (mut curve_changed, mut curve_rect) = (false, None);
+     let (mut face_changed, mut face_rect) = (false, None);
+     let mut chain_between_changed = false;
++    let (mut tolerance_changed, mut tolerance_button) = (false, None);
++    let field_w = t.control_height * 2.5;
+     let card =
+         Container::navigation_card_order(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, egui::Order::Foreground, |ui| {
+             ui.set_max_width((free.width() - t.space_8 * 2.0).max(0.0));
+@@ -230,6 +411,41 @@
+                 }
+                 ui.add_space(t.space_4);
+                 chain_between_changed = chain_between_controls(ui, segment_w, &mut chain_between_on, &mut chain_between_alt, status_hint);
++                // The rules lit now, so a field shows as soon as its rule is picked.
++                let curve = caps.curve.then(|| CURVE_SEGMENTS.get(curve_segment).map(|(key, ..)| *key)).flatten();
++                let face = caps.face.then(|| FACE_SEGMENTS.get(face_segment).map(|(key, ..)| *key)).flatten();
++                let shown = tolerance_fields(curve, face);
++                let count = usize::from(shown.0) + usize::from(shown.1);
++                if count > 0 {
++                    ui.add_space(t.space_4);
++                    let wanted = (field_w + t.space_4) * count as f32;
++                    if ui.min_rect().width() + wanted <= room {
++                        let fields = ui.horizontal(|ui| tolerance_controls(ui, field_w, shown, &mut angle, &mut gap, &units, decimals));
++                        tolerance_changed = fields.inner;
++                        crate::scenario::publish_rect("chain:tolerance", fields.response.rect);
++                    } else {
++                        let button = ui
++                            .push_id("chain_tolerance", |ui| {
++                                ui.vertical(|ui| {
++                                    ui.label(solidcraft_ui_text::tr("ui.chain_tolerance"));
++                                    ui_kit::compact_toggle(
++                                        ui,
++                                        ui_kit::MOVE_DOWN,
++                                        &solidcraft_ui_text::tr("ui.chain_tolerance_tip"),
++                                        true,
++                                        tolerance_open,
++                                    )
++                                })
++                                .inner
++                            })
++                            .inner;
++                        if button.clicked() {
++                            tolerance_open = !tolerance_open;
++                        }
++                        crate::scenario::publish_rect("chain:tolerance", button.rect);
++                        tolerance_button = Some((button.rect, shown));
++                    }
++                }
+             });
+             if let Some(d) = app.dialog.as_mut()
+                 && crate::chain_between_ui::segments_panel(ui, d, &app.session, caps)
+@@ -237,6 +453,32 @@
+                 chain_between_changed = true;
+             }
+         });
++    // Fields that do not fit open in a card of their own under their button.
++    let popup = tolerance_button.filter(|_| tolerance_open).map(|(button, shown)| {
++        Container::navigation_card_order(
++            &ctx,
++            egui::Id::new("edge_chain_tolerance"),
++            button.center_bottom(),
++            Align2::CENTER_TOP,
++            egui::Order::Foreground,
++            |ui| {
++                ui.horizontal(|ui| tolerance_changed |= tolerance_controls(ui, field_w, shown, &mut angle, &mut gap, &units, decimals));
++            },
++        )
++        .response
++        .rect
++    });
++    if let Some(d) = app.dialog.as_mut() {
++        if tolerance_open && tolerance_button.is_some() {
++            d.extra.insert(TOLERANCE_OPEN_KEY.into(), json!(true));
++        } else {
++            d.extra.remove(TOLERANCE_OPEN_KEY);
++        }
++        if tolerance_changed {
++            store_tolerances(&mut d.extra, angle, gap);
++            rerun_chains(d, &app.session, input);
++        }
++    }
+     if curve_changed || face_changed || chain_between_changed {
+         let session = &app.session;
+         if let Some(d) = app.dialog.as_mut() {
+@@ -266,7 +508,7 @@
+             crate::scenario::publish_rect(scenario, bar);
+         }
+     }
+-    let shield = rect.expand(t.space_2);
++    let shield = popup.map_or(rect, |p| rect.union(p)).expand(t.space_2);
+     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
+ }
+ 
+@@ -318,6 +560,12 @@
+ /// Below the ribbon, centred in the room the Browser and the other panels leave at that height
+ /// (the card itself is left out of what covers the view).
+ fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
++    let (y, left, right) = ribbon_band(app, free);
++    egui::pos2((left + right) / 2.0, y)
++}
++
++/// The top of the card's band below the ribbon, and the free span across it.
++fn ribbon_band(app: &SolveApp, free: Rect) -> (f32, f32, f32) {
+     let t = Tokens::get();
+     let y = app.shell.ribbon_overlay.filter(|r| r.is_positive()).map(|r| r.bottom() + t.space_4).unwrap_or_else(|| free.top() + t.space_4);
+     let height = app.shell.chain_rule_bar_rect.map_or(t.control_height * 3.0, |r| r.height());
+@@ -329,7 +577,7 @@
+         .filter(|r| r.is_positive() && Some(*r) != own && r.intersects(band))
+         .collect();
+     let (left, right) = room_between(free, &covers);
+-    egui::pos2((left + right) / 2.0, y)
++    (y, left, right)
+ }
+ 
+ /// The free span of `free` between the covers left and right of its centre.
+@@ -507,6 +755,66 @@
+         assert!(card.width() < viewport.width() * 0.9, "not a full-width band: {card:?}");
+     }
+ 
++    /// The tolerance fields show only while a rule that uses them is lit: Angle and Gap with
++    /// the Tangent and Connected curve rules, Angle with the Tangent face rule; and a command
++    /// gets only the tolerances its rule uses, the defaults as nothing.
++    #[test]
++    fn tolerance_fields_show_only_for_the_rules_that_use_them() {
++        for (curve, face, shown) in [
++            (Some("tangent"), Some("single"), (true, true)),
++            (Some("connected"), None, (true, true)),
++            (Some("single"), Some("tangent"), (true, false)),
++            (None, Some("tangent"), (true, false)),
++        ] {
++            assert_eq!(tolerance_fields(curve, face), shown, "{curve:?} {face:?}");
++        }
++        for rule in ["single", "adjacent", "face_edges", "feature_curves"] {
++            assert_eq!(tolerance_fields(Some(rule), Some("single")), (false, false), "{rule}");
++        }
++        for rule in ["single", "adjacent", "feature", "body"] {
++            assert_eq!(tolerance_fields(None, Some(rule)), (false, false), "{rule}");
++        }
++        let mut extra = Map::new();
++        store_tolerances(&mut extra, 2.0, 0.0);
++        assert!(extra.is_empty(), "the defaults are kept as nothing: {extra:?}");
++        store_tolerances(&mut extra, 5.0, 0.02);
++        let mut p = json!({});
++        attach_tolerances(&extra, &mut p, Some("adjacent"), None);
++        assert_eq!(p, json!({}));
++        attach_tolerances(&extra, &mut p, None, Some("tangent"));
++        assert_eq!(p, json!({"chain_angle_tolerance": 5.0}));
++        attach_tolerances(&extra, &mut p, Some("tangent"), None);
++        assert_eq!(p, json!({"chain_angle_tolerance": 5.0, "chain_gap_tolerance": 0.02}));
++        extra.insert(ANGLE_KEY.into(), json!(-1.0));
++        assert_eq!(curve_options(&extra).angle_tolerance, None, "a value out of range is not used");
++
++        let mut h = Harness::new();
++        h.call("ui.resize", json!({"width": 1280, "height": 720}));
++        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
++        h.frames(4);
++        let shown = || crate::scenario::rect_of("chain:tolerance").is_some_and(|r| r.is_positive());
++        assert!(shown(), "Tangent, the rule a round opens with, chains by tolerance");
++        // Each curve rule as its button sets it (the face rules share some of their names).
++        for (rule, on) in
++            [("single", false), ("adjacent", false), ("connected", true), ("face_edges", false), ("feature_curves", false), ("tangent", true)]
++        {
++            let index = CURVE_SEGMENTS.iter().position(|(key, ..)| *key == rule).unwrap();
++            let s = &h.app.session;
++            apply_curve_segment(h.app.dialog.as_mut().unwrap(), s, 0, index);
++            h.frames(2);
++            assert_eq!(shown(), on, "{rule}");
++        }
++        let card = h.app.shell.chain_rule_bar_rect.expect("rule card");
++        assert!(card.height() < Tokens::get().control_height * 4.0, "still one row: {card:?}");
++        h.app.dialog = None;
++        h.step(&json!({"call":"ui.start","params":{"command":"solid.shell"}})).unwrap();
++        h.frames(4);
++        assert!(shown(), "a shell opens with the Tangent face rule, which chains by angle");
++        h.step(&json!({"widget":"adjacent"})).unwrap();
++        h.frames(2);
++        assert!(!shown(), "Adjacent faces take no tolerance");
++    }
++
+     #[test]
+     fn chain_between_is_a_toggle_in_the_bar() {
+         let mut h = Harness::new();
