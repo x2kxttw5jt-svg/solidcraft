@@ -28,6 +28,9 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### PROGRESS: T02 screenshot, doc and sketch tests pass; clippy fixes (2026-12-14 03:58 UTC)
+Branch: grok/T02-upstream-sync @ 197f49e2a4 (nothing pushed yet)
+The section 1b screenshot test off_selection_filter_row_dimmed_png passed and wrote pick-filter-dimmed-row.png. cargo xtask lists passed. Doc lib tests: 3030 passed, 0 failed. Sketch lib tests: 906 passed, 0 failed. Clippy on doc found errors from unnecessary Vec3 conversions and unwraps in the agent's mesh line_of_edge code, and it fixed those. It says 2 clippy errors remain in construct.rs (sin/cos, around line 1763) and calls them pre-existing from upstream; that is not verified yet. After the clippy fix it is re-running the mesh corner test. Next: the section 2 comparison of the 4 UI tests on upstream 7303a6e46d vs 569e3a2976, the remaining clippy runs, the report, the push and DONE.
 ### PROGRESS: T02 mesh test passes, engine filter 161/161, dimmed-row tests pass (2026-12-14 02:58 UTC)
 The restored mesh corner test first failed with "the edge no longer exists". The agent found that the display mesh edges differ from the packed mesh that edge_polylines uses, and aligned line_of_edge with edge_pick. After that the mesh test passed with its original edge picks. The full engine filter then passed: 161 passed, 0 failed. For section 1b, after fixing two compile errors in its new test, the dimmed-row UI tests passed: 2 passed, 0 failed. The agent is now working on the section 1b screenshot. The section 2 UI comparison against upstream, the remaining checks, the report, the push and DONE are still to do. Nothing is pushed to grok/T02-upstream-sync yet (still 197f49e2a4).
 ### PROGRESS: T02 mesh test restored, agent resumed (2026-12-14 01:35 UTC)
