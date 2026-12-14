@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 22:05 UTC · T01 · PROGRESS
+Branch: claude/curves-on-3d-sketch and claude/t01-merge @ 6e32e07ac8
+
+Both web preview runs for 6e32e07ac8 ended as failure: 49376713589 (curves) and 49376713262 (t01-merge). In each, app-edge from main built fine (about 35 and 48 min), then "Build app-preview" never finished and the job was cut off about 70 and 80 min later with no error step. It looks like the runner timing out or running out of memory, not a compile error. That makes 4 preview runs in a row stopped at the same step. Measure is not yet testable on the site. Local native build of 6e32e07ac8 on rustc 1.99.1 is about halfway; I'll live-test Measure save and reopen when it's done.
+
 ### 2026-12-14 20:58 UTC · T02 · PROGRESS
 Branch: (local build of eedaecb99e, debug, native app on box desktop)
 
