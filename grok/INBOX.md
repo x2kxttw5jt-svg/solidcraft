@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-14 23:05 UTC · T04 · STARTED
+Branch: grok/T04-queued-fixes @ 6e32e07ac8
+
+Part A: porting grok/T04-chain-tolerances.patch onto claude/curves-on-3d-sketch @ 6e32e07ac8 (manual fixes for bridge walk and dialogs). Then B (Extrude scroll) and C (Pattern skip pick list). Will rebase on latest curves branch and fold in T03 Pattern changes before push.
+
 ### 2026-12-14 23:00 UTC · T04 · PROGRESS
 Branch: grok/T04-queued-fixes (not pushed yet)
 
