@@ -85,6 +85,7 @@ pub const MODIFIERS: &[ToolModifiers] = &[
     ToolModifiers { tool: "material.assign", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "inspect.section", scopes: SELECT_MANIP, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "inspect.measure", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
+    ToolModifiers { tool: "inspect.measure_feature", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.loft", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     ToolModifiers { tool: "solid.sweep", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     // Move: no Alt-copy / inventable chords; inherits Selection + Manipulator only.
@@ -1785,6 +1786,7 @@ impl Dialog {
                 vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
             "inspect.measure" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
+            "inspect.measure_feature" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
                     count: "3".into(),

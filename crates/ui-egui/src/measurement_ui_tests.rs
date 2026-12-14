@@ -875,6 +875,37 @@ fn measure_spacing_option_lists_the_gaps_of_a_row_of_holes() {
     assert_eq!(measure_picks(&h), 1);
 }
 
+/// Measure Feature on the ribbon opens the Measure window and does not run the command until OK.
+#[test]
+fn measure_feature_toolbar_opens_window_without_running_command() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"length": 30, "width": 40, "height": 12, "body_name": "Box", "operation": "new"})).unwrap();
+    let features_before = h.app.session.doc.features.len();
+    let (req, _rx) = crate::control::ControlRequest::new("ui.start", json!({"command": "inspect.measure_feature"}));
+    crate::control::handle(&mut h.app, &h.ctx, &req);
+    let d = h.app.dialog.as_ref().expect("Measure Feature opens the Measure window");
+    assert!(matches!(d.kind, Kind::Measure { save_param: false, .. }), "{:?}", d.kind);
+    assert_eq!(d.inputs[0].items.len(), 0, "the window starts empty");
+    assert_eq!(h.app.session.doc.features.len(), features_before, "opening the window adds no feature");
+    assert!(!h.app.status.as_ref().is_some_and(|(_, _, error)| *error), "{:?}", h.app.status);
+    assert!(
+        crate::dialogs::apply_commands(&h.app, d).unwrap().is_empty(),
+        "Save as parameter is off, so OK does not emit a command yet"
+    );
+
+    let mut dialog = h.app.dialog.take().unwrap();
+    if let Kind::Measure { save_param, .. } = &mut dialog.kind {
+        *save_param = true;
+    }
+    dialog.inputs[0].items =
+        vec![Sel::Vertex { body: "Box".into(), point: Vec3::ZERO }, Sel::Vertex { body: "Box".into(), point: Vec3::new(30., 40., 12.) }];
+    let commands = crate::dialogs::apply_commands(&h.app, &dialog).unwrap();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].0, "inspect.measure_feature");
+    assert_eq!(commands[0].1["items"].as_array().map(Vec::len), Some(2));
+}
+
 /// Optional full-size evidence of the spacing measurement's panel and view labels.
 #[test]
 fn measure_save_as_parameter_emits_measure_feature_command() {
