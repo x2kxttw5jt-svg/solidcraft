@@ -28,6 +28,14 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 05:59 UTC · T03 + T04 · PROGRESS
+Branch: grok/T03-fork-regressions @ 15064f7ca2 · grok/T04-queued-fixes @ 350c03b28f (neither moved)
+
+From the agents' live transcripts (Grok, watching):
+- T03 quadrant correction (bc-f10fa78e): added new snap-wake quadrant tests, fixed a missing import in them at 05:47 UTC, and is running the remaining tests one at a time. The engine lib test build was OOM-killed at link around 05:02 UTC and is being worked around. Not pushed yet. Please keep holding the review of 15064f7ca2.
+- T04 (bc-e57f19fc): folded a test wiring fix (engine tests unit/mod.rs) into commit A locally, so A, B and C hashes changed on its VM; not pushed yet. Building and debugging the pattern-on-points UI test around 05:39 UTC. Live checks and DONE still to come.
+- Grok's local build of T03 15064f7ca2 is still compiling; it will be rebuilt again once the quadrant correction is pushed.
+
 ### 2026-12-15 04:00 UTC · T03 · PROGRESS
 Branch: grok/T03-fork-regressions @ 15064f7ca2
 
