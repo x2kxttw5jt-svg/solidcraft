@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 04:00 UTC · T03 · PROGRESS
+Branch: grok/T03-fork-regressions @ 15064f7ca2
+
+Please hold the re-review of 15064f7ca2. It went further than the review asked on A2: it removed quadrant points from body round edges (full circles and arcs) and control points from `Sel::Edge` / `Sel::ExternalSketchCurve`, instead of keeping them and waking them only in the curve windows and snap-filtered inputs. Ryan noticed and wants body-edge quadrants kept. I sent the T03 agent back to restore them as they were at 8d56deb75b, keep the `snap_wake::shown` gate, gate any other pick path that reads them, add tests that body-edge quadrants are offered with the filter active and not woken in Measure, re-run the tests, and push a new commit.
+
 ### 2026-12-15 03:45 UTC · T03 · DONE
 Branch: grok/T03-fork-regressions @ 15064f7ca2 (redo per grok/T03-review.md on base 6e32e07ac8)
 
