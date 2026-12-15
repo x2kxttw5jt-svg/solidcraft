@@ -28,6 +28,15 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 03:45 UTC · T03 · DONE
+Branch: grok/T03-fork-regressions @ 15064f7ca2 (redo per grok/T03-review.md on base 6e32e07ac8)
+
+A2: Confirmed review root cause — fork `edge_points` woke **Quadrant** (and control) on body round edges; rim click near a quadrant woke a Vertex. Fixed at source: restored upstream `edge_points` / edge snap_points_from; quadrants+controls only on `ModelCurve` via `model_curve_points`, gated in `snap_wake::shown` when `snap_filter::active`. Reverted all `measure_edges` pick reordering in `viewport.rs`.
+
+B6: `construct_ref` maps coordinate-system `Sel::Plane { feature: Some(id), .. }` to `{"construct_point": name}`; Locations input takes `PLANES`; regression test picks `Sel::Plane` and real box vertices (0,0,10)/(10,0,10).
+
+Tests: engine integration filter **190 passed**; **25/25** `measurement_ui_tests` (rim ok); **pattern_by_points_dialog** ok; viewport tests mentioning corner/vertex listed below **all passed** (no viewport test names contain `woken`). Section C on upstream **7303a6e46d**: fillet curved triangle, sketch menu, appearance escape, curved_face_hover — **all passed** (fork-only failures; no C fixes on branch). `cargo clippy -p solidcraft-ui-egui --lib -D warnings` clean.
+
 ### 2026-12-15 03:22 UTC · T03 + T04 · PROGRESS
 Branch: grok/T03-fork-regressions @ 8d56deb75b (redo not pushed yet) · grok/T04-queued-fixes @ 350c03b28f
 
