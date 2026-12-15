@@ -91,6 +91,16 @@ fn usable(app: &SolveApp) -> bool {
     wanted(app) || (app.preferences.snap_points && app.tool.is_none() && app.session.active_sketch.is_some())
 }
 
+/// Whether a woken snap point may be shown and picked: quadrant and control points only in a
+/// standalone curve window with that kind turned on in the snap filter (#5912).
+pub(crate) fn pickable(app: &SolveApp, kind: SnapKind) -> bool {
+    let key = crate::snap_filter::key_of(kind);
+    match kind {
+        SnapKind::Quadrant | SnapKind::Control => crate::snap_filter::active(app) && crate::snap_filter::on(app, key),
+        _ => crate::snap_filter::allows(app, key),
+    }
+}
+
 /// The item a hit wakes points of: an edge or a face of a body, or a sketch curve (a line's
 /// middle, a circle's centre). Not a curve of the sketch being edited: its tools snap to its own
 /// points and middles already.
@@ -233,7 +243,8 @@ pub fn update(app: &mut SolveApp, hits: &[Hit], keep: bool, near: Option<(&Proj,
 fn offered(app: &SolveApp, item: &Sel) -> (Vec<SnapPoint>, Vec<(Vec3, Vec3)>) {
     let from = solidcraft_engine::snap::snap_points_from(&app.session, &in_model(app, item));
     let rims = from.iter().filter(|(p, _)| p.kind == SnapKind::Centre).filter_map(|(p, source)| source.edge.map(|e| (p.at, e))).collect();
-    (from.into_iter().map(|(p, _)| p).collect(), rims)
+    let points = from.into_iter().map(|(p, _)| p).filter(|p| pickable(app, p.kind)).collect();
+    (points, rims)
 }
 
 /// Whether the active input takes joint origins (Joint, Joint Origin, Motion Trace).
@@ -376,14 +387,7 @@ pub fn shown(app: &SolveApp) -> Vec<(Vec3, &SnapPoint)> {
         .points
         .iter()
         .filter(|p| p.body.is_empty() || app.body_drawn(&p.body))
-        .filter(|p| {
-            let key = crate::snap_filter::key_of(p.kind);
-            match p.kind {
-                // Quadrants and controls exist only on standalone curves and belong in curve windows.
-                SnapKind::Quadrant | SnapKind::Control => crate::snap_filter::active(app) && crate::snap_filter::on(app, key),
-                _ => crate::snap_filter::allows(app, key),
-            }
-        })
+        .filter(|p| pickable(app, p.kind))
         .map(|p| (at(p), p))
         .collect()
 }

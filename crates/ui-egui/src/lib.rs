@@ -474,6 +474,8 @@ mod sketch_pick_scope;
 pub mod sketch_report;
 #[cfg(test)]
 mod sketch_side_ui_tests;
+#[cfg(test)]
+mod snap_wake_quadrant_tests;
 mod sketch_state;
 pub(crate) mod sketch_text;
 mod sketch_text_handles;
