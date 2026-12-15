@@ -562,26 +562,32 @@ fn pattern_skip_group(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) 
         d.pick_refused = None;
         host.clear_focus();
     }
-    if !d.pattern_skip_selecting && !d.has_pattern_skips() {
-        return;
-    }
-    crate::pattern_skip::show_status(app, d, host);
-    let skipped = crate::pattern_skip::skipped_choices(app, d);
-    let list = format!("[{}]", skipped.iter().map(|(_, label, _)| *label).collect::<Vec<_>>().join(", "));
-    render(host, [Field::value("pattern_skip_list", "ui.pattern_skip_list", &list)]);
-    let choices = skipped.into_iter().map(|(number, shown, enabled)| {
-        let label = solidcraft_ui_text::format("ui.pattern_skip_restore", &[("number", shown)]);
-        (number, format!("pattern:restore:{shown}"), label, enabled)
-    });
-    if let Some(number) = pattern_restore(host, "restore_skipped_members", choices) {
-        crate::pattern_skip::restore(app, d, number);
-    }
-    let groups = crate::pattern_skip::whole_choices(app, d).into_iter().map(|(address, number)| {
-        let label = solidcraft_ui_text::format("ui.pattern_skip_restore_instance", &[("number", &number.to_string())]);
-        (address, format!("pattern:restore-instance:{number}"), label, true)
-    });
-    if let Some(address) = pattern_restore(host, "restore_skipped_instances", groups) {
-        crate::pattern_skip::restore_whole(app, d, &address);
+    // Pattern on Points lists every copy by name with a tick to skip it, whether or not
+    // viewport picking is on.
+    if matches!(d.kind, Kind::PointPattern { .. }) {
+        crate::pattern_skip::instance_skip_rows(app, d, host);
+    } else {
+        if !d.pattern_skip_selecting && !d.has_pattern_skips() {
+            return;
+        }
+        crate::pattern_skip::show_status(app, d, host);
+        let skipped = crate::pattern_skip::skipped_choices(app, d);
+        let list = format!("[{}]", skipped.iter().map(|(_, label, _)| *label).collect::<Vec<_>>().join(", "));
+        render(host, [Field::value("pattern_skip_list", "ui.pattern_skip_list", &list)]);
+        let choices = skipped.into_iter().map(|(number, shown, enabled)| {
+            let label = solidcraft_ui_text::format("ui.pattern_skip_restore", &[("number", shown)]);
+            (number, format!("pattern:restore:{shown}"), label, enabled)
+        });
+        if let Some(number) = pattern_restore(host, "restore_skipped_members", choices) {
+            crate::pattern_skip::restore(app, d, number);
+        }
+        let groups = crate::pattern_skip::whole_choices(app, d).into_iter().map(|(address, number)| {
+            let label = solidcraft_ui_text::format("ui.pattern_skip_restore_instance", &[("number", &number.to_string())]);
+            (address, format!("pattern:restore-instance:{number}"), label, true)
+        });
+        if let Some(address) = pattern_restore(host, "restore_skipped_instances", groups) {
+            crate::pattern_skip::restore_whole(app, d, &address);
+        }
     }
     if d.has_pattern_skips() {
         let mut clear = false;
@@ -919,7 +925,9 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         if !range.is_empty() {
             picks_range(host, d, &app.session, range, PickLayout::Group);
         }
-        crate::command_sketch::offer_row(app, d, host);
+        if !matches!(d.kind, Kind::Extrude { .. }) {
+            crate::command_sketch::offer_row(app, d, host);
+        }
     }
     host.advance_focus(d);
     d.sync_material(&app.session);
@@ -929,6 +937,19 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
     // The Hole dialog's dropdowns preview each choice on a copy of the form as it stands.
     let hole_form = matches!(d.kind, Kind::Hole { .. }).then(|| (d.kind.clone(), to_object_on(&d.inputs)));
     let project_tool = matches!(d.kind, Kind::SketchProject { .. });
+    if matches!(d.kind, Kind::Extrude { .. }) {
+        if crate::dialogs::invert_profile_sketch(d, &app.session).is_some() {
+            let mut invert = false;
+            enter |= render(
+                host,
+                [Field::action("invert_profiles", tr!("dialog.invert_profiles"), true, &mut invert).target("dialog:invert_profiles")],
+            );
+            if invert {
+                enter |= crate::dialogs::invert_extrude_profiles(d, &app.session);
+            }
+        }
+        crate::command_sketch::offer_row(app, d, host);
+    }
     match &mut d.kind {
         Kind::Appearance(k) => enter |= crate::dialogs_appearance::rows(app, host, k, &mut d.inputs, &mut d.mode_drafts),
         Kind::Motion(k) => enter |= crate::dialogs_motion::rows(app, host, k, &mut d.inputs),

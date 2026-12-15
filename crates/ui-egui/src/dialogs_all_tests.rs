@@ -6121,3 +6121,35 @@ fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
     assert_eq!(cmds[0].0, "solid.pattern.point_csys");
     h.app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
 }
+
+/// Pattern on Points lists one skip row per pattern instance.
+#[test]
+fn pattern_on_points_skip_list_shows_one_row_per_instance() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"})).unwrap();
+    h.app
+        .run(
+            "solid.pattern.point_csys",
+            json!({
+                "features": ["Seed"],
+                "locations": [{"point": [0, 0, 0]}, {"point": [30, 0, 0]}, {"point": [60, 0, 0]}],
+                "orientation": "keep_original",
+                "name": "On points"
+            }),
+        )
+        .unwrap();
+    let id = h.app.session.doc.find_feature("On points").unwrap().id;
+    h.app.edit_feature(id);
+    h.app.dialog.as_mut().unwrap().enable_pattern_skip_picking();
+    h.call("ui.view", json!({"view": "top"}));
+    h.frames(8);
+    h.settle();
+    let dialog = h.app.dialog.as_ref().unwrap();
+    assert!(dialog.pattern_skip_active(), "point pattern exposes instance skip picks");
+    let labels: Vec<String> = (2..=4).map(|number| crate::pattern_skip::marker_label(&h.app, dialog, number)).collect();
+    assert_eq!(labels.len(), 3, "one labelled row per instance: {labels:?}");
+    h.step(&json!({"click": {"handle": format!("pattern:instance:{}", labels[1])}})).unwrap();
+    h.settle();
+    assert_eq!(crate::pattern_skip::skipped_handles(&h.app, h.app.dialog.as_ref().unwrap()), [3]);
+}

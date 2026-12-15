@@ -3131,6 +3131,23 @@ fn pattern_point_csys_command_is_registered() {
 }
 
 #[test]
+fn pattern_by_points_skipping_the_middle_instance_of_three_yields_two_bodies() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
+    run(
+        &mut s,
+        "solid.pattern.point_csys",
+        json!({
+            "features": ["Seed"],
+            "locations": [{"point": [0, 0, 0]}, {"point": [30, 0, 0]}, {"point": [60, 0, 0]}],
+            "orientation": "keep_original",
+            "skip_members": [[2, "Seed", 0]]
+        }),
+    );
+    assert_eq!(s.world_state().unwrap().bodies.len(), 2, "skipping instance 2 of 3 leaves two copies");
+}
+
+#[test]
 fn pattern_by_points_copies_with_translation() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
