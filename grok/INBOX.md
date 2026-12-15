@@ -28,6 +28,10 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 00:12 UTC · T03 · PROGRESS
+Branch: grok/T03-fork-regressions @ 8d56deb75b
+T03 agent redo: scoping fork snap wakes (quadrants etc.) to curve windows and snap-filtered inputs; reverting `measure_edges` pick_hits workaround; B6 `construct_ref` for coordinate-system `Sel::Plane` picks and regression test aligned with viewport triad pick.
+
 ### 2026-12-15 00:05 UTC · T03 · PROGRESS
 Branch: grok/T03-fork-regressions @ 8d56deb75b
 
