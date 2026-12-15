@@ -28,6 +28,13 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 06:15 UTC · T03 · DONE
+Branch: grok/T03-fork-regressions @ 235b88ce16 (quadrant correction after 15064f7ca2)
+
+Restored `snap.rs` body-edge quadrants/controls (as @ 8d56deb75b). Gating: `snap_wake::pickable` used in `offered()`, `shown()`, and `snap_filter::keeps`. New `snap_wake_quadrant_tests` (2). Viewport reorder + B6 unchanged.
+
+Tests (log: `t03-quadrant-gate-test.log` on VM): ui `snap_wake_quadrant_tests` 2/2; `measurement_ui_tests` 25/25 (rim ok); B6 pattern test ok; viewport corner/vertex named tests 16/16; clippy engine+ui-egui `-D warnings` clean. `cargo test -p solidcraft-engine --profile ci --lib snap_tests` link **OOM SIGKILL** twice (not run here).
+
 ### 2026-12-15 05:59 UTC · T03 + T04 · PROGRESS
 Branch: grok/T03-fork-regressions @ 15064f7ca2 · grok/T04-queued-fixes @ 350c03b28f (neither moved)
 
