@@ -58,7 +58,7 @@ impl Cache {
 }
 
 fn key_for_dialog(app: &SolveApp, dialog: &Dialog) -> Option<Key> {
-    if !dialog.pattern_skip_active() && !dialog.has_pattern_skips() {
+    if dialog.pattern_skip_command().is_none() {
         return None;
     }
     let (command, params) = crate::dialogs::pattern_skip_params(app, dialog)?;
@@ -194,6 +194,40 @@ pub(crate) fn busy(app: &SolveApp) -> bool {
             .as_ref()
             .and_then(|dialog| key_for_dialog(app, dialog))
             .is_some_and(|key| app.viewport.pattern_skip_cache.as_ref().is_none_or(|cache| cache.key != key))
+}
+
+/// One row per pattern copy: its display name and a tick to skip it (viewport clicks toggle too).
+pub(crate) fn instance_skip_rows(app: &SolveApp, dialog: &mut Dialog, host: &mut impl crate::dialogs::tool_body::ToolBody) -> bool {
+    use crate::tool_form::Field;
+    dialog.enable_pattern_skip_picking();
+    show_status(app, dialog, host);
+    let Some(cache) = cache_for_dialog(app, dialog) else {
+        return false;
+    };
+    let (slots, members) = dialog.pattern_skipped();
+    let slots = slots.to_vec();
+    let members = members.to_vec();
+    let rows: Vec<(String, bool)> = cache
+        .markers
+        .iter()
+        .zip(&cache.labels)
+        .map(|(marker, label)| (label.clone(), is_skipped(marker, &slots, &members)))
+        .collect();
+    let mut enter = false;
+    let mut changes = Vec::new();
+    for (i, (label, mut skip)) in rows.into_iter().enumerate() {
+        let number = i + 2;
+        let before = skip;
+        let id = format!("pattern_skip_{number}");
+        enter |= host.show([Field::toggle(&id, &label, &mut skip).enabled(cache.unavailable_members == 0 || skipped_slot(&cache.markers[i], &slots).is_none())]);
+        if skip != before {
+            changes.push((number, skip));
+        }
+    }
+    for (number, skip) in changes {
+        apply_selection(cache, dialog, std::iter::once(number), if skip { SkipChange::Add } else { SkipChange::Restore });
+    }
+    enter
 }
 
 pub(crate) fn show_status(app: &SolveApp, dialog: &Dialog, host: &mut impl crate::dialogs::tool_body::ToolBody) {
