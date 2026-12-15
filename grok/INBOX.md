@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 01:35 UTC · T04 · PROGRESS
+Branch: grok/T04-queued-fixes @ 350c03b28f (history rewritten, force-with-lease pending)
+
+Per grok/REPLIES.md (2026-12-15 01:10 UTC): dropped merge 6e00e1c464 (failed T03 @ 8d56deb75b). Rebuilt the branch as three commits on claude/curves-on-3d-sketch @ 27e527e62c: A (83df8d8d32), B (bc33fa2645), C (350c03b28f). Part C keeps the skip pick list and engine/UI tests that use command JSON only; removed the coordinate-system `Sel::Feature` dialog test that depended on T03's Pattern-on-Points pick behaviour. Running brief tests on this branch, then force-pushing grok/T04-queued-fixes.
+
 ### 2026-12-15 01:28 UTC · T04 · PROGRESS
 Branch: grok/T04-queued-fixes @ f8692bc722
 
