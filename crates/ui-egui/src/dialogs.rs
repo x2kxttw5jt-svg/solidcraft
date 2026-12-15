@@ -2374,6 +2374,10 @@ impl Dialog {
                 || matches!(self.inputs[index].label, "joint.side_1_snap" | "joint.side_2_snap")
                 || crate::hole_refs::hidden_input(self, index)
                 || (circled && matches!(self.kind, Kind::Hole { .. }) && self.inputs[index].label == targets::TARGETS)
+                // Along / direction rows are optional until the user asks for them: focus stays on
+                // Profiles or Measure items so a sketch clicked in the Browser still fills them (#6106).
+                || (matches!(self.kind, Kind::Extrude { .. } | Kind::Revolve { .. }) && self.inputs[index].label == EXTRUDE_ALONG)
+                || matches!(self.kind, Kind::Measure { .. } if index > 0)
         };
         if let Some(i) = self.inputs.iter().enumerate().position(|(index, i)| i.items.is_empty() && !optional(index)) {
             self.active = i;
@@ -3220,19 +3224,23 @@ impl Dialog {
                 | Kind::Sweep { .. }
                 | Kind::Surface(Surf::Extrude { .. } | Surf::Revolve { .. } | Surf::Sweep(_))
         );
-        if self.active != 0 || !(sections || one_sketch) || !self.inputs.first().is_some_and(|i| i.accept & PROFILES != 0) {
+        if !(sections || one_sketch) || !self.inputs.first().is_some_and(|i| i.accept & PROFILES != 0) {
             return false;
         }
+        let saved_active = self.active;
+        self.active = 0;
         // A sweep's path is never in its profile's sketch (#2216): the sketch the path is already
         // drawn in is no profile for it, and the command would refuse the pair.
         let sweep = matches!(self.kind, Kind::Sweep { .. } | Kind::Surface(Surf::Sweep(_)));
         if sweep
             && self.inputs.get(1).is_some_and(|path| path.items.iter().any(|x| matches!(x, Sel::SketchCurve { sketch: Some(k), .. } if *k == id)))
         {
+            self.active = saved_active;
             return false;
         }
         let profiles = sketch_profiles(s, id);
         if profiles.is_empty() {
+            self.active = saved_active;
             return false;
         }
         // Selecting a sketch from Browser or History also changes the context for Invert,
@@ -3240,7 +3248,10 @@ impl Dialog {
         if matches!(self.kind, Kind::Extrude { .. }) {
             self.profile_invert_sketch = Some(id);
         }
-        let Some(input) = self.inputs.first_mut() else { return false };
+        let Some(input) = self.inputs.first_mut() else {
+            self.active = saved_active;
+            return false;
+        };
         if sections {
             // A plain click keeps a sketch already in, as a feature clicked into a list does, and
             // what it still lacks goes beside its last pick: the loft makes one section of
@@ -3272,6 +3283,7 @@ impl Dialog {
         self.focus = true;
         self.error = None;
         self.sync_thread(s);
+        self.active = saved_active;
         true
     }
 
@@ -3446,7 +3458,21 @@ impl Dialog {
                 }
             }
         }
-        inp.toggle(picked);
+        if measure {
+            let same_measure =
+                |a: &Sel, b: &Sel| selection::same_item(&crate::viewport::measurement_selection(s, a), &crate::viewport::measurement_selection(s, b));
+            if picked.iter().all(|p| inp.items.iter().any(|x| same_measure(x, p))) {
+                inp.items.retain(|x| !picked.iter().any(|p| same_measure(x, p)));
+            } else {
+                for p in picked {
+                    if !inp.items.iter().any(|x| same_measure(x, &p)) {
+                        inp.items.push(p);
+                    }
+                }
+            }
+        } else {
+            inp.toggle(picked);
+        }
         self.focus = true;
         // A measurement is between two items: a third pick starts over from the last one. With
         // the panel's spacing option on, picks add up instead, as far as one measurement takes.
@@ -5361,7 +5387,7 @@ fn point_pattern_inputs() -> Vec<SelInput> {
         SelInput::new("Objects", BODIES, true),
         SelInput::new(
             "Locations",
-            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::FEATURES,
+            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES,
             true,
         ),
     ]
@@ -13564,6 +13590,12 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
             Some((item, snap)) => snap_ref(app, item, snap)?,
             None => json!({"vertex": pt(*point)}),
         },
+        Sel::Plane { name, feature: Some(id) }
+            if app.session.doc.feature(*id).is_some_and(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. })) =>
+        {
+            let name = app.session.doc.feature(*id).map(|f| f.name.clone()).unwrap_or_else(|| name.clone());
+            json!({"construct_point": name})
+        }
         Sel::Plane { name, feature } => json!({"plane": Sel::pick_key(name, *feature)}),
         Sel::Axis { name, feature } => json!({"axis": Sel::pick_key(name, *feature)}),
         Sel::ConstructionPoint { name, feature } => json!({"construct_point": Sel::pick_key(name, *feature)}),

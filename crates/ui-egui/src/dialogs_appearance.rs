@@ -235,12 +235,15 @@ pub struct Ap {
 
 /// The dialog for the Appearance command.
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
-    (id == "appearance.assign").then(|| {
-        let reference = app.session.selection.iter().all(|s| matches!(s, Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. }))
+    let curve_command = id == "curve.set_color";
+    (id == "appearance.assign" || curve_command).then(|| {
+        let reference = !curve_command
+            && app.session.selection.iter().all(|s| matches!(s, Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. }))
             && !app.session.selection.is_empty();
         let has_bodies = app.session.selection.iter().any(|s| matches!(s, Sel::Body { .. }));
-        let faces = !reference && app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. })) && !has_bodies;
-        let curves = !reference && !has_bodies && !faces && !crate::curve_appearance::targets(&app.session.selection, &app.session).is_empty();
+        let faces = !curve_command && !reference && app.session.selection.iter().any(|s| matches!(s, Sel::Face { .. })) && !has_bodies;
+        let curves = curve_command
+            || (!reference && !has_bodies && !faces && !crate::curve_appearance::targets(&app.session.selection, &app.session).is_empty());
         let state = crate::open_meshing::session_world(&app.session);
         let body_look = |body: &solidcraft_engine::doc::ModelBody| {
             app.session.doc.model_body_look(body).or_else(|| {
@@ -1231,6 +1234,25 @@ mod tests {
             FeatureKind::ModelCurve { color: Some(c), .. } => assert_eq!(*c, [40, 80, 200]),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn curve_colour_command_opens_the_appearance_dialog_for_curves() {
+        let mut h = crate::scenario::Harness::new();
+        h.app
+            .run(
+                "curve.line",
+                json!({
+                    "name": "Path",
+                    "start": {"point": [0.0, 0.0, 0.0]},
+                    "end": {"point": [10.0, 0.0, 0.0]},
+                }),
+            )
+            .unwrap();
+        h.app.run("select.set", json!({"items": [{"type": "model_curve", "name": "Path"}]})).unwrap();
+        h.app.start("curve.set_color");
+        let d = h.app.dialog.as_ref().expect("Appearance opens, not Create Sketch");
+        assert!(matches!(&d.kind, Kind::Appearance(k) if k.curves));
     }
 
     #[test]

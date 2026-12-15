@@ -889,10 +889,7 @@ fn measure_feature_toolbar_opens_window_without_running_command() {
     assert_eq!(d.inputs[0].items.len(), 0, "the window starts empty");
     assert_eq!(h.app.session.doc.features.len(), features_before, "opening the window adds no feature");
     assert!(!h.app.status.as_ref().is_some_and(|(_, _, error)| *error), "{:?}", h.app.status);
-    assert!(
-        crate::dialogs::apply_commands(&h.app, d).unwrap().is_empty(),
-        "Save as parameter is off, so OK does not emit a command yet"
-    );
+    assert!(crate::dialogs::apply_commands(&h.app, d).unwrap().is_empty(), "Save as parameter is off, so OK does not emit a command yet");
 
     let mut dialog = h.app.dialog.take().unwrap();
     if let Kind::Measure { save_param, .. } = &mut dialog.kind {
@@ -945,4 +942,67 @@ fn spacing_evidence(h: &mut Harness, name: &str) {
             image.save(std::path::Path::new(&dir).join(name)).unwrap();
         }
     }
+}
+
+// Body-edge quadrant snap points stay in the engine but only wake under a curve window's snap filter.
+
+fn plate_with_a_rim() -> Harness {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.set_origin_shown(false);
+    h.app.ui.show_browser = false;
+    h.app.run("solid.box", json!({"length": 60, "width": 40, "height": 10})).unwrap();
+    h.app.run("solid.cylinder", json!({"radius": 4, "height": 12, "base": [45, 20, -1], "operation": "cut"})).unwrap();
+    h.app.run("select.clear", json!({})).unwrap();
+    h.app.cam.distance = 220.0;
+    h.settle();
+    h
+}
+
+/// On a full circle edge, quadrant points wake only while a standalone curve window has the snap
+/// filter up and Quadrant turned on.
+#[test]
+fn a_body_circle_edge_offers_quadrants_under_the_snap_filter() {
+    let mut h = plate_with_a_rim();
+    h.app.start("curve.line");
+    h.frames(2);
+    assert!(crate::snap_filter::active(&h.app));
+    crate::snap_filter::set(&mut h.app, "quadrant", true);
+    let quadrant = cad_values::Vec3::new(49.0, 20.0, 10.0);
+    h.step(&json!({ "move": { "world": [quadrant.x, quadrant.y, quadrant.z] } })).unwrap();
+    assert!(
+        crate::snap_wake::shown(&h.app).iter().any(|(_, p)| p.kind == solidcraft_engine::snap::SnapKind::Quadrant && p.at.dist(quadrant) < 1e-6),
+        "woken {:?}, shown {:?}",
+        h.app.viewport.woken,
+        crate::snap_wake::shown(&h.app)
+    );
+}
+
+/// Measure and a model view without the curve snap filter do not wake body-edge quadrants.
+#[test]
+fn body_circle_quadrants_do_not_wake_in_measure_or_without_the_snap_filter() {
+    let quadrant = cad_values::Vec3::new(49.0, 20.0, 10.0);
+    let mut h = plate_with_a_rim();
+    h.app.start("inspect.measure");
+    h.step(&json!({ "move": { "world": [quadrant.x, quadrant.y, quadrant.z] } })).unwrap();
+    assert!(
+        !h.app.viewport.woken.points.iter().any(|p| p.kind == solidcraft_engine::snap::SnapKind::Quadrant),
+        "Measure must not wake quadrants: {:?}",
+        h.app.viewport.woken
+    );
+    assert!(
+        h.app.viewport.woken.points.iter().any(|p| p.kind == solidcraft_engine::snap::SnapKind::Centre),
+        "the rim still wakes its centre: {:?}",
+        h.app.viewport.woken
+    );
+
+    h.app.dialog = None;
+    h.frames(2);
+    assert!(!crate::snap_filter::active(&h.app));
+    h.step(&json!({ "move": { "world": [quadrant.x, quadrant.y, quadrant.z] } })).unwrap();
+    assert!(
+        !h.app.viewport.woken.points.iter().any(|p| p.kind == solidcraft_engine::snap::SnapKind::Quadrant),
+        "without the filter nothing wakes quadrants: {:?}",
+        h.app.viewport.woken
+    );
 }

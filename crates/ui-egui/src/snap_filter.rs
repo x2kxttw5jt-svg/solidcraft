@@ -85,7 +85,7 @@ pub(crate) fn allows(app: &SolveApp, key: &str) -> bool {
 pub(crate) fn keeps(app: &SolveApp, h: &Hit) -> bool {
     match h {
         Hit::Vertex { point, .. } => match crate::snap_wake::woken_at(app, *point) {
-            Some(p) => allows(app, key_of(p.kind)),
+            Some(p) => crate::snap_wake::pickable(app, p.kind),
             None => allows(app, "end"),
         },
         Hit::SketchMidpoint { .. } => allows(app, "middle"),
