@@ -139,3 +139,49 @@ fn shell_face_chain_rule_adjacent_expands_on_rebuild() {
     let id = s.doc.features.last().unwrap().id;
     assert!(s.model.result(id).unwrap().error.is_none());
 }
+
+/// Chain tolerances on a command: a value out of range, or not a number, is refused with a
+/// message (never a panic); a value in range is saved, and the default angle is saved as none.
+#[test]
+fn chain_tolerances_are_checked_and_saved() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "B"}));
+    let fillet = |extra: serde_json::Value| {
+        let mut p = json!({"edges": [[10.0, 0.0, 10.0]], "edge_chain_rule": "tangent", "radius": 1, "body": "B"});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    for bad in [
+        json!({"chain_angle_tolerance": -2.0}),
+        json!({"chain_angle_tolerance": 0.0}),
+        json!({"chain_angle_tolerance": 45.0}),
+        json!({"chain_angle_tolerance": 1e300}),
+        json!({"chain_angle_tolerance": "5"}),
+        json!({"chain_gap_tolerance": 0.0}),
+        json!({"chain_gap_tolerance": -0.01}),
+        json!({"chain_gap_tolerance": 2.0}),
+        json!({"edge_chain_between": [{"start": [10.0, 0.0, 10.0], "end": [20.0, 10.0, 10.0], "rule": "tangent", "options": {"angle_tolerance": 90.0}}]}),
+    ] {
+        let before = s.doc.features.len();
+        assert!(s.execute("solid.fillet", &fillet(bad.clone())).is_err(), "{bad}");
+        assert_eq!(s.doc.features.len(), before, "{bad}: nothing added");
+    }
+    let saved = |s: &Session| match &s.doc.features.last().unwrap().kind {
+        solidcraft_doc::FeatureKind::Fillet { edge_chain_options, .. } => *edge_chain_options,
+        other => panic!("{other:?}"),
+    };
+    run(&mut s, "solid.fillet", fillet(json!({"chain_angle_tolerance": 2.0})));
+    assert!(saved(&s).is_default(), "the default angle is saved as none");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "solid.fillet", fillet(json!({"chain_angle_tolerance": 5.0, "chain_gap_tolerance": 0.02})));
+    let o = saved(&s);
+    assert_eq!((o.angle_tolerance, o.gap_tolerance), (Some(5.0), Some(0.02)));
+    let id = s.doc.features.last().unwrap().id;
+    assert!(s.model.result(id).unwrap().error.is_none());
+    for bad in [-1.0, 31.0, f64::MAX] {
+        let p = json!({"faces": [[10.0, 0.0, 10.0]], "face_chain_rule": "tangent", "thickness": 1, "body": "B", "chain_angle_tolerance": bad});
+        assert!(s.execute("solid.shell", &p).is_err(), "{bad}");
+    }
+}

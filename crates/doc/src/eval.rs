@@ -15542,11 +15542,12 @@ fn expand_stored_face_picks(
     rule: Option<crate::FaceChainRule>,
     tangent_chain: bool,
     face_chain_between: &[crate::FaceChainBetween],
+    options: crate::FaceChainOptions,
 ) -> Result<Vec<Vec3>> {
     let rule = rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(tangent_chain));
     let reach = (mb.body.size() * 1e-3).max(1e-3);
     let mut out = if rule.is_associative() {
-        let chain = crate::expand_face_chain(mb, picks, rule).map_err(DocError::Invalid)?;
+        let chain = crate::expand_face_chain_with(mb, picks, rule, options).map_err(DocError::Invalid)?;
         let mut out = picks.to_vec();
         for (_, p) in chain {
             if !out.iter().any(|q| q.dist(p) < reach) {
@@ -15558,7 +15559,7 @@ fn expand_stored_face_picks(
         picks.to_vec()
     };
     for seg in face_chain_between {
-        let chain = crate::face_chain_between(mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+        let chain = seg.chain(mb).map_err(DocError::Invalid)?;
         for (_, p) in chain {
             if !out.iter().any(|q| q.dist(p) < reach) {
                 out.push(p);
@@ -15598,7 +15599,11 @@ fn expand_blend_edge_picks(mb: &ModelBody, seeds: &[Vec3], kind: &FeatureKind) -
         // A variable or spline round takes each picked edge's chain itself (`law_by_law`): it is
         // given the picks alone, as before chain rules.
         crate::EdgeChainRule::Tangent if !blend_propagates_tangent_chain(kind) => seeds.to_vec(),
-        crate::EdgeChainRule::Tangent => kernel::tangent_chain(body, seeds).map_err(DocError::from)?,
+        // A gap tolerance walks by edge indices below, bridging the gaps.
+        crate::EdgeChainRule::Tangent if options.gap_tolerance.is_none() => {
+            options.check().map_err(DocError::Invalid)?;
+            kernel::tangent_chain_at(body, seeds, options.angle()).map_err(DocError::from)?
+        }
         // Feature curves need the edges' names (which feature made each), not just the shape.
         crate::EdgeChainRule::FeatureCurves => {
             let indices = crate::expand_edge_chain_on_model(mb, seeds, rule, options, false).map_err(DocError::Invalid)?;
@@ -27937,7 +27942,7 @@ fn replay_planned(
                     *p = *q;
                 }
             }
-            if let FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule: _ } = &found.kind {
+            if let FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule: _, face_chain_options: _ } = &found.kind {
                 let picked: Vec<Vec3> = crate::plain(faces);
                 let picks = PickFrames::new(doc, st, own, src);
                 let named = |b: &ModelBody, q: Vec3| body.as_ref().is_none_or(|n| *n == b.name).then(|| box_dist(b, q));
@@ -31268,7 +31273,7 @@ fn eval_feature_kind(
         }
         FeatureKind::Thread { .. } => thread::eval(doc, vals, f, st, warning),
         FeatureKind::ShaftSpline { .. } => shaft_spline::eval(vals, f, st, warning),
-        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule, face_chain_between } => {
+        FeatureKind::Shell { faces, thickness, body, direction, tangent_chain, face_chain_rule, face_chain_between, face_chain_options } => {
             let t = val(vals, thickness, Kind::Length)?;
             // No face opened (a closed hollow body) picks no body: the one there is, or the named one.
             let i = match (faces.is_empty(), body, st.bodies.len()) {
@@ -31297,7 +31302,7 @@ fn eval_feature_kind(
             }
             let rule = face_chain_rule.unwrap_or_else(|| crate::FaceChainRule::from_tangent_chain(*tangent_chain));
             let open = if rule.is_associative() {
-                let chain = crate::expand_face_chain(&mb, &picks, rule).map_err(DocError::Invalid)?;
+                let chain = crate::expand_face_chain_with(&mb, &picks, rule, *face_chain_options).map_err(DocError::Invalid)?;
                 if !chain.is_empty() && chain.len() == mb.body.face_count() {
                     // A pick on another body adds nothing to this body's chain: name the bodies,
                     // as a build would, rather than blame Tangent Chain (#29460).
@@ -31311,14 +31316,14 @@ fn eval_feature_kind(
                 let mut open = picks;
                 open.extend(chain.into_iter().map(|(_, point)| point));
                 for seg in face_chain_between {
-                    let chain = crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+                    let chain = seg.chain(&mb).map_err(DocError::Invalid)?;
                     open.extend(chain.into_iter().map(|(_, point)| point));
                 }
                 open
             } else {
                 let mut open = picks;
                 for seg in face_chain_between {
-                    let chain = crate::face_chain_between(&mb, *seg.start, *seg.end, seg.rule, seg.side.alt_path).map_err(DocError::Invalid)?;
+                    let chain = seg.chain(&mb).map_err(DocError::Invalid)?;
                     open.extend(chain.into_iter().map(|(_, point)| point));
                 }
                 open
@@ -31392,13 +31397,13 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::Draft { faces, angle, neutral, pull, pull_vector, body, face_chain_rule, face_chain_between } => {
+        FeatureKind::Draft { faces, angle, neutral, pull, pull_vector, body, face_chain_rule, face_chain_between, face_chain_options } => {
             let a = val(vals, angle, Kind::Angle)?;
             let pl = doc.resolve_plane_in(vals, neutral, 0, f.component, Some(st))?;
             let pull = draft_pull(doc, vals, st, f.component, *pull, pull_vector.as_ref())?;
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
+            let picks = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between, *face_chain_options)?;
             let nb = Traced::step(kernel::draft(&mb.body, &picks, &pl, pull, a)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
@@ -32800,7 +32805,7 @@ fn eval_feature_kind(
             }
             Ok(())
         }
-        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule, face_chain_between } => {
+        FeatureKind::OffsetFace { faces, distance, body, face_chain_rule, face_chain_between, face_chain_options } => {
             let d = val(vals, distance, Kind::Length)?;
             let i = body_at(st, body, &crate::plain(faces))?;
             // A distance of 0 leaves the faces where they are, as Offset Plane does; a parameter
@@ -32809,7 +32814,7 @@ fn eval_feature_kind(
                 return Ok(());
             }
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between)?;
+            let picked = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, face_chain_between, *face_chain_options)?;
             let nb = Traced::step(kernel::offset_faces(&mb.body, &picked, d)?, &[&mb.traced()]);
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = mb.remade(nb);
@@ -32824,10 +32829,10 @@ fn eval_feature_kind(
             st.named_faces.entry(f.id).or_insert_with(|| vec![face.0]);
             Ok(())
         }
-        FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule } => {
+        FeatureKind::DeleteFace { faces, body, heal, grow, face_chain_rule, face_chain_options } => {
             let i = body_at(st, body, &crate::plain(faces))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, &[])?;
+            let expanded = expand_stored_face_picks(&mb, &crate::plain(faces), *face_chain_rule, false, &[], *face_chain_options)?;
             let mut picked: Vec<usize> = Vec::new();
             for p in &expanded {
                 let fi = crate::appearance::face_index_at(&mb, *p)
@@ -37013,6 +37018,7 @@ mod blend_failing_edge_diagnostic_tests {
                     distance: crate::Expr::new("2"),
                     body: Some("Body1".into()),
                     face_chain_rule: None,
+                    face_chain_options: Default::default(),
                     face_chain_between: Vec::new(),
                 },
                 Some("OffsetFace1"),

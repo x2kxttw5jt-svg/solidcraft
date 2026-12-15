@@ -95,10 +95,15 @@ fn commit_segment(d: &mut Dialog, start: &Sel, end: &Sel, caps: ChainRuleCaps) {
     };
     let Some((start_p, end_p)) = endpoints(start, end) else { return };
     let mut seg = json!({"start": point_json(start_p), "end": point_json(end_p), "side": {"alt_path": alt}});
-    if key == "curve_chain_between" {
-        seg["rule"] = json!(dialogs::fillet_rule_key(matches!(d.kind, Kind::Fillet { chain: true, .. }), &d.extra));
+    // Each segment keeps the tolerances it was walked with, as it keeps its rule.
+    let (curve, face) = if key == "curve_chain_between" {
+        (Some(dialogs::fillet_rule_key(matches!(d.kind, Kind::Fillet { chain: true, .. }), &d.extra)), None)
     } else {
-        seg["rule"] = json!(dialogs::face_chain_rule_key(&d.extra));
+        (None, Some(dialogs::face_chain_rule_key(&d.extra)))
+    };
+    seg["rule"] = json!(curve.or(face));
+    if let Some(options) = crate::edge_chain_bar::segment_options(&d.extra, curve, face) {
+        seg["options"] = options;
     }
     let mut list = d.extra.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     list.push(seg);
@@ -129,8 +134,7 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
         let rule = curve_rule(d);
         let (a, bpt) = endpoints(start, end)?;
         let indices =
-            solidcraft_engine::doc::edge_chain_between(&b.body, a, bpt, rule, solidcraft_engine::doc::EdgeChainOptions::default(), alt_path(d))
-                .ok()?;
+            solidcraft_engine::doc::edge_chain_between(&b.body, a, bpt, rule, crate::edge_chain_bar::curve_options(&d.extra), alt_path(d)).ok()?;
         return Some(
             indices
                 .into_iter()
@@ -149,7 +153,8 @@ fn build_path(s: &Session, d: &Dialog, start: &Sel, end: &Sel, caps: ChainRuleCa
         let b = world.body(body.as_str())?;
         let rule = face_rule(d);
         let (a, bpt) = endpoints(start, end)?;
-        let faces = solidcraft_engine::doc::face_chain_between(b, a, bpt, rule, alt_path(d)).ok()?;
+        let faces =
+            solidcraft_engine::doc::face_chain_between_with(b, a, bpt, rule, crate::edge_chain_bar::face_options(&d.extra), alt_path(d)).ok()?;
         return Some(faces.into_iter().map(|(index, point)| Sel::Face { body: body.clone(), index, point }).collect());
     }
     None
@@ -224,12 +229,20 @@ pub(crate) fn resync_selection_items(d: &mut Dialog, s: &Session) {
     };
     let key = segments_key(caps);
     let segments = d.extra.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    // Each segment walks with its own tolerances; the feature's come back after.
+    let kept = crate::edge_chain_bar::take_tolerances(&mut d.extra);
+    resync_segments(d, s, caps, &segments);
+    crate::edge_chain_bar::put_tolerances(&mut d.extra, kept);
+}
+
+fn resync_segments(d: &mut Dialog, s: &Session, caps: ChainRuleCaps, segments: &[Value]) {
+    let active = d.active;
     if caps.curve {
         let seeds = d.picked_edges.clone();
         if let Some(inp) = d.inputs.get_mut(active) {
             inp.items = seeds;
         }
-        for seg in &segments {
+        for seg in segments {
             let (Some(start), Some(end)) = (seg.get("start"), seg.get("end")) else { continue };
             let start_sel = point_to_edge_sel(s, start);
             let end_sel = point_to_edge_sel(s, end);
@@ -255,7 +268,7 @@ pub(crate) fn resync_selection_items(d: &mut Dialog, s: &Session) {
         if let Some(inp) = d.inputs.get_mut(active) {
             inp.items = seeds;
         }
-        for seg in &segments {
+        for seg in segments {
             let (Some(start), Some(end)) = (seg.get("start"), seg.get("end")) else { continue };
             let start_sel = point_to_face_sel(s, start);
             let end_sel = point_to_face_sel(s, end);
@@ -278,6 +291,7 @@ pub(crate) fn resync_selection_items(d: &mut Dialog, s: &Session) {
 }
 
 fn apply_segment_rule(d: &mut Dialog, caps: ChainRuleCaps, seg: &Value) {
+    crate::edge_chain_bar::put_tolerances(&mut d.extra, crate::edge_chain_bar::segment_tolerances(seg));
     let Some(rule) = seg.get("rule").and_then(Value::as_str) else { return };
     if caps.curve {
         d.extra.insert("edge_chain_rule".into(), json!(rule));

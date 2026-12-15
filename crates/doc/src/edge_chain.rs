@@ -45,8 +45,33 @@ impl EdgeChainRule {
     }
 }
 
+/// The chain rules' angle tolerance when none is stored, in degrees ([`solidcraft_geom::TANGENT_CHAIN`]).
+pub const CHAIN_ANGLE_DEFAULT: f64 = 2.0;
+/// The angle tolerances a chain rule takes, in degrees.
+pub const CHAIN_ANGLE_RANGE: std::ops::RangeInclusive<f64> = 0.1..=30.0;
+/// The largest gap tolerance a chain rule takes, in mm.
+pub const CHAIN_GAP_MAX: f64 = 1.0;
+
+/// Whether `degrees` is an angle tolerance a chain rule takes; why not, if not.
+pub fn check_chain_angle(degrees: f64) -> Result<(), String> {
+    if degrees.is_finite() && CHAIN_ANGLE_RANGE.contains(&degrees) {
+        Ok(())
+    } else {
+        Err(format!("a chain's angle tolerance must be {}° to {}°", CHAIN_ANGLE_RANGE.start(), CHAIN_ANGLE_RANGE.end()))
+    }
+}
+
+/// Whether `mm` is a gap tolerance a chain rule takes; why not, if not.
+pub fn check_chain_gap(mm: f64) -> Result<(), String> {
+    if mm.is_finite() && mm > 0.0 && mm <= CHAIN_GAP_MAX {
+        Ok(())
+    } else {
+        Err(format!("a chain's gap tolerance must be more than 0 mm and at most {CHAIN_GAP_MAX} mm"))
+    }
+}
+
 /// Options that refine chain walking (stored with the rule).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 pub struct EdgeChainOptions {
     /// Reserved: Connected always stops where more than two edges meet, and a call that asks
     /// for this is refused.
@@ -56,11 +81,36 @@ pub struct EdgeChainOptions {
     /// curve-style tangent chain only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_fillet: bool,
+    /// For Tangent and Connected: how far a joint may turn, in degrees, and still run on
+    /// ([`CHAIN_ANGLE_RANGE`]); absent, [`CHAIN_ANGLE_DEFAULT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_tolerance: Option<f64>,
+    /// For Tangent and Connected: how far apart two edge ends may lie, in mm, and still meet
+    /// (up to [`CHAIN_GAP_MAX`]); absent, only the ends the body joins meet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap_tolerance: Option<f64>,
 }
 
 impl EdgeChainOptions {
     pub fn is_default(&self) -> bool {
-        !self.stop_at_intersection && !self.follow_fillet
+        !self.stop_at_intersection && !self.follow_fillet && self.angle_tolerance.is_none() && self.gap_tolerance.is_none()
+    }
+
+    /// The angle tolerance in radians.
+    pub fn angle(&self) -> f64 {
+        self.angle_tolerance.unwrap_or(CHAIN_ANGLE_DEFAULT).to_radians()
+    }
+
+    /// The walk's tolerance for the kernel.
+    pub fn tolerance(&self) -> solidcraft_kernel::ChainTolerance {
+        solidcraft_kernel::ChainTolerance { angle: self.angle(), gap: self.gap_tolerance }
+    }
+
+    /// Why these options cannot be used, if they cannot: a tolerance out of range (a hostile or
+    /// hand-edited design).
+    pub fn check(&self) -> Result<(), String> {
+        self.angle_tolerance.map_or(Ok(()), check_chain_angle)?;
+        self.gap_tolerance.map_or(Ok(()), check_chain_gap)
     }
 }
 
@@ -114,17 +164,23 @@ fn expand_edge_indices_from_seeds(
     if seed_edges.is_empty() {
         return Err("none of the chain seeds lie on an edge".into());
     }
+    options.check()?;
+    let tol = options.tolerance();
     match rule {
         EdgeChainRule::Single => Ok(seed_edges.to_vec()),
-        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges(body, seed_edges).map_err(|e| e.to_string()),
+        EdgeChainRule::Connected => solidcraft_kernel::connected_chain_of_edges_within(body, seed_edges, tol).map_err(|e| e.to_string()),
         EdgeChainRule::Adjacent => solidcraft_kernel::adjacent_edge_ring(body, seed_edges).map_err(|e| e.to_string()),
         EdgeChainRule::Tangent => {
-            if path_style && !options.follow_fillet {
-                solidcraft_kernel::curve_chain_of_edges(body, seed_edges, solidcraft_geom::TANGENT_CHAIN).map_err(|e| e.to_string())
-            } else {
-                let points = solidcraft_kernel::edge_middles(body, seed_edges).map_err(|e| e.to_string())?;
-                solidcraft_kernel::tangent_chain_edges(body, &points).map_err(|e| e.to_string())
-            }
+            let walk = |seeds: &[usize]| -> solidcraft_kernel::Result<Vec<usize>> {
+                if path_style && !options.follow_fillet {
+                    solidcraft_kernel::curve_chain_of_edges(body, seeds, tol.angle)
+                } else {
+                    let points = solidcraft_kernel::edge_middles(body, seeds)?;
+                    solidcraft_kernel::tangent_chain_edges_at(body, &points, tol.angle)
+                }
+            };
+            let chain = walk(seed_edges).map_err(|e| e.to_string())?;
+            solidcraft_kernel::bridge_chain_gaps(body, chain, tol, walk).map_err(|e| e.to_string())
         }
         EdgeChainRule::FaceEdges => solidcraft_kernel::face_loop_edges(body, seed_edges).map_err(|e| e.to_string()),
         EdgeChainRule::FeatureCurves => model.map(|mb| feature_curve_indices(mb, seed_edges)).unwrap_or_else(|| Ok(seed_edges.to_vec())),
@@ -168,7 +224,7 @@ fn edge_features(mb: &ModelBody) -> Vec<Option<u64>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use solidcraft_kernel::{box_solid, edge_at_pick, edge_middle};
 
@@ -241,5 +297,112 @@ mod tests {
         let rim = rule(Vec3::new(13.0, 6.0, 10.0));
         assert!(!rim.is_empty() && rim.iter().all(|e| !block_edges.contains(e)), "the bore's rim gives only the bore's edges: {rim:?}");
         assert_eq!(rim.len() + block_edges.len(), count, "every edge is the block's or the bore's");
+    }
+
+    /// A plate whose front bends by `kink` degrees at x = 10: its outline runs (0,0), (10,0),
+    /// then 10 mm on at the bend, round to the back; 5 mm deep.
+    pub(crate) fn kinked_plate(kink: f64) -> solidcraft_kernel::Body {
+        use cad_values::{Loop2, Plane, Region2, Vec2};
+        let (s, c) = kink.to_radians().sin_cos();
+        let outline =
+            [Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(10.0 + 10.0 * c, 10.0 * s), Vec2::new(10.0 + 10.0 * c, 8.0), Vec2::new(0.0, 8.0)];
+        solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer: Loop2::polygon(&outline), holes: vec![] }], 0.0, 5.0).unwrap().remove(0)
+    }
+
+    fn with_angle(deg: f64) -> EdgeChainOptions {
+        EdgeChainOptions { angle_tolerance: Some(deg), ..Default::default() }
+    }
+
+    /// The Tangent rule's angle tolerance: a 3° bend stops the chain at the default 2° and is
+    /// walked through at 5°, for paths (curve chain) and for blends (edge chain) alike.
+    #[test]
+    fn tangent_rule_walks_a_bend_within_its_angle_tolerance() {
+        let body = kinked_plate(3.0);
+        let seed = [Vec3::new(5.0, 0.0, 5.0)];
+        for path_style in [true, false] {
+            let at = |options| expand_edge_indices(&body, &seed, EdgeChainRule::Tangent, options, path_style).unwrap();
+            assert_eq!(at(EdgeChainOptions::default()).len(), 1, "path {path_style}: a 3° bend stops the default");
+            assert_eq!(at(with_angle(2.0)).len(), 1, "path {path_style}: a 3° bend stops 2°");
+            let through = at(with_angle(5.0));
+            assert_eq!(through.len(), 2, "path {path_style}: 5° runs on through the 3° bend: {through:?}");
+            for e in through {
+                let m = edge_middle(&body, e).unwrap().unwrap();
+                assert!((m.z - 5.0).abs() < 1e-6, "edge {e} at {m:?} is not on the top front");
+            }
+        }
+    }
+
+    /// Two blocks 0.01 mm apart, end to end: their top front edges join across the gap only
+    /// with a gap tolerance that spans it, for Tangent and Connected.
+    #[test]
+    fn a_gap_tolerance_joins_edges_whose_ends_do_not_quite_meet() {
+        let a = box_solid(Vec3::ZERO, Vec3::new(10.0, 6.0, 5.0)).unwrap();
+        let b = box_solid(Vec3::new(10.01, 0.0, 0.0), Vec3::new(20.01, 6.0, 5.0)).unwrap();
+        let body = solidcraft_kernel::union_apart(&[a, b]).unwrap().unwrap();
+        let seed = [Vec3::new(5.0, 0.0, 5.0)];
+        let far = edge_at_pick(&body, Vec3::new(15.0, 0.0, 5.0)).unwrap();
+        let gap = |mm| EdgeChainOptions { gap_tolerance: mm, ..Default::default() };
+        for rule in [EdgeChainRule::Tangent, EdgeChainRule::Connected] {
+            let apart = expand_edge_indices(&body, &seed, rule, gap(None), true).unwrap();
+            assert!(!apart.contains(&far), "{rule:?}: no gap tolerance keeps the blocks apart: {apart:?}");
+            let short = expand_edge_indices(&body, &seed, rule, gap(Some(0.005)), true).unwrap();
+            assert!(!short.contains(&far), "{rule:?}: 0.005 mm does not span 0.01 mm: {short:?}");
+            let joined = expand_edge_indices(&body, &seed, rule, gap(Some(0.02)), true).unwrap();
+            assert!(joined.contains(&far), "{rule:?}: 0.02 mm spans the gap: {joined:?}");
+        }
+        let tangent = expand_edge_indices(&body, &seed, EdgeChainRule::Tangent, gap(Some(0.02)), false).unwrap();
+        assert_eq!(tangent.len(), 2, "the two straight edges and nothing round the corners: {tangent:?}");
+    }
+
+    /// Tolerances out of range (hand-edited or hostile designs) are refused, never walked and
+    /// never a panic; the defaults are stored as nothing.
+    #[test]
+    fn chain_tolerances_out_of_range_are_refused() {
+        let body = kinked_plate(3.0);
+        let seed = [Vec3::new(5.0, 0.0, 5.0)];
+        for deg in [f64::NAN, f64::INFINITY, -2.0, 0.0, 0.05, 30.5, 1e300] {
+            assert!(with_angle(deg).check().is_err(), "{deg}");
+            assert!(expand_edge_indices(&body, &seed, EdgeChainRule::Tangent, with_angle(deg), false).is_err(), "{deg}");
+            assert!(expand_edge_indices(&body, &seed, EdgeChainRule::Connected, with_angle(deg), true).is_err(), "{deg}");
+        }
+        for mm in [f64::NAN, -0.01, 0.0, 1.5, 1e300] {
+            let o = EdgeChainOptions { gap_tolerance: Some(mm), ..Default::default() };
+            assert!(o.check().is_err(), "{mm}");
+            assert!(expand_edge_indices(&body, &seed, EdgeChainRule::Connected, o, true).is_err(), "{mm}");
+        }
+        for deg in [0.1, 2.0, 30.0] {
+            assert!(with_angle(deg).check().is_ok(), "{deg}");
+        }
+        assert_eq!(serde_json::to_value(EdgeChainOptions::default()).unwrap(), serde_json::json!({}));
+        let set = EdgeChainOptions { angle_tolerance: Some(5.0), gap_tolerance: Some(0.02), ..Default::default() };
+        let v = serde_json::to_value(set).unwrap();
+        assert_eq!(v, serde_json::json!({"angle_tolerance": 5.0, "gap_tolerance": 0.02}));
+        assert_eq!(serde_json::from_value::<EdgeChainOptions>(v).unwrap(), set);
+    }
+
+    /// A design saves the tolerances only where they differ from the defaults, and reads them
+    /// back unchanged.
+    #[test]
+    fn chain_tolerances_round_trip_through_a_saved_design() {
+        use crate::Document;
+        let mut doc = Document::new("tolerances");
+        let block = serde_json::json!({"type":"box","corner":["0","0","0"],"length":"20","width":"12","height":"10","operation":"new_body"});
+        doc.add_feature(serde_json::from_value(block).unwrap(), Some("Block")).unwrap();
+        let fillet = |options| serde_json::json!({"type":"fillet","edges":[[10.0,0.0,10.0]],"radius":"1","edge_chain_rule":"tangent","edge_chain_options":options});
+        let shell = serde_json::json!({"type":"shell","faces":[[10.0,6.0,10.0]],"thickness":"1","face_chain_rule":"tangent","face_chain_options":{"angle_tolerance":5.0}});
+        let plain = serde_json::json!({"type":"shell","faces":[[10.0,6.0,10.0]],"thickness":"1","face_chain_rule":"tangent"});
+        doc.add_feature(serde_json::from_value(fillet(serde_json::json!({"angle_tolerance":5.0,"gap_tolerance":0.02}))).unwrap(), Some("Round"))
+            .unwrap();
+        doc.add_feature(serde_json::from_value(fillet(serde_json::json!({}))).unwrap(), Some("Plain round")).unwrap();
+        doc.add_feature(serde_json::from_value(shell).unwrap(), Some("Shell")).unwrap();
+        doc.add_feature(serde_json::from_value(plain).unwrap(), Some("Plain shell")).unwrap();
+        let saved = doc.to_json();
+        assert_eq!(saved.matches("\"angle_tolerance\"").count(), 2, "{saved}");
+        assert_eq!(saved.matches("\"gap_tolerance\"").count(), 1, "{saved}");
+        assert_eq!(saved.matches("face_chain_options").count(), 1, "the default is not saved: {saved}");
+        let back = Document::from_json(&saved).unwrap();
+        let kinds = |d: &Document| d.features.iter().map(|f| f.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(&back), kinds(&doc));
+        assert_eq!(back.to_json(), saved);
     }
 }

@@ -1978,6 +1978,7 @@ mod tests {
                 heal: false,
                 grow: false,
                 face_chain_rule: None,
+                face_chain_options: Default::default(),
             },
             None,
         )

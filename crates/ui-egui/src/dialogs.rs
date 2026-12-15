@@ -2576,7 +2576,7 @@ impl Dialog {
         if input == 0 && matches!(self.kind, Kind::Extrude { thin: false, .. }) { self.inputs.first() } else { None }
     }
 
-    fn pattern_skip_command(&self) -> Option<&'static str> {
+    pub(crate) fn pattern_skip_command(&self) -> Option<&'static str> {
         match self.kind {
             Kind::PatternRect { .. } | Kind::PatternCirc { .. } | Kind::PathPattern { .. } | Kind::PointPattern { .. }
                 if !self.pattern_uses_components() =>
@@ -2601,6 +2601,12 @@ impl Dialog {
 
     pub(crate) fn pattern_skip_active(&self) -> bool {
         self.pattern_skip_command().is_some() && self.pattern_skip_selecting && !self.collapsed && !self.awaiting_pick
+    }
+
+    pub(crate) fn enable_pattern_skip_picking(&mut self) {
+        self.pattern_skip_selecting = true;
+        self.awaiting_pick = false;
+        self.pick_refused = None;
     }
 
     pub(crate) fn pattern_skipped(&self) -> (&[PatternAddress], &[PatternMember]) {
@@ -2774,7 +2780,11 @@ impl Dialog {
         };
         for (name, points) in by_body {
             if let Some(body) = state.body(name) {
-                let Ok(chain) = solidcraft_engine::doc::expand_face_chain(body, &points, chain_rule) else { continue };
+                let Ok(chain) =
+                    solidcraft_engine::doc::expand_face_chain_with(body, &points, chain_rule, crate::edge_chain_bar::face_options(&self.extra))
+                else {
+                    continue;
+                };
                 faces.extend(chain.into_iter().map(|(index, point)| Sel::Face { body: name.to_string(), index, point }));
             }
         }
@@ -3432,7 +3442,7 @@ impl Dialog {
         // Tangent chain: an edge brings the edges that continue it smoothly.
         let picked = if chain {
             let rule = fillet_rule_key(true, &self.extra);
-            fillet_edges_for_rule(s, &sel, rule)
+            fillet_edges_for_rule(s, &sel, rule, crate::edge_chain_bar::curve_options(&self.extra))
         } else {
             single.clone()
         };
@@ -3696,7 +3706,8 @@ impl Dialog {
         let Kind::Fillet { chain, .. } = &self.kind else { return };
         let curve_rule = fillet_rule_key(*chain, &self.extra).to_string();
         let face_rule = face_chain_rule_key(&self.extra).to_string();
-        let sync_key = format!("{curve_rule}|{face_rule}");
+        let sync_key = format!("{curve_rule}|{face_rule}{}", crate::edge_chain_bar::tolerance_key(&self.extra));
+        let (curve_options, face_options) = (crate::edge_chain_bar::curve_options(&self.extra), crate::edge_chain_bar::face_options(&self.extra));
         if *chain == self.chain_applied && self.edge_chain_rule_synced.as_deref() == Some(sync_key.as_str()) {
             return;
         }
@@ -3708,8 +3719,8 @@ impl Dialog {
         let mut items = Vec::new();
         for pick in &self.picked_edges {
             let expanded = match pick {
-                Sel::Face { .. } => fillet_faces_for_rule(s, pick, &face_rule),
-                _ => fillet_edges_for_rule(s, pick, &curve_rule),
+                Sel::Face { .. } => fillet_faces_for_rule(s, pick, &face_rule, face_options),
+                _ => fillet_edges_for_rule(s, pick, &curve_rule, curve_options),
             };
             for x in expanded {
                 if !items.iter().any(|y| selection::same_item(y, &x)) {
@@ -3734,6 +3745,7 @@ impl Dialog {
     /// only once the earlier pick goes, so a marquee over a smooth loop of N edges walks once.
     pub fn sync_input_chains(&mut self, s: &Session) {
         let path_rule = path_chain_rule_key(&self.extra);
+        let options = crate::edge_chain_bar::curve_options(&self.extra);
         for inp in &mut self.inputs {
             if inp.chain != Some(true) || inp.items == inp.chain_written {
                 continue;
@@ -3760,7 +3772,7 @@ impl Dialog {
                         inp.chain_seeds.push((x, None));
                         continue;
                     }
-                    None => expand_rule_edges(s, &x, path_rule, true),
+                    None => expand_rule_edges(s, &x, path_rule, true, options),
                 };
                 if old && chain.iter().any(|y| gone.contains(y)) {
                     continue;
@@ -3952,6 +3964,7 @@ fn attach_face_chain_rule(p: &mut serde_json::Value, d: &Dialog) {
         return;
     }
     p["face_chain_rule"] = json!(rule);
+    crate::edge_chain_bar::attach_tolerances(&d.extra, p, None, Some(rule));
     if matches!(d.kind, Kind::Shell { .. }) {
         p["tangent_chain"] = json!(rule == "tangent");
     }
@@ -3986,7 +3999,7 @@ fn face_sel_to_edges(s: &Session, body: &str, index: usize) -> Vec<Sel> {
         .collect()
 }
 
-fn fillet_faces_for_rule(s: &Session, sel: &Sel, face_rule: &str) -> Vec<Sel> {
+fn fillet_faces_for_rule(s: &Session, sel: &Sel, face_rule: &str, options: solidcraft_engine::doc::FaceChainOptions) -> Vec<Sel> {
     let Sel::Face { body, point, index, .. } = sel else {
         return Vec::new();
     };
@@ -3998,7 +4011,7 @@ fn fillet_faces_for_rule(s: &Session, sel: &Sel, face_rule: &str) -> Vec<Sel> {
     let Some(b) = world.body(body) else {
         return Vec::new();
     };
-    let Ok(chain) = solidcraft_engine::doc::expand_face_chain(b, &[*point], rule) else {
+    let Ok(chain) = solidcraft_engine::doc::expand_face_chain_with(b, &[*point], rule, options) else {
         return face_sel_to_edges(s, body, *index);
     };
     let mut out = Vec::new();
@@ -4025,12 +4038,13 @@ fn expand_chain_highlight(
     if !curve_on && !face_on {
         return items.to_vec();
     }
+    let (curve_options, face_options) = (crate::edge_chain_bar::curve_options(extra), crate::edge_chain_bar::face_options(extra));
     let mut out = Vec::new();
     for pick in items {
         match pick {
             Sel::Face { .. } if caps.face => {
                 if face_on {
-                    for x in fillet_faces_for_rule(s, pick, face_rule) {
+                    for x in fillet_faces_for_rule(s, pick, face_rule, face_options) {
                         push_unique_sel(&mut out, x);
                     }
                 } else {
@@ -4038,7 +4052,7 @@ fn expand_chain_highlight(
                 }
             }
             Sel::Edge { .. } | Sel::SketchCurve { .. } if caps.curve => {
-                let expanded = if curve_on { expand_rule_edges(s, pick, curve_rule, true) } else { vec![pick.clone()] };
+                let expanded = if curve_on { expand_rule_edges(s, pick, curve_rule, true, curve_options) } else { vec![pick.clone()] };
                 for x in expanded {
                     push_unique_sel(&mut out, x);
                 }
@@ -4055,14 +4069,15 @@ fn push_unique_sel(out: &mut Vec<Sel>, sel: Sel) {
     }
 }
 
-fn fillet_edges_for_rule(s: &Session, sel: &Sel, rule: &str) -> Vec<Sel> {
+fn fillet_edges_for_rule(s: &Session, sel: &Sel, rule: &str, options: solidcraft_engine::doc::EdgeChainOptions) -> Vec<Sel> {
     if rule == "single" {
         return fillet_edges(s, sel, false);
     }
-    if rule == "tangent" {
+    // A tolerance walks the exact edges, as the round itself does; the default keeps the mesh walk.
+    if rule == "tangent" && options.is_default() {
         return fillet_edges(s, sel, true);
     }
-    expand_rule_edges(s, sel, rule, false)
+    expand_rule_edges(s, sel, rule, false, options)
 }
 
 fn fillet_edges(s: &Session, sel: &Sel, chain: bool) -> Vec<Sel> {
@@ -4100,7 +4115,7 @@ fn path_chain_rule_key(extra: &serde_json::Map<String, serde_json::Value>) -> &s
     extra.get("path_chain_rule").and_then(serde_json::Value::as_str).unwrap_or("tangent")
 }
 
-fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Vec<Sel> {
+fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool, options: solidcraft_engine::doc::EdgeChainOptions) -> Vec<Sel> {
     let Sel::Edge { body, point, .. } = sel else {
         return vec![sel.clone()];
     };
@@ -4120,9 +4135,9 @@ fn expand_rule_edges(s: &Session, sel: &Sel, rule: &str, path_style: bool) -> Ve
     };
     let seeds = [*point];
     let indices = if matches!(rule, solidcraft_engine::doc::EdgeChainRule::FeatureCurves) {
-        solidcraft_engine::doc::expand_edge_chain_on_model(b, &seeds, rule, solidcraft_engine::doc::EdgeChainOptions::default(), path_style)
+        solidcraft_engine::doc::expand_edge_chain_on_model(b, &seeds, rule, options, path_style)
     } else {
-        solidcraft_engine::doc::expand_edge_indices(&b.body, &seeds, rule, solidcraft_engine::doc::EdgeChainOptions::default(), path_style)
+        solidcraft_engine::doc::expand_edge_indices(&b.body, &seeds, rule, options, path_style)
     };
     let Ok(indices) = indices else {
         return curve_edges_legacy(s, sel);
@@ -4285,7 +4300,7 @@ fn retain_profile_sketch(kind: &Kind, input: &mut SelInput, sel: &Sel) {
 /// The sketch whose drawn profiles Extrude's Invert Selection works on: prefer a newly
 /// picked profile, then the last inverted sketch (which survives clearing every profile),
 /// then an active sketch or the most recent sketch (#18704).
-fn invert_profile_sketch(d: &Dialog, s: &Session) -> Option<u64> {
+pub(crate) fn invert_profile_sketch(d: &Dialog, s: &Session) -> Option<u64> {
     if !matches!(d.kind, Kind::Extrude { .. }) || !d.inputs.first().is_some_and(|i| i.accept & PROFILES != 0) {
         return None;
     }
@@ -4305,7 +4320,7 @@ fn invert_profile_sketch(d: &Dialog, s: &Session) -> Option<u64> {
 /// Swap picked and unpicked drawn profiles of one sketch, including when no profile is picked.
 /// Other input items (for example picked faces) are preserved. The sketch's existing hole and
 /// projection rules are shared with the Browser's "pick sketch" action (#18704).
-fn invert_extrude_profiles(d: &mut Dialog, s: &Session) -> bool {
+pub(crate) fn invert_extrude_profiles(d: &mut Dialog, s: &Session) -> bool {
     let Some(sketch) = invert_profile_sketch(d, s) else { return false };
     let state = crate::open_meshing::session_world(s);
     let Some(solved) = state.sketch(sketch) else { return false };
@@ -6146,14 +6161,6 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
         // Keep the full control column for the profile picker. A narrow chip
         // places its centre under the clear/list actions. Draw Invert just
         // before the picker so Tab from Profiles still reaches Name directly.
-        if i == 0 && invert_profile_sketch(d, s).is_some() {
-            crate::tool_form::render(
-                ui,
-                [crate::tool_form::Field::action("invert_profiles", tr!("dialog.invert_profiles"), true, &mut events.invert)
-                    .target("dialog:invert_profiles")],
-            );
-            surrender |= events.invert;
-        }
         let active = i == d.active && !keyboard_focus && !d.pattern_skip_active();
         let text = pick_text(d, s, names, i, inp, shell_count, unresolved_axis);
         let enabled = crate::dialogs_assembly::alignment_input_available(d, i);
@@ -9818,7 +9825,7 @@ fn kept_edge_radii(d: &Dialog, radius: &str, lone_edges: bool, edges: &Value) ->
     Some(Value::Array(radii.collect()))
 }
 
-fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str) -> Vec<(String, Vec<Vec3>)> {
+fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str, options: solidcraft_engine::doc::FaceChainOptions) -> Vec<(String, Vec<Vec3>)> {
     let mut groups: Vec<(String, Vec<Vec3>)> = Vec::new();
     let mut add = |body: &str, p: Vec3| {
         let i = match groups.iter().position(|(b, _)| b == body) {
@@ -9836,7 +9843,7 @@ fn edges_by_body(s: &Session, picks: &[Sel], face_rule: &str) -> Vec<(String, Ve
         match x {
             Sel::Edge { body, point, .. } => add(body.as_str(), *point),
             Sel::Face { .. } => {
-                for edge in fillet_faces_for_rule(s, x, face_rule) {
+                for edge in fillet_faces_for_rule(s, x, face_rule, options) {
                     if let Sel::Edge { body, point, .. } = edge {
                         add(body.as_str(), point);
                     }
@@ -10727,6 +10734,9 @@ fn put_path(app: &SolveApp, input: &crate::selection::SelInput, p: &mut Value) -
         p["path_edges"] = json!(edges);
         if let Some(rule) = rule.filter(|r| *r != "single") {
             p["path_chain_rule"] = json!(rule);
+            if let Some(d) = app.dialog.as_ref() {
+                crate::edge_chain_bar::attach_tolerances(&d.extra, p, Some(rule), None);
+            }
         }
     } else {
         p["path_sketch"] = json!(picks_sketch(app, &picks, None).ok_or("the path curves must be in one sketch")?);
@@ -11026,7 +11036,8 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let st = crate::open_meshing::session_world(s);
             // Faces stand for all their edges. Picks on several bodies are split per body below (#12453).
             let face_rule = face_chain_rule_key(&d.extra);
-            let edges: Vec<Value> = edges_by_body(s, sels(d, 0), face_rule).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
+            let face_options = crate::edge_chain_bar::face_options(&d.extra);
+            let edges: Vec<Value> = edges_by_body(s, sels(d, 0), face_rule, face_options).into_iter().flat_map(|(_, pts)| pts).map(pt).collect();
             let seeds: Vec<Value> = if d.picked_edges.is_empty() {
                 edges.clone()
             } else {
@@ -11034,7 +11045,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     .iter()
                     .filter_map(|x| match x {
                         Sel::Edge { point, .. } => Some(pt(*point)),
-                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule).into_iter().next().and_then(|e| match e {
+                        Sel::Face { .. } => fillet_faces_for_rule(s, x, face_rule, face_options).into_iter().next().and_then(|e| match e {
                             Sel::Edge { point, .. } => Some(pt(point)),
                             _ => None,
                         }),
@@ -11057,7 +11068,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["tangent_chain"] = json!(false);
                     p["edge_chain_rule"] = json!("single");
                 } else if *chain {
-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
+                    let rule = d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent");
+                    p["edge_chain_rule"] = json!(rule);
+                    crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
                 }
                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 ("solid.chamfer", p)
@@ -11080,7 +11093,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["tangent_chain"] = json!(false);
                     p["edge_chain_rule"] = json!("single");
                 } else if *chain {
-                    p["edge_chain_rule"] = json!(d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent"));
+                    let rule = d.extra.get("edge_chain_rule").and_then(Value::as_str).unwrap_or("tangent");
+                    p["edge_chain_rule"] = json!(rule);
+                    crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
                 }
                 crate::chain_between_ui::attach_to_fillet_params(&d.extra, &mut p);
                 if matches!(style, Some("variable" | "spline")) {
@@ -11366,6 +11381,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     p["path_edges"] = json!(edges);
                     if let Some(rule) = rule.filter(|r| *r != "single") {
                         p["path_chain_rule"] = json!(rule);
+                        crate::edge_chain_bar::attach_tolerances(&d.extra, &mut p, Some(rule), None);
                     }
                 } else if !picks.is_empty() {
                     let st = crate::open_meshing::session_world(s);
@@ -12541,7 +12557,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
     }
     // Picks on two or more bodies: one command per body, with that body's edges and its name (#12453).
     if matches!(d.kind, Kind::Fillet { .. }) {
-        let groups = edges_by_body(s, sels(d, 0), face_chain_rule_key(&d.extra));
+        let groups = edges_by_body(s, sels(d, 0), face_chain_rule_key(&d.extra), crate::edge_chain_bar::face_options(&d.extra));
         if groups.len() > 1 {
             if d.editing.is_some() {
                 return Err("pick edges on one body to edit this feature".into());
@@ -14375,9 +14391,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d.kind = fillet_kind(&shown_expr(radius, ValueKind::Length), chamfer);
             // The saved edges are the picks alone; whether their chains were rounded with them is
             // kept as saved (#15939).
-            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, .. } | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, .. } = &f.kind
+            if let FeatureKind::Fillet { tangent_chain, edge_chain_rule, edge_chain_options, .. }
+            | FeatureKind::Chamfer { tangent_chain, edge_chain_rule, edge_chain_options, .. } = &f.kind
             {
                 d.extra.insert("tangent_chain".into(), json!(tangent_chain));
+                crate::edge_chain_bar::load_curve_options(&mut d.extra, edge_chain_options);
                 let rule = edge_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::EdgeChainRule::from_tangent_chain(*tangent_chain));
                 if rule != solidcraft_engine::doc::EdgeChainRule::Single {
                     d.extra.insert("edge_chain_rule".into(), json!(edge_chain_rule_name(rule)));
@@ -14566,9 +14584,10 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             d.chain_applied = false;
             d
         }
-        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, face_chain_between, .. } => {
+        FeatureKind::Shell { faces, direction, tangent_chain, body, face_chain_rule, face_chain_between, face_chain_options, .. } => {
             let mut d = start("solid.shell")?;
             d.kind = Kind::simple_restore(&f.kind)?;
+            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
             d.extra.insert("tangent_chain".into(), json!(tangent_chain));
             let rule = face_chain_rule.unwrap_or_else(|| solidcraft_engine::doc::FaceChainRule::from_tangent_chain(*tangent_chain));
             if rule.is_associative() {
@@ -14642,9 +14661,10 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::Draft { faces, neutral, pull, pull_vector, face_chain_rule, face_chain_between, .. } => {
+        FeatureKind::Draft { faces, neutral, pull, pull_vector, face_chain_rule, face_chain_between, face_chain_options, .. } => {
             let mut d = start("solid.draft")?;
             d.kind = Kind::simple_restore(&f.kind)?;
+            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
             if let Some(rule) = *face_chain_rule
                 && rule.is_associative()
             {
@@ -16008,9 +16028,10 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::OffsetFace { faces, body, face_chain_rule, face_chain_between, .. } => {
+        FeatureKind::OffsetFace { faces, body, face_chain_rule, face_chain_between, face_chain_options, .. } => {
             let mut d = start("solid.offset_face")?;
             d.kind = Kind::simple_restore(&f.kind)?;
+            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
             if let Some(inp) = d.inputs.first_mut() {
                 inp.items = body_face_sels(s, body.as_deref(), faces);
             }
@@ -16112,9 +16133,10 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::DeleteFace { faces, body, heal, face_chain_rule, .. } => {
+        FeatureKind::DeleteFace { faces, body, heal, face_chain_rule, face_chain_options, .. } => {
             let mut d = start("face.delete")?;
             d.kind = Kind::DeleteFaces { heal: *heal };
+            crate::edge_chain_bar::load_face_options(&mut d.extra, face_chain_options);
             if let Some(inp) = d.inputs.first_mut() {
                 inp.items = faces.iter().filter_map(|p| face_sel(s, p.0)).collect();
             }

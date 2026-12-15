@@ -8137,6 +8137,7 @@ fn shell(s: &mut Session, p: &Value) -> Result<Value> {
             face_chain_rule: face_chain_rule_param(p, cmd)?
                 .or_else(|| bool_(p, "tangent_chain").filter(|&on| on).map(|_| solidcraft_doc::FaceChainRule::Tangent)),
             face_chain_between: face_chain_between_param(p, cmd)?,
+            face_chain_options: face_chain_options_param(p, cmd)?,
         },
     )
 }
@@ -8173,6 +8174,7 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
             body: picked.body.clone().map(BodyName),
             face_chain_rule: face_chain_rule_param(p, cmd)?,
             face_chain_between: face_chain_between_param(p, cmd)?,
+            face_chain_options: face_chain_options_param(p, cmd)?,
         },
     )
 }
@@ -8384,7 +8386,37 @@ fn edge_chain_options_param(p: &Value, cmd: &str) -> Result<solidcraft_doc::Edge
     if bool_(p, "stop_at_intersection") == Some(true) {
         return Err(bad(cmd, STOP_AT_INTERSECTION));
     }
-    Ok(solidcraft_doc::EdgeChainOptions { stop_at_intersection: false, follow_fillet: bool_(p, "follow_fillet").unwrap_or(false) })
+    Ok(solidcraft_doc::EdgeChainOptions {
+        follow_fillet: bool_(p, "follow_fillet").unwrap_or(false),
+        angle_tolerance: chain_angle_param(p, cmd)?,
+        gap_tolerance: chain_tolerance_param(p, "chain_gap_tolerance", cmd, solidcraft_doc::check_chain_gap)?,
+        ..Default::default()
+    })
+}
+
+/// A face rule's options: its angle tolerance.
+fn face_chain_options_param(p: &Value, cmd: &str) -> Result<solidcraft_doc::FaceChainOptions> {
+    Ok(solidcraft_doc::FaceChainOptions { angle_tolerance: chain_angle_param(p, cmd)? })
+}
+
+/// `chain_angle_tolerance` in degrees; the default is stored as no value, so a design that
+/// keeps it reads as before.
+fn chain_angle_param(p: &Value, cmd: &str) -> Result<Option<f64>> {
+    let deg = chain_tolerance_param(p, "chain_angle_tolerance", cmd, solidcraft_doc::check_chain_angle)?;
+    Ok(deg.filter(|d| (d - solidcraft_doc::CHAIN_ANGLE_DEFAULT).abs() > 1e-9))
+}
+
+/// A tolerance `key`, checked by `check`: absent or null is none; anything else must be a number
+/// `check` takes.
+fn chain_tolerance_param(p: &Value, key: &str, cmd: &str, check: fn(f64) -> std::result::Result<(), String>) -> Result<Option<f64>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let x = v.as_f64().ok_or_else(|| bad(cmd, format!("`{key}` must be a number")))?;
+            check(x).map_err(|e| bad(cmd, format!("`{key}`: {e}")))?;
+            Ok(Some(x))
+        }
+    }
 }
 
 const STOP_AT_INTERSECTION: &str = "`stop_at_intersection` is not available: Connected always stops where more than two edges meet";
@@ -8407,6 +8439,7 @@ fn curve_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc:
             if pair.options.stop_at_intersection {
                 return Err(bad(cmd, format!("edge_chain_between[{i}]: {STOP_AT_INTERSECTION}")));
             }
+            pair.options.check().map_err(|e| bad(cmd, format!("edge_chain_between[{i}]: {e}")))?;
             if matches!(pair.rule, solidcraft_doc::EdgeChainRule::SheetBoundary | solidcraft_doc::EdgeChainRule::RegionBoundary) {
                 return Err(bad(cmd, format!("edge_chain_between[{i}]: the sheet and region boundary chain rules are not available yet")));
             }
@@ -8425,7 +8458,10 @@ fn face_chain_between_param(p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::
     arr.iter()
         .enumerate()
         .map(|(i, v)| {
-            serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone()).map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))
+            let pair = serde_json::from_value::<solidcraft_doc::FaceChainBetween>(v.clone())
+                .map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))?;
+            pair.options.check().map_err(|e| bad(cmd, format!("face_chain_between[{i}]: {e}")))?;
+            Ok(pair)
         })
         .collect()
 }
@@ -9353,6 +9389,7 @@ fn delete_face(s: &mut Session, p: &Value) -> Result<Value> {
             heal,
             grow,
             face_chain_rule: face_chain_rule_param(p, "face.delete")?,
+            face_chain_options: face_chain_options_param(p, "face.delete")?,
         },
     )
 }
@@ -9373,6 +9410,7 @@ fn offset_face(s: &mut Session, p: &Value) -> Result<Value> {
             body: picked.body.clone().map(BodyName),
             face_chain_rule: face_chain_rule_param(p, cmd)?,
             face_chain_between: face_chain_between_param(p, cmd)?,
+            face_chain_options: face_chain_options_param(p, cmd)?,
         },
     )
 }

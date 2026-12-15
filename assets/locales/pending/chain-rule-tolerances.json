@@ -1,0 +1,10 @@
+{
+  "en": {
+    "ui.chain_angle": "Angle",
+    "ui.chain_angle_tip": "How far a joint may turn, or two faces bend, and still chain (0.1° to 30°; default 2°). Edges whose faces meet at under 0.5° are smooth and can't be rounded.",
+    "ui.chain_gap": "Gap",
+    "ui.chain_gap_tip": "How far apart two edge ends may lie and still join the chain (up to 1 mm). 0 joins only ends that meet.",
+    "ui.chain_tolerance": "Tolerance",
+    "ui.chain_tolerance_tip": "Show the angle and gap the lit rule chains by"
+  }
+}

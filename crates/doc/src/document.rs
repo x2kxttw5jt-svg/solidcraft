@@ -2182,6 +2182,9 @@ pub enum FeatureKind {
         /// on `tangent_chain`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
+        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
+        face_chain_options: crate::FaceChainOptions,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         face_chain_between: Vec<crate::FaceChainBetween>,
     },
@@ -2214,6 +2217,9 @@ pub enum FeatureKind {
         body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
+        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
+        face_chain_options: crate::FaceChainOptions,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         face_chain_between: Vec<crate::FaceChainBetween>,
     },
@@ -2375,6 +2381,9 @@ pub enum FeatureKind {
         body: Option<BodyName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
+        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
+        face_chain_options: crate::FaceChainOptions,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         face_chain_between: Vec<crate::FaceChainBetween>,
     },
@@ -2411,6 +2420,9 @@ pub enum FeatureKind {
         grow: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face_chain_rule: Option<crate::FaceChainRule>,
+        /// The face rule's angle tolerance ([`crate::FaceChainOptions`]); absent, the default.
+        #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
+        face_chain_options: crate::FaceChainOptions,
     },
     /// A box around bodies, grown by a margin.
     BoundingSolid {

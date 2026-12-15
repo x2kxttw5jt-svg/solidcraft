@@ -1357,7 +1357,14 @@ pub fn smooth_picks(body: &Body, picks: &[Vec3]) -> Result<Vec<bool>> {
 /// where the two tubes are tangent): the crease closes up there.
 /// Picks that find no edge are refused.
 pub fn tangent_chain(body: &Body, picks: &[Vec3]) -> Result<Vec<Vec3>> {
-    let (rec, chain, picked) = picked_chain(body, picks)?;
+    tangent_chain_at(body, picks, solidcraft_geom::TANGENT_CHAIN)
+}
+
+/// [`tangent_chain`] continuing through joints within `angle` radians (the chain rule's angle
+/// tolerance) in place of [`solidcraft_geom::TANGENT_CHAIN`]. Which edges are smooth, with
+/// nothing to round, stays [`TANGENT`] whatever the angle.
+pub fn tangent_chain_at(body: &Body, picks: &[Vec3], angle: f64) -> Result<Vec<Vec3>> {
+    let (rec, chain, picked) = picked_chain_at(body, picks, angle)?;
     let mut out = picks.to_vec();
     for e in chain.into_iter().skip(picked) {
         out.push(edge_middle(&rec, e).ok_or_else(|| KernelError::Failed("a point on a chain edge".into()))?);
@@ -1412,7 +1419,12 @@ pub fn blend_edge_middles(body: &Body, picks: &[Vec3]) -> Result<Vec<Vec3>> {
 /// [`Body::edges`]): the edges `picks` take, each once, then the edges that continue them.
 /// For a caller that shows the chain: it needs no point looked up on a tessellated edge.
 pub fn tangent_chain_edges(body: &Body, picks: &[Vec3]) -> Result<Vec<usize>> {
-    picked_chain(body, picks).map(|(_, chain, _)| chain)
+    tangent_chain_edges_at(body, picks, solidcraft_geom::TANGENT_CHAIN)
+}
+
+/// [`tangent_chain_edges`] continuing through joints within `angle` radians ([`tangent_chain_at`]).
+pub fn tangent_chain_edges_at(body: &Body, picks: &[Vec3], angle: f64) -> Result<Vec<usize>> {
+    picked_chain_at(body, picks, angle).map(|(_, chain, _)| chain)
 }
 
 /// Whether the tangent chain of the edge at `pick` ([`tangent_chain`]) closes on itself: each
@@ -1462,6 +1474,13 @@ pub fn tangent_chain_beyond_points(body: &Body, picks: &[Vec3], per_edge: usize)
 /// The body's record, the picked edges' tangent chain as its edge indices (the picked edges
 /// first, each once), and how many of those the picks took.
 fn picked_chain(body: &Body, picks: &[Vec3]) -> Result<(Faces, Vec<usize>, usize)> {
+    picked_chain_at(body, picks, solidcraft_geom::TANGENT_CHAIN)
+}
+
+fn picked_chain_at(body: &Body, picks: &[Vec3], angle: f64) -> Result<(Faces, Vec<usize>, usize)> {
+    if !(angle.is_finite() && angle > 0.0) {
+        return Err(KernelError::Invalid("a chain's angle must be a positive number of radians".into()));
+    }
     if picks.is_empty() || picks.len() > 1000 || picks.iter().any(|p| !p.is_finite()) {
         return Err(KernelError::Invalid("select 1…1000 edges by finite points".into()));
     }
@@ -1473,7 +1492,7 @@ fn picked_chain(body: &Body, picks: &[Vec3]) -> Result<(Faces, Vec<usize>, usize
             picked.push(e);
         }
     }
-    let chain = chain_of(&rec, &picked, &hidden)?;
+    let chain = chain_of_at(&rec, &picked, &hidden, angle)?;
     Ok((rec, chain, picked.len()))
 }
 
@@ -1561,8 +1580,13 @@ fn smooth_join(rec: &Faces, e: usize) -> Result<bool> {
 /// within [`solidcraft_geom::TANGENT_CHAIN`], an edge is smooth within [`TANGENT`], and a chain
 /// stops where the crease of two curved faces closes.
 fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<Vec<usize>> {
+    chain_of_at(rec, seeds, hidden, solidcraft_geom::TANGENT_CHAIN)
+}
+
+/// [`chain_of`] continuing through joints within `join` radians.
+fn chain_of_at(rec: &Faces, seeds: &[usize], hidden: &[bool], join: f64) -> Result<Vec<usize>> {
     let passed_over: Vec<usize> = hidden.iter().enumerate().filter(|(_, h)| **h).map(|(i, _)| i).collect();
-    let angles = solidcore_ops::ChainAngles { join: solidcraft_geom::TANGENT_CHAIN, smooth: TANGENT, stop_where_creases_close: true };
+    let angles = solidcore_ops::ChainAngles { join, smooth: TANGENT, stop_where_creases_close: true };
     let form = rec.body.ops_body_result("tangent chain", || KernelError::Invalid("a mesh body has no tangent chain".into()))?;
     let (ops, order) = &*form;
     let chain = solidcore_ops::tangent_chain_with(ops, Some(order), seeds, &passed_over, angles)
