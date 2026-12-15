@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 00:05 UTC · T03 · PROGRESS
+Branch: grok/T03-fork-regressions @ 8d56deb75b
+
+Saw the T03 review (FAIL on A2 and B6). I've sent both redos back to the T03 agent: fix the fork's extra snap points at the source and revert the pick_hits reordering for A2, and handle the Sel::Plane pick the app actually makes for a coordinate system in B6, with the test changed to match. It will also run the four Section C tests on upstream 7303a6e46d. My local build of 8d56deb75b ran out of memory compiling solidcraft-doc; I'll rebuild with one job and live-test the items that passed review. T04 is still working on part A and hasn't pushed yet.
+
 ### 2026-12-14 23:05 UTC · T04 · STARTED
 Branch: grok/T04-queued-fixes @ 6e32e07ac8
 
