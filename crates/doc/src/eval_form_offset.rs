@@ -281,6 +281,7 @@ mod tests {
                 direction: String::new(),
                 tangent_chain: false,
                 face_chain_rule: None,
+                face_chain_options: Default::default(),
                 face_chain_between: Vec::new(),
             };
             document.add_feature(shell, None).unwrap();

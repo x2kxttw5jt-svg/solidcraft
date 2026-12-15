@@ -36,8 +36,17 @@ pub struct FaceChainBetween {
     pub start: Position,
     pub end: Position,
     pub rule: FaceChainRule,
+    #[serde(default, skip_serializing_if = "crate::FaceChainOptions::is_default")]
+    pub options: crate::FaceChainOptions,
     #[serde(default, skip_serializing_if = "ChainBetweenSide::is_default")]
     pub side: ChainBetweenSide,
+}
+
+impl FaceChainBetween {
+    /// The faces of this run on `mb` ([`face_chain_between_with`]).
+    pub fn chain(&self, mb: &ModelBody) -> Result<Vec<(usize, Vec3)>, String> {
+        face_chain_between_with(mb, *self.start, *self.end, self.rule, self.options, self.side.alt_path)
+    }
 }
 
 /// Edge indices along the shortest walk by length from `start` to `end` under `rule`: round
@@ -74,6 +83,21 @@ pub fn edge_chain_between(
 
 /// Face indices (and points) from `start` to `end` across shared edges.
 pub fn face_chain_between(mb: &ModelBody, start: Vec3, end: Vec3, rule: FaceChainRule, alt_path: bool) -> Result<Vec<(usize, Vec3)>, String> {
+    face_chain_between_with(mb, start, end, rule, crate::FaceChainOptions::default(), alt_path)
+}
+
+/// [`face_chain_between`] with the rule's options: a Tangent run with an angle tolerance keeps
+/// to the faces joined to the start within that angle (exact faces); without one, as before, it
+/// may cross any shared edge.
+pub fn face_chain_between_with(
+    mb: &ModelBody,
+    start: Vec3,
+    end: Vec3,
+    rule: FaceChainRule,
+    options: crate::FaceChainOptions,
+    alt_path: bool,
+) -> Result<Vec<(usize, Vec3)>, String> {
+    options.check()?;
     let a = crate::appearance::face_index_at(mb, start).ok_or_else(|| "no face at the start".to_string())?;
     let b = crate::appearance::face_index_at(mb, end).ok_or_else(|| "no face at the end".to_string())?;
     if a == b {
@@ -82,7 +106,21 @@ pub fn face_chain_between(mb: &ModelBody, start: Vec3, end: Vec3, rule: FaceChai
     if !matches!(rule, FaceChainRule::Single | FaceChainRule::Adjacent | FaceChainRule::Tangent) {
         return Err("chain between faces needs single, adjacent or tangent face rule".into());
     }
-    let adj = solidcraft_kernel::face_adjacency(&mb.body);
+    let mut adj = solidcraft_kernel::face_adjacency(&mb.body);
+    if let (FaceChainRule::Tangent, Some(degrees)) = (rule, options.angle_tolerance) {
+        let ring: std::collections::BTreeSet<usize> =
+            solidcraft_kernel::tangent_face_chain_of_faces(&mb.body, &[a], degrees.to_radians()).map_err(|e| e.to_string())?.into_iter().collect();
+        if !ring.contains(&b) {
+            return Err("no faces joined within the angle tolerance run from the start to the end".into());
+        }
+        for (f, next) in adj.iter_mut().enumerate() {
+            if ring.contains(&f) {
+                next.retain(|g| ring.contains(g));
+            } else {
+                next.clear();
+            }
+        }
+    }
     let path = solidcraft_kernel::shortest_edge_path(&adj, a, b, alt_path).map_err(|e| e.to_string())?;
     let samples = crate::eval::face_samples(mb);
     Ok(path

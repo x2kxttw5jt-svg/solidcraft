@@ -7882,6 +7882,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
         direction: String::new(),
         tangent_chain: false,
         face_chain_rule: None,
+        face_chain_options: Default::default(),
         face_chain_between: Vec::new(),
     };
     let mut seed = Model::new();
@@ -8020,6 +8021,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
         distance: "2".into(),
         body: Some("PlateC".into()),
         face_chain_rule: None,
+        face_chain_options: Default::default(),
         face_chain_between: Vec::new(),
     };
     seed.evaluate(&doc);
@@ -11028,6 +11030,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 direction: String::new(),
                 tangent_chain: false,
                 face_chain_rule: None,
+                face_chain_options: Default::default(),
                 face_chain_between: Vec::new(),
             },
             Some("BaseCupShell"),
@@ -14739,6 +14742,7 @@ fn a_face_feature_on_the_only_body_measures_no_box() {
         distance: "5".into(),
         body: None,
         face_chain_rule: None,
+        face_chain_options: Default::default(),
         face_chain_between: Vec::new(),
     };
     let offset = doc.add_feature(kind, None).unwrap();
@@ -15039,6 +15043,7 @@ fn ok_checks_its_previewed_face_offset_without_building_it_again() {
                 distance: "5".into(),
                 body: Some("Block".into()),
                 face_chain_rule: None,
+                face_chain_options: Default::default(),
                 face_chain_between: Vec::new(),
             },
             Some("Offset top"),
@@ -15941,7 +15946,14 @@ fn an_older_patterns_copies_keep_their_names_by_place_for_a_later_pick() {
     // together, the round is made earlier and would be `face:2`, so a design saved on main would
     // pick another face.
     assert_eq!(name, format!("F{pattern}:face:6"), "copy 2's round keeps the name by place main gives it");
-    let unround = FeatureKind::DeleteFace { faces: vec![crate::FacePick(copy3)], body: None, heal: true, grow: false, face_chain_rule: None };
+    let unround = FeatureKind::DeleteFace {
+        faces: vec![crate::FacePick(copy3)],
+        body: None,
+        heal: true,
+        grow: false,
+        face_chain_rule: None,
+        face_chain_options: Default::default(),
+    };
     let unround = doc.add_feature(unround, Some("Unround")).unwrap();
     doc.feature_mut(unround).unwrap().face_names = vec![name.clone()];
     let mut m = Model::new();

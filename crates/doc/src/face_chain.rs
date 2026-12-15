@@ -31,14 +31,49 @@ impl FaceChainRule {
     }
 }
 
+/// Options that refine a face rule (stored with the rule).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct FaceChainOptions {
+    /// For Tangent: how far two faces may meet off tangent, in degrees, and still join the
+    /// chain ([`crate::edge_chain::CHAIN_ANGLE_RANGE`]); absent, the 2° the rule has always used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_tolerance: Option<f64>,
+}
+
+impl FaceChainOptions {
+    pub fn is_default(&self) -> bool {
+        self.angle_tolerance.is_none()
+    }
+
+    /// Why these options cannot be used, if they cannot: an angle out of range.
+    pub fn check(&self) -> Result<(), String> {
+        self.angle_tolerance.map_or(Ok(()), crate::edge_chain::check_chain_angle)
+    }
+}
+
 /// Face index and a point on it, one row per face.
 pub fn expand_face_chain(mb: &ModelBody, seeds: &[Vec3], rule: FaceChainRule) -> Result<Vec<(usize, Vec3)>, String> {
+    expand_face_chain_with(mb, seeds, rule, FaceChainOptions::default())
+}
+
+/// [`expand_face_chain`] with the rule's options. A Tangent rule with an angle tolerance walks
+/// the body's exact faces ([`solidcraft_kernel::tangent_face_chain_of_faces`]); without one it
+/// keeps the walk it has always made, so a design saved before tolerances opens unchanged.
+pub fn expand_face_chain_with(mb: &ModelBody, seeds: &[Vec3], rule: FaceChainRule, options: FaceChainOptions) -> Result<Vec<(usize, Vec3)>, String> {
     if seeds.is_empty() {
         return Err("the face chain needs at least one seed".into());
     }
+    options.check()?;
     match rule {
         FaceChainRule::Single => single_faces(mb, seeds),
-        FaceChainRule::Tangent => Ok(crate::tangent_face_chain(mb, seeds)),
+        FaceChainRule::Tangent => match options.angle_tolerance {
+            None => Ok(crate::tangent_face_chain(mb, seeds)),
+            Some(degrees) => {
+                let picked: Vec<usize> = single_faces(mb, seeds)?.into_iter().map(|(f, _)| f).collect();
+                let faces = solidcraft_kernel::tangent_face_chain_of_faces(&mb.body, &picked, degrees.to_radians()).map_err(|e| e.to_string())?;
+                order_faces(mb, seeds, &faces.into_iter().collect())
+            }
+        },
         FaceChainRule::Adjacent => adjacent_faces(mb, seeds),
         FaceChainRule::Feature => feature_faces(mb, seeds),
         FaceChainRule::Body => body_faces(mb, seeds),
@@ -160,5 +195,20 @@ mod tests {
         let p = Vec3::new(5.0, 0.0, 10.0);
         let all = expand_face_chain(&mb, &[p], FaceChainRule::Body).unwrap();
         assert_eq!(all.len(), mb.body.face_count());
+    }
+
+    /// The Tangent face rule's angle tolerance: the two front faces of a plate bent by 3° chain
+    /// at 5° and not at 2°; a value out of range is refused.
+    #[test]
+    fn tangent_face_rule_walks_a_bend_within_its_angle_tolerance() {
+        let mb = ModelBody::new("Plate".into(), crate::edge_chain::tests::kinked_plate(3.0), 0);
+        let p = Vec3::new(5.0, 0.0, 2.5);
+        let at = |deg: f64| expand_face_chain_with(&mb, &[p], FaceChainRule::Tangent, FaceChainOptions { angle_tolerance: Some(deg) });
+        assert_eq!(at(2.0).unwrap().len(), 1);
+        assert_eq!(at(5.0).unwrap().len(), 2);
+        assert_eq!(expand_face_chain(&mb, &[p], FaceChainRule::Tangent).unwrap().len(), 1, "the default stops at the bend");
+        for deg in [f64::NAN, -1.0, 0.0, 31.0, 1e300] {
+            assert!(at(deg).is_err(), "{deg}");
+        }
     }
 }

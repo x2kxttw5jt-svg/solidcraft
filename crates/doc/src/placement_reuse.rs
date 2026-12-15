@@ -649,7 +649,16 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
                     None => modified_or_created_bodies_owned_by(doc, components, before, after, f.component, true),
                 }
         }
-        FeatureKind::Shell { faces: _, thickness: _, body, direction: _, tangent_chain: _, face_chain_rule: _, face_chain_between: _ } => {
+        FeatureKind::Shell {
+            faces: _,
+            thickness: _,
+            body,
+            direction: _,
+            tangent_chain: _,
+            face_chain_rule: _,
+            face_chain_between: _,
+            face_chain_options: _,
+        } => {
             no_edge_attachments(f)
                 && face_names_owned_by(doc, components, before, f, f.component)
                 && match body {

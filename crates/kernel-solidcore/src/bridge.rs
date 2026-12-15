@@ -87,36 +87,60 @@ pub fn chain(body: &Body, at: &[Vec3]) -> Result<Chain> {
     Ok(chain)
 }
 
-/// The edges of `body` a path, rail or boundary pick of edges `edges` (the record's edge indices,
-/// which are the display's) stands for with its curve chain: the picked edges (each once, in
-/// order), then every edge that continues one of them within `angle` radians at a shared vertex,
-/// and so on, stopping at a branch (`solidcore_ops::tangent::curve_chain_ordered`). Unlike a
-/// blend's chain ([`crate::tangent_chain_edges`]) the faces play no part.
+/// How near a chain walk counts as running on (the chain rules' tolerance): `angle` (radians)
+/// a joint may turn and still run straight ahead, and `gap` (mm) two edge ends may lie apart and
+/// still meet. Without a gap only the ends the body itself joins meet, as before tolerances.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChainTolerance {
+    pub angle: f64,
+    pub gap: Option<f64>,
+}
+
+impl Default for ChainTolerance {
+    fn default() -> Self {
+        Self { angle: solidcraft_geom::TANGENT_CHAIN, gap: None }
+    }
+}
+
+/// [`connected_chain_of_edges_within`] at the default tolerance.
+pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
+    connected_chain_of_edges_within(body, seeds, ChainTolerance::default())
+}
+
 /// The edges of `body` that run on from the seed edges, end to end, walking both ways from each
 /// seed. Where a vertex has one unused continuation the walk takes it. Where it has several (every
-/// corner of a solid), it takes the one that turns least from the way the walk arrives, by the
-/// edges' exact tangents at the vertex, among those on a face the chain keeps to: the arriving
-/// edge's faces at first, narrowed to the face of each such turn, so a box's rim edge gives that
-/// face's rim and a plate's top edge runs on round its rounded corners. Two equal turns onto
-/// different faces take the lower face index, once, so the chain keeps to one face; two equal
-/// turns on one face, or none on a kept face, stop the walk. It stops where it closes a loop.
-pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usize>> {
+/// corner of a solid), it runs straight ahead where an edge does (turning within `tol.angle`, by
+/// the edges' exact tangents at the vertex), whatever its faces, and then keeps to that edge's
+/// faces. Otherwise it takes the one that turns least among those on a face the chain keeps to:
+/// the arriving edge's faces at first, narrowed to the face of each such turn, so a box's rim edge
+/// gives that face's rim and a plate's top edge runs on round its rounded corners. Two equal
+/// choices onto different faces take the lower face index, once, so the chain keeps to one face;
+/// two equal choices on one face, or none, stop the walk. It stops where it closes a loop. With
+/// `tol.gap`, edge ends that far apart meet too, and an edge across such a gap is taken only
+/// where it runs straight ahead.
+pub fn connected_chain_of_edges_within(body: &Body, seeds: &[usize], tol: ChainTolerance) -> Result<Vec<usize>> {
     body.require_brep("an edge chain")?;
     let r = body.record();
     let count = r.edges.len();
     if seeds.is_empty() || seeds.len() > 10_000 || seeds.iter().any(|&e| e >= count) {
         return Err(KernelError::Invalid("pick 1 to 10000 edges of the body".into()));
     }
-    let mut at_vertex: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+    let group = vertex_groups(r, tol.gap);
+    let joint = |v: u32| group.get(v as usize).copied().unwrap_or(v);
+    let mut at_joint: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
     for (e, edge) in r.edges.iter().enumerate() {
-        for v in edge.vertices {
-            at_vertex.entry(v).or_default().push(e);
+        let [a, b] = edge.vertices.map(joint);
+        at_joint.entry(a).or_default().push(e);
+        if b != a {
+            at_joint.entry(b).or_default().push(e);
         }
     }
     let mut in_chain = std::collections::BTreeSet::new();
     let mut ordered = Vec::new();
     // The faces of an edge, each once.
     let faces = |e: usize| -> std::collections::BTreeSet<u32> { r.edges.get(e).map(|x| x.uses.iter().map(|u| u.face).collect()).unwrap_or_default() };
+    // Edge `e`'s own vertex at the joint of vertex `v`.
+    let end_at = |e: usize, v: u32| r.edges.get(e).and_then(|x| x.vertices.iter().copied().find(|&w| joint(w) == joint(v)));
     // Walks from `start_e` out of its vertex `from_v`, keeping to the faces in `keep`.
     let walk_from = |start_e: usize,
                      from_v: u32,
@@ -126,49 +150,66 @@ pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usiz
         let mut out = Vec::new();
         let mut prev_e = start_e;
         let mut v = from_v;
-        while let Some(edges) = at_vertex.get(&v) {
+        while let Some(edges) = at_joint.get(&joint(v)) {
             if edges.iter().any(|&e| e != prev_e && in_chain.contains(&e)) {
                 break; // the chain has closed into a loop, here or from its other leg
             }
             let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
-            let e = match candidates.as_slice() {
+            let across = |c: usize| end_at(c, v) != Some(v);
+            let (e, crossed) = match candidates.as_slice() {
                 [] => break,
-                [only] => {
+                [only] if !across(*only) => {
                     let shared: std::collections::BTreeSet<u32> = faces(prev_e).intersection(&faces(*only)).copied().collect();
                     let narrowed: std::collections::BTreeSet<u32> = keep.intersection(&shared).copied().collect();
                     if !narrowed.is_empty() {
                         *keep = narrowed;
                     }
-                    *only
+                    (*only, false)
                 }
                 many => {
                     let Some(arriving) = crate::blend::leaving(r, prev_e, v).map(|d| d * -1.0) else { break };
-                    // (turn, face it keeps to, edge) for each continuation on a kept face.
-                    let mut turns: Vec<(f64, u32, usize)> = Vec::new();
+                    // (turn, face it keeps to, edge, leaves the kept faces) for each continuation that
+                    // may be taken: on a kept face, or running straight ahead (across a gap too).
+                    let mut turns: Vec<(f64, u32, usize, bool)> = Vec::new();
                     for &c in many {
-                        let Some(out_dir) = crate::blend::leaving(r, c, v) else { continue };
+                        let Some(w) = end_at(c, v) else { continue };
+                        let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
                         let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
+                        if !turn.is_finite() {
+                            continue;
+                        }
                         let on = faces(prev_e).intersection(&faces(c)).copied().filter(|f| keep.contains(f)).min();
-                        if let (true, Some(face)) = (turn.is_finite(), on) {
-                            turns.push((turn, face, c));
+                        match (on, across(c)) {
+                            (Some(face), false) => turns.push((turn, face, c, false)),
+                            _ if turn <= tol.angle => turns.push((turn, u32::MAX, c, true)),
+                            _ => {}
                         }
                     }
+                    // Straight ahead first, if any runs on within the angle; else the least turn.
+                    let straight = turns.iter().any(|t| t.0 <= tol.angle);
+                    let turns: Vec<&(f64, u32, usize, bool)> = turns.iter().filter(|t| !straight || t.0 <= tol.angle).collect();
                     let Some(least) = turns.iter().map(|t| t.0).min_by(f64::total_cmp) else { break };
-                    let best: Vec<&(f64, u32, usize)> = turns.iter().filter(|t| t.0 - least < 1e-6).collect();
+                    let best: Vec<&(f64, u32, usize, bool)> = turns.into_iter().filter(|t| t.0 - least < 1e-6).collect();
                     let Some(face) = best.iter().map(|t| t.1).min() else { break };
-                    let on_face: Vec<usize> = best.iter().filter(|t| t.1 == face).map(|t| t.2).collect();
-                    let [e] = on_face.as_slice() else { break };
-                    keep.retain(|f| *f == face);
-                    *e
+                    let on_face: Vec<&(f64, u32, usize, bool)> = best.into_iter().filter(|t| t.1 == face).collect();
+                    let &[&(_, _, e, crossed)] = on_face.as_slice() else { break };
+                    if !crossed {
+                        keep.retain(|f| *f == face);
+                    }
+                    (e, crossed)
                 }
             };
             if !in_chain.insert(e) {
                 break;
             }
+            if crossed {
+                // Straight on off the kept faces, or across a gap: it keeps to the new edge's.
+                *keep = faces(e);
+            }
             out.push(e);
             prev_e = e;
-            let Some(edge) = r.edges.get(e) else { break };
-            v = if edge.vertices[0] == v { edge.vertices[1] } else { edge.vertices[0] };
+            let (Some(edge), Some(at)) = (r.edges.get(e), end_at(e, v)) else { break };
+            v = if edge.vertices[0] == at { edge.vertices[1] } else { edge.vertices[0] };
         }
         out
     };
@@ -193,6 +234,105 @@ pub fn connected_chain_of_edges(body: &Body, seeds: &[usize]) -> Result<Vec<usiz
     Ok(ordered)
 }
 
+/// Each vertex of `r`'s joint: the lowest-numbered vertex within `gap` of it, through any chain of
+/// such neighbours; its own number without a gap (only the vertices the body joins meet).
+fn vertex_groups(r: &Brep, gap: Option<f64>) -> Vec<u32> {
+    let n = r.vertices.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    let Some(gap) = gap.filter(|g| g.is_finite() && *g > 0.0) else {
+        return (0..n).map(|v| v as u32).collect();
+    };
+    fn root(parent: &mut [usize], mut v: usize) -> usize {
+        while let Some(&p) = parent.get(v) {
+            if p == v {
+                break;
+            }
+            let up = parent.get(p).copied().unwrap_or(p);
+            if let Some(slot) = parent.get_mut(v) {
+                *slot = up;
+            }
+            v = p;
+        }
+        v
+    }
+    let point = |v: usize| r.vertices.get(v).map(|x| crate::body::v3(x.point)).filter(|p| p.is_finite());
+    let mut by_x: Vec<(f64, usize)> = (0..n).filter_map(|v| point(v).map(|p| (p.x, v))).collect();
+    by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (i, &(x, a)) in by_x.iter().enumerate() {
+        for &(x2, b) in by_x.iter().skip(i + 1) {
+            if x2 - x > gap {
+                break;
+            }
+            if let (Some(pa), Some(pb)) = (point(a), point(b))
+                && pa.dist(pb) <= gap
+            {
+                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                if let Some(slot) = parent.get_mut(ra.max(rb)) {
+                    *slot = ra.min(rb);
+                }
+            }
+        }
+    }
+    (0..n).map(|v| root(&mut parent, v) as u32).collect()
+}
+
+/// `chain` (edges of `body` in walk order) carried on across gaps: where an end of the chain lies
+/// within `tol.gap` of an end of an edge outside it, and that edge runs on straight ahead (within
+/// `tol.angle`, by exact tangents), and is the only one that does, the edge and what `walk` gives
+/// from it join the chain, and so on until no end carries on. Without a gap the chain is as given.
+pub fn bridge_chain_gaps(body: &Body, chain: Vec<usize>, tol: ChainTolerance, walk: impl Fn(&[usize]) -> Result<Vec<usize>>) -> Result<Vec<usize>> {
+    let Some(gap) = tol.gap.filter(|g| g.is_finite() && *g > 0.0) else {
+        return Ok(chain);
+    };
+    let r = body.record();
+    let group = vertex_groups(r, Some(gap));
+    let joint = |v: u32| group.get(v as usize).copied().unwrap_or(v);
+    let mut chain = chain;
+    for _ in 0..r.edges.len() {
+        let mut ends: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+        for &e in &chain {
+            for v in r.edges.get(e).map(|x| x.vertices).into_iter().flatten() {
+                ends.entry(v).or_default().push(e);
+            }
+        }
+        let mut grew = false;
+        for (&v, users) in &ends {
+            let [prev] = users.as_slice() else { continue };
+            let Some(arriving) = crate::blend::leaving(r, *prev, v).map(|d| d * -1.0) else { continue };
+            let mut ahead = Vec::new();
+            for (c, edge) in r.edges.iter().enumerate() {
+                if chain.contains(&c) {
+                    continue;
+                }
+                let Some(w) = edge.vertices.iter().copied().find(|&w| w != v && joint(w) == joint(v)) else { continue };
+                let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
+                let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
+                if turn.is_finite() && turn <= tol.angle {
+                    ahead.push(c);
+                }
+            }
+            if let [c] = ahead.as_slice() {
+                for e in walk(&[*c])? {
+                    if !chain.contains(&e) {
+                        chain.push(e);
+                    }
+                }
+                grew = true;
+                break;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    Ok(chain)
+}
+
+/// The edges of `body` a path, rail or boundary pick of edges `edges` (the record's edge indices,
+/// which are the display's) stands for with its curve chain: the picked edges (each once, in
+/// order), then every edge that continues one of them within `angle` radians at a shared vertex,
+/// and so on, stopping at a branch (`solidcore_ops::tangent::curve_chain_ordered`). Unlike a
+/// blend's chain ([`crate::tangent_chain_edges`]) the faces play no part.
 pub fn curve_chain_of_edges(body: &Body, edges: &[usize], angle: f64) -> Result<Vec<usize>> {
     body.require_brep("an edge chain")?;
     let count = body.record().edges.len();

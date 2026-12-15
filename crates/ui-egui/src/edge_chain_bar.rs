@@ -144,6 +144,171 @@ fn apply_face_segment(d: &mut crate::dialogs::Dialog, session: &solidcraft_engin
     d.sync_chain_pick_highlight(session);
 }
 
+/// Where a dialog keeps the chain tolerances: the keys the commands take them under.
+pub(crate) const ANGLE_KEY: &str = "chain_angle_tolerance";
+pub(crate) const GAP_KEY: &str = "chain_gap_tolerance";
+/// Whether the tolerance fields, when they do not fit in the card, are open below it.
+const TOLERANCE_OPEN_KEY: &str = "chain_tolerance_open";
+
+/// Which tolerances the lit rules use, `(angle, gap)`: Tangent and Connected curve rules walk
+/// by both, the Tangent face rule by the angle.
+pub(crate) fn tolerance_fields(curve: Option<&str>, face: Option<&str>) -> (bool, bool) {
+    let curve = matches!(curve, Some("tangent" | "connected"));
+    (curve || face == Some("tangent"), curve)
+}
+
+/// A tolerance the dialog keeps, if it is one a rule takes.
+fn tolerance(extra: &Map<String, Value>, key: &str, check: fn(f64) -> Result<(), String>) -> Option<f64> {
+    extra.get(key).and_then(Value::as_f64).filter(|v| check(*v).is_ok())
+}
+
+/// The curve rule's options in the dialog: its tolerances.
+pub(crate) fn curve_options(extra: &Map<String, Value>) -> solidcraft_engine::doc::EdgeChainOptions {
+    solidcraft_engine::doc::EdgeChainOptions {
+        angle_tolerance: tolerance(extra, ANGLE_KEY, solidcraft_engine::doc::check_chain_angle),
+        gap_tolerance: tolerance(extra, GAP_KEY, solidcraft_engine::doc::check_chain_gap),
+        ..Default::default()
+    }
+}
+
+/// The face rule's options in the dialog: its angle tolerance.
+pub(crate) fn face_options(extra: &Map<String, Value>) -> solidcraft_engine::doc::FaceChainOptions {
+    solidcraft_engine::doc::FaceChainOptions { angle_tolerance: tolerance(extra, ANGLE_KEY, solidcraft_engine::doc::check_chain_angle) }
+}
+
+/// Tells chains walked with other tolerances apart; empty at the defaults.
+pub(crate) fn tolerance_key(extra: &Map<String, Value>) -> String {
+    match curve_options(extra) {
+        solidcraft_engine::doc::EdgeChainOptions { angle_tolerance: None, gap_tolerance: None, .. } => String::new(),
+        o => format!("|{:?}|{:?}", o.angle_tolerance, o.gap_tolerance),
+    }
+}
+
+/// Puts the tolerances the given rules use into a command's params.
+pub(crate) fn attach_tolerances(extra: &Map<String, Value>, p: &mut Value, curve: Option<&str>, face: Option<&str>) {
+    let (angle, gap) = tolerance_fields(curve, face);
+    let o = curve_options(extra);
+    if let (true, Some(a)) = (angle, o.angle_tolerance) {
+        p[ANGLE_KEY] = json!(a);
+    }
+    if let (true, Some(g)) = (gap, o.gap_tolerance) {
+        p[GAP_KEY] = json!(g);
+    }
+}
+
+/// A chain-between segment's `options`: the tolerances its rule uses, if any is set.
+pub(crate) fn segment_options(extra: &Map<String, Value>, curve: Option<&str>, face: Option<&str>) -> Option<Value> {
+    let mut p = json!({});
+    attach_tolerances(extra, &mut p, curve, face);
+    let mut out = Map::new();
+    for (key, name) in [(ANGLE_KEY, "angle_tolerance"), (GAP_KEY, "gap_tolerance")] {
+        if let Some(v) = p.get(key) {
+            out.insert(name.into(), v.clone());
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// The tolerances a stored chain-between segment was walked with.
+pub(crate) fn segment_tolerances(seg: &Value) -> (Option<f64>, Option<f64>) {
+    let at = |name: &str| seg.get("options").and_then(|o| o.get(name)).and_then(Value::as_f64);
+    (at("angle_tolerance"), at("gap_tolerance"))
+}
+
+/// Takes the dialog's tolerances out, to put back with [`put_tolerances`].
+pub(crate) fn take_tolerances(extra: &mut Map<String, Value>) -> (Option<f64>, Option<f64>) {
+    (extra.remove(ANGLE_KEY).and_then(|v| v.as_f64()), extra.remove(GAP_KEY).and_then(|v| v.as_f64()))
+}
+
+/// Sets the dialog's tolerances: none is the default.
+pub(crate) fn put_tolerances(extra: &mut Map<String, Value>, (angle, gap): (Option<f64>, Option<f64>)) {
+    for (key, v) in [(ANGLE_KEY, angle), (GAP_KEY, gap)] {
+        match v {
+            Some(v) => extra.insert(key.into(), json!(v)),
+            None => extra.remove(key),
+        };
+    }
+}
+
+/// An edited feature's curve rule tolerances, into its dialog.
+pub(crate) fn load_curve_options(extra: &mut Map<String, Value>, o: &solidcraft_engine::doc::EdgeChainOptions) {
+    put_tolerances(extra, (o.angle_tolerance, o.gap_tolerance));
+}
+
+/// An edited feature's face rule tolerance, into its dialog.
+pub(crate) fn load_face_options(extra: &mut Map<String, Value>, o: &solidcraft_engine::doc::FaceChainOptions) {
+    put_tolerances(extra, (o.angle_tolerance, None));
+}
+
+/// Walks the dialog's chains again after a tolerance changed, and lights them.
+fn rerun_chains(d: &mut crate::dialogs::Dialog, session: &solidcraft_engine::Session, input: usize) {
+    d.invalidate_face_chain_cache();
+    if matches!(d.kind, Kind::Fillet { .. }) && input == 0 {
+        d.sync_fillet_chain(session);
+    } else {
+        if let Some(inp) = d.inputs.get_mut(input)
+            && inp.chain == Some(true)
+        {
+            inp.chain_written.clear();
+        }
+        d.sync_input_chains(session);
+    }
+    d.sync_chain_pick_highlight(session);
+}
+
+/// The tolerance fields the lit rules use, each a title over its field: Angle in degrees and
+/// Gap in the design's units (0, off). True when one changed.
+fn tolerance_controls(
+    ui: &mut egui::Ui,
+    field_w: f32,
+    (show_angle, show_gap): (bool, bool),
+    angle: &mut f64,
+    gap: &mut f64,
+    units: &str,
+    decimals: u8,
+) -> bool {
+    let t = Tokens::get();
+    let mut changed = false;
+    let field = |ui: &mut egui::Ui, salt: &str, title: &str, tip: &str, add: &mut dyn FnMut(&mut egui::Ui) -> egui::Response| {
+        ui.push_id(salt, |ui| {
+            ui.vertical(|ui| {
+                ui.label(solidcraft_ui_text::tr(title));
+                ui.allocate_ui(egui::vec2(field_w, t.control_height), |ui| {
+                    ui.set_width(field_w);
+                    add(ui).on_hover_text(solidcraft_ui_text::tr(tip)).changed()
+                })
+                .inner
+            })
+            .inner
+        })
+        .inner
+    };
+    if show_angle {
+        let range = solidcraft_engine::doc::CHAIN_ANGLE_RANGE;
+        changed |=
+            field(ui, "chain_angle", "ui.chain_angle", "ui.chain_angle_tip", &mut |ui| ui_kit::number_field(ui, angle, range.clone(), 0.1, " deg"));
+    }
+    if show_gap {
+        if show_angle {
+            ui.add_space(t.space_4);
+        }
+        let max = solidcraft_engine::doc::CHAIN_GAP_MAX;
+        changed |= field(ui, "chain_gap", "ui.chain_gap", "ui.chain_gap_tip", &mut |ui| {
+            ui_kit::bounded_length_field(ui, gap, units, decimals, 0.0..=max, 0.001)
+        });
+    }
+    changed
+}
+
+/// The tolerances, as typed into the fields, back into the dialog: the default angle and a
+/// gap of 0 are kept as nothing.
+fn store_tolerances(extra: &mut Map<String, Value>, angle: f64, gap: f64) {
+    let angle = (solidcraft_engine::doc::check_chain_angle(angle).is_ok() && (angle - solidcraft_engine::doc::CHAIN_ANGLE_DEFAULT).abs() > 1e-9)
+        .then_some(angle);
+    let gap = solidcraft_engine::doc::check_chain_gap(gap).is_ok().then_some(gap);
+    put_tolerances(extra, (angle, gap));
+}
+
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let Some(caps) = bar_caps(app) else {
         app.shell.chain_rule_bar_rect = None;
@@ -174,6 +339,20 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             crate::chain_between_ui::status_hint(d),
         )
     };
+    let (mut angle, mut gap, mut tolerance_open) = {
+        let Some(d) = app.dialog.as_ref() else { return };
+        let o = curve_options(&d.extra);
+        (
+            o.angle_tolerance.unwrap_or(solidcraft_engine::doc::CHAIN_ANGLE_DEFAULT),
+            o.gap_tolerance.unwrap_or(0.0),
+            d.extra.get(TOLERANCE_OPEN_KEY).and_then(Value::as_bool).unwrap_or(false),
+        )
+    };
+    let units = app.session.doc.units.clone();
+    let decimals = app.preferences.length_decimals;
+    // The card keeps to the room beside the Browser: the fields fold in only where they fit.
+    let (_, room_left, room_right) = ribbon_band(app, content);
+    let room = room_right - room_left - t.space_4 * 2.0;
     let scenario_curve = "chain:curve-intent";
     let scenario_face = "chain:face-intent";
     if app.dialog.is_none() {
@@ -194,6 +373,8 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let (mut curve_changed, mut curve_rect) = (false, None);
     let (mut face_changed, mut face_rect) = (false, None);
     let mut chain_between_changed = false;
+    let (mut tolerance_changed, mut tolerance_button) = (false, None);
+    let field_w = t.control_height * 2.5;
     let card =
         Container::navigation_card_order(&ctx, egui::Id::unique("edge_chain_bar"), anchor, Align2::CENTER_TOP, egui::Order::Foreground, |ui| {
             ui.set_max_width((free.width() - t.space_8 * 2.0).max(0.0));
@@ -230,6 +411,41 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
                 ui.add_space(t.space_4);
                 chain_between_changed = chain_between_controls(ui, segment_w, &mut chain_between_on, &mut chain_between_alt, status_hint);
+                // The rules lit now, so a field shows as soon as its rule is picked.
+                let curve = caps.curve.then(|| CURVE_SEGMENTS.get(curve_segment).map(|(key, ..)| *key)).flatten();
+                let face = caps.face.then(|| FACE_SEGMENTS.get(face_segment).map(|(key, ..)| *key)).flatten();
+                let shown = tolerance_fields(curve, face);
+                let count = usize::from(shown.0) + usize::from(shown.1);
+                if count > 0 {
+                    ui.add_space(t.space_4);
+                    let wanted = (field_w + t.space_4) * count as f32;
+                    if ui.min_rect().width() + wanted <= room {
+                        let fields = ui.horizontal(|ui| tolerance_controls(ui, field_w, shown, &mut angle, &mut gap, &units, decimals));
+                        tolerance_changed = fields.inner;
+                        crate::scenario::publish_rect("chain:tolerance", fields.response.rect);
+                    } else {
+                        let button = ui
+                            .push_id("chain_tolerance", |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(solidcraft_ui_text::tr("ui.chain_tolerance"));
+                                    ui_kit::compact_toggle(
+                                        ui,
+                                        ui_kit::MOVE_DOWN,
+                                        &solidcraft_ui_text::tr("ui.chain_tolerance_tip"),
+                                        true,
+                                        tolerance_open,
+                                    )
+                                })
+                                .inner
+                            })
+                            .inner;
+                        if button.clicked() {
+                            tolerance_open = !tolerance_open;
+                        }
+                        crate::scenario::publish_rect("chain:tolerance", button.rect);
+                        tolerance_button = Some((button.rect, shown));
+                    }
+                }
             });
             if let Some(d) = app.dialog.as_mut()
                 && crate::chain_between_ui::segments_panel(ui, d, &app.session, caps)
@@ -237,6 +453,32 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 chain_between_changed = true;
             }
         });
+    // Fields that do not fit open in a card of their own under their button.
+    let popup = tolerance_button.filter(|_| tolerance_open).map(|(button, shown)| {
+        Container::navigation_card_order(
+            &ctx,
+            egui::Id::unique("edge_chain_tolerance"),
+            button.center_bottom(),
+            Align2::CENTER_TOP,
+            egui::Order::Foreground,
+            |ui| {
+                ui.horizontal(|ui| tolerance_changed |= tolerance_controls(ui, field_w, shown, &mut angle, &mut gap, &units, decimals));
+            },
+        )
+        .response
+        .rect
+    });
+    if let Some(d) = app.dialog.as_mut() {
+        if tolerance_open && tolerance_button.is_some() {
+            d.extra.insert(TOLERANCE_OPEN_KEY.into(), json!(true));
+        } else {
+            d.extra.remove(TOLERANCE_OPEN_KEY);
+        }
+        if tolerance_changed {
+            store_tolerances(&mut d.extra, angle, gap);
+            rerun_chains(d, &app.session, input);
+        }
+    }
     if curve_changed || face_changed || chain_between_changed {
         let session = &app.session;
         if let Some(d) = app.dialog.as_mut() {
@@ -266,7 +508,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             crate::scenario::publish_rect(scenario, bar);
         }
     }
-    let shield = rect.expand(t.space_2);
+    let shield = popup.map_or(rect, |p| rect.union(p)).expand(t.space_2);
     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
 }
 
@@ -318,6 +560,12 @@ fn chain_between_controls(ui: &mut egui::Ui, segment_w: f32, on: &mut bool, alt:
 /// Below the ribbon, centred in the room the Browser and the other panels leave at that height
 /// (the card itself is left out of what covers the view).
 fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
+    let (y, left, right) = ribbon_band(app, free);
+    egui::pos2((left + right) / 2.0, y)
+}
+
+/// The top of the card's band below the ribbon, and the free span across it.
+fn ribbon_band(app: &SolveApp, free: Rect) -> (f32, f32, f32) {
     let t = Tokens::get();
     let y = app.shell.ribbon_overlay.filter(|r| r.is_positive()).map(|r| r.bottom() + t.space_4).unwrap_or_else(|| free.top() + t.space_4);
     let height = app.shell.chain_rule_bar_rect.map_or(t.control_height * 3.0, |r| r.height());
@@ -329,7 +577,7 @@ fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
         .filter(|r| r.is_positive() && Some(*r) != own && r.intersects(band))
         .collect();
     let (left, right) = room_between(free, &covers);
-    egui::pos2((left + right) / 2.0, y)
+    (y, left, right)
 }
 
 /// The free span of `free` between the covers left and right of its centre.
@@ -505,6 +753,66 @@ mod tests {
         }
         let viewport = h.app.viewport.rect.unwrap();
         assert!(card.width() < viewport.width() * 0.9, "not a full-width band: {card:?}");
+    }
+
+    /// The tolerance fields show only while a rule that uses them is lit: Angle and Gap with
+    /// the Tangent and Connected curve rules, Angle with the Tangent face rule; and a command
+    /// gets only the tolerances its rule uses, the defaults as nothing.
+    #[test]
+    fn tolerance_fields_show_only_for_the_rules_that_use_them() {
+        for (curve, face, shown) in [
+            (Some("tangent"), Some("single"), (true, true)),
+            (Some("connected"), None, (true, true)),
+            (Some("single"), Some("tangent"), (true, false)),
+            (None, Some("tangent"), (true, false)),
+        ] {
+            assert_eq!(tolerance_fields(curve, face), shown, "{curve:?} {face:?}");
+        }
+        for rule in ["single", "adjacent", "face_edges", "feature_curves"] {
+            assert_eq!(tolerance_fields(Some(rule), Some("single")), (false, false), "{rule}");
+        }
+        for rule in ["single", "adjacent", "feature", "body"] {
+            assert_eq!(tolerance_fields(None, Some(rule)), (false, false), "{rule}");
+        }
+        let mut extra = Map::new();
+        store_tolerances(&mut extra, 2.0, 0.0);
+        assert!(extra.is_empty(), "the defaults are kept as nothing: {extra:?}");
+        store_tolerances(&mut extra, 5.0, 0.02);
+        let mut p = json!({});
+        attach_tolerances(&extra, &mut p, Some("adjacent"), None);
+        assert_eq!(p, json!({}));
+        attach_tolerances(&extra, &mut p, None, Some("tangent"));
+        assert_eq!(p, json!({"chain_angle_tolerance": 5.0}));
+        attach_tolerances(&extra, &mut p, Some("tangent"), None);
+        assert_eq!(p, json!({"chain_angle_tolerance": 5.0, "chain_gap_tolerance": 0.02}));
+        extra.insert(ANGLE_KEY.into(), json!(-1.0));
+        assert_eq!(curve_options(&extra).angle_tolerance, None, "a value out of range is not used");
+
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 720}));
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+        h.frames(4);
+        let shown = || crate::scenario::rect_of("chain:tolerance").is_some_and(|r| r.is_positive());
+        assert!(shown(), "Tangent, the rule a round opens with, chains by tolerance");
+        // Each curve rule as its button sets it (the face rules share some of their names).
+        for (rule, on) in
+            [("single", false), ("adjacent", false), ("connected", true), ("face_edges", false), ("feature_curves", false), ("tangent", true)]
+        {
+            let index = CURVE_SEGMENTS.iter().position(|(key, ..)| *key == rule).unwrap();
+            let s = &h.app.session;
+            apply_curve_segment(h.app.dialog.as_mut().unwrap(), s, 0, index);
+            h.frames(2);
+            assert_eq!(shown(), on, "{rule}");
+        }
+        let card = h.app.shell.chain_rule_bar_rect.expect("rule card");
+        assert!(card.height() < Tokens::get().control_height * 4.0, "still one row: {card:?}");
+        h.app.dialog = None;
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.shell"}})).unwrap();
+        h.frames(4);
+        assert!(shown(), "a shell opens with the Tangent face rule, which chains by angle");
+        h.step(&json!({"widget":"adjacent"})).unwrap();
+        h.frames(2);
+        assert!(!shown(), "Adjacent faces take no tolerance");
     }
 
     #[test]

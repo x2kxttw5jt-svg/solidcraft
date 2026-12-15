@@ -1331,6 +1331,27 @@ pub struct EdgeChainOptionsParam {
     /// With `tangent`: walk through smooth seams and rounds too.
     #[serde(default)]
     pub follow_fillet: Option<bool>,
+    /// With `tangent` or `connected`: how far a joint may turn, in degrees, and still chain
+    /// (0.1 to 30). Default: 2.
+    #[serde(default)]
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub angle_tolerance: Option<f64>,
+    /// With `tangent` or `connected`: how far apart two edge ends may lie, in mm, and still
+    /// join (more than 0, at most 1). Default: only ends the body joins.
+    #[serde(default)]
+    #[schemars(range(max = 1.0))]
+    pub gap_tolerance: Option<f64>,
+}
+
+/// Refinements of a face chain rule.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct FaceChainOptionsParam {
+    /// With `tangent`: how far two faces may bend, in degrees, and still chain (0.1 to 30).
+    /// Default: 2.
+    #[serde(default)]
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub angle_tolerance: Option<f64>,
 }
 
 /// The shortest chain of edges between two picked points, under a rule.
@@ -1358,6 +1379,8 @@ pub struct FaceChainBetweenParam {
     pub end: Point3,
     pub rule: FaceChainRuleParam,
     #[serde(default)]
+    pub options: Option<FaceChainOptionsParam>,
+    #[serde(default)]
     pub side: Option<ChainBetweenSideParam>,
 }
 
@@ -1369,6 +1392,16 @@ pub struct EdgeChainKeys {
     /// With `tangent`: walk through smooth seams and rounds too. Default: false.
     #[serde(default)]
     pub follow_fillet: Option<bool>,
+    /// With `tangent` or `connected`: how far a joint may turn, in degrees, and still chain
+    /// (0.1 to 30). Default: 2.
+    #[serde(default)]
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub chain_angle_tolerance: Option<f64>,
+    /// With `tangent` or `connected`: how far apart two edge ends may lie, in mm, and still
+    /// join (more than 0, at most 1). Default: only ends the body joins.
+    #[serde(default)]
+    #[schemars(range(max = 1.0))]
+    pub chain_gap_tolerance: Option<f64>,
     /// Chains between pairs of picks, added to the picked edges (at most 1000).
     #[serde(default)]
     #[schemars(length(max = 1000))]
@@ -1380,6 +1413,11 @@ pub struct EdgeChainKeys {
 pub struct FaceChainKeys {
     #[serde(default)]
     pub face_chain_rule: Option<FaceChainRuleParam>,
+    /// With `tangent`: how far two faces may bend, in degrees, and still chain (0.1 to 30).
+    /// Default: 2.
+    #[serde(default)]
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub chain_angle_tolerance: Option<f64>,
     /// Runs of faces between pairs of picks, added to the picked faces (at most 1000).
     #[serde(default)]
     #[schemars(length(max = 1000))]
@@ -1395,6 +1433,16 @@ pub struct PathChainKeys {
     /// With `tangent`: walk through smooth seams and rounds too. Default: false.
     #[serde(default)]
     pub follow_fillet: Option<bool>,
+    /// With `tangent` or `connected`: how far a joint may turn, in degrees, and still chain
+    /// (0.1 to 30). Default: 2.
+    #[serde(default)]
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub chain_angle_tolerance: Option<f64>,
+    /// With `tangent` or `connected`: how far apart two edge ends may lie, in mm, and still
+    /// join (more than 0, at most 1). Default: only ends the body joins.
+    #[serde(default)]
+    #[schemars(range(max = 1.0))]
+    pub chain_gap_tolerance: Option<f64>,
 }
 
 /// Faces or edges, and the size the fillet's `type` needs ([`fillet_size`]).

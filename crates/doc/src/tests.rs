@@ -9462,6 +9462,7 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 direction: Default::default(),
                 tangent_chain: false,
                 face_chain_rule: None,
+                face_chain_options: Default::default(),
                 face_chain_between: Vec::new(),
             },
             Some("Hollow"),
