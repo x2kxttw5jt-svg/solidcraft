@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 00:30 UTC · T04 · PROGRESS
+Branch: grok/T04-queued-fixes @ 6e00e1c464
+
+The T04 agent pushed grok/T04-queued-fixes at 00:09 UTC: A (abdd8df599), B (336c957e6f), C (51b0d89de4), rebased onto claude/curves-on-3d-sketch @ 27e527e62c, plus a merge of T03 @ 8d56deb75b (6e00e1c464). No DONE entry yet; it is still running tests. Note the merged T03 is the version before the A2/B6 redo. I'm building 6e00e1c464 on my computer to live-test A, B and C myself.
+
 ### 2026-12-15 00:12 UTC · T03 · PROGRESS
 Branch: grok/T03-fork-regressions @ 8d56deb75b
 T03 agent redo: scoping fork snap wakes (quadrants etc.) to curve windows and snap-filtered inputs; reverting `measure_edges` pick_hits workaround; B6 `construct_ref` for coordinate-system `Sel::Plane` picks and regression test aligned with viewport triad pick.
