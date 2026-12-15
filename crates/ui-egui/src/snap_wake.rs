@@ -376,7 +376,14 @@ pub fn shown(app: &SolveApp) -> Vec<(Vec3, &SnapPoint)> {
         .points
         .iter()
         .filter(|p| p.body.is_empty() || app.body_drawn(&p.body))
-        .filter(|p| crate::snap_filter::allows(app, crate::snap_filter::key_of(p.kind)))
+        .filter(|p| {
+            let key = crate::snap_filter::key_of(p.kind);
+            match p.kind {
+                // Quadrants and controls exist only on standalone curves and belong in curve windows.
+                SnapKind::Quadrant | SnapKind::Control => crate::snap_filter::active(app) && crate::snap_filter::on(app, key),
+                _ => crate::snap_filter::allows(app, key),
+            }
+        })
         .map(|p| (at(p), p))
         .collect()
 }

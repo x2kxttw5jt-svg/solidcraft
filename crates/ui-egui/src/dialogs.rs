@@ -5391,7 +5391,7 @@ fn point_pattern_inputs() -> Vec<SelInput> {
         SelInput::new("Objects", BODIES, true),
         SelInput::new(
             "Locations",
-            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::FEATURES,
+            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES,
             true,
         ),
     ]
@@ -13594,6 +13594,16 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
             Some((item, snap)) => snap_ref(app, item, snap)?,
             None => json!({"vertex": pt(*point)}),
         },
+        Sel::Plane { name, feature: Some(id) }
+            if app
+                .session
+                .doc
+                .feature(*id)
+                .is_some_and(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. })) =>
+        {
+            let name = app.session.doc.feature(*id).map(|f| f.name.clone()).unwrap_or_else(|| name.clone());
+            json!({"construct_point": name})
+        }
         Sel::Plane { name, feature } => json!({"plane": Sel::pick_key(name, *feature)}),
         Sel::Axis { name, feature } => json!({"axis": Sel::pick_key(name, *feature)}),
         Sel::ConstructionPoint { name, feature } => json!({"construct_point": Sel::pick_key(name, *feature)}),
@@ -13618,16 +13628,6 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
         }
         // A standalone curve: saved by its feature's id, so renaming it keeps what uses it.
         Sel::ModelCurve { name } => json!({"model_curve": name}),
-        Sel::Feature { id } => {
-            let name = app
-                .session
-                .doc
-                .feature(*id)
-                .filter(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. }))
-                .map(|f| f.name.clone())
-                .ok_or_else(|| "pick a construction point or coordinate system".to_string())?;
-            json!({"construct_point": name})
-        }
         _ => return Err("this pick can't be used here".into()),
     })
 }

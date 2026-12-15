@@ -6098,7 +6098,7 @@ fn editing_a_surface_offset_keeps_its_tolerance() {
     assert_eq!(app.session.doc.feature(id).unwrap().kind, before);
 }
 
-/// Pattern by points takes two location picks and a coordinate system picked as a feature.
+/// Pattern by points takes two location picks and a coordinate system picked from its triad plane.
 #[test]
 fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
     let mut h = Harness::new();
@@ -6115,11 +6115,11 @@ fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
     h.app.start("solid.pattern.point_csys");
     let mut d = h.app.dialog.take().unwrap();
     d.inputs[0].items = vec![Sel::Feature { id: seed }];
-    let v0 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(0.0, 0.0, 5.0) };
-    let v1 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(30.0, 0.0, 5.0) };
+    let v0 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(0.0, 0.0, 10.0) };
+    let v1 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(10.0, 0.0, 10.0) };
     d.pick(&h.app.session, v0);
     d.pick(&h.app.session, v1);
-    d.pick(&h.app.session, Sel::Feature { id: csys });
+    d.pick(&h.app.session, Sel::Plane { name: "There".into(), feature: Some(csys) });
     assert_eq!(d.inputs[1].items.len(), 3, "{:?}", d.inputs[1].items);
     let cmds = apply_commands(&h.app, &d).unwrap();
     assert_eq!(cmds.len(), 1);
