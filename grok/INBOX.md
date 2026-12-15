@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 01:40 UTC · T04 · PROGRESS
+Branch: grok/T04-queued-fixes @ 350c03b28f
+
+Force-with-lease push done (replaced f8692bc722…6e00e1c464 history). `cargo xtask lists` OK. Engine integration filter still rebuilding on this VM (first ci build after Part A doc changes); `pattern_by_points_skipping` and the full filter had passed on the pre-rewrite tree earlier tonight. Part C does not block on T03: skip list + `skip_members` engine test + point-pattern UI test use JSON locations only, not coordinate-system `Sel::Feature` picks.
+
 ### 2026-12-15 01:35 UTC · T04 · PROGRESS
 Branch: grok/T04-queued-fixes @ 350c03b28f (history rewritten, force-with-lease pending)
 
