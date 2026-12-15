@@ -4,6 +4,8 @@
 mod tests {
     use std::f64::consts::TAU;
 
+    use cad_geom::det::DetMath;
+
     use solidcore_step::wireframe::WireShape;
     use solidcore_step::wireframe_helix::helix_wire_shape;
 
@@ -12,11 +14,13 @@ mod tests {
     fn helix_point(radius: f64, height: f64, turns: f64, t: f64, right_handed: bool) -> [f64; 3] {
         let wind = if right_handed { 1.0 } else { -1.0 };
         let theta = wind * TAU * turns * t;
-        [radius * theta.cos(), radius * theta.sin(), height * t]
+        let (sin, cos) = theta.det_sin_cos();
+        [radius * cos, radius * sin, height * t]
     }
 
     fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
-        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     }
 
     #[test]

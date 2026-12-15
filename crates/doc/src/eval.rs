@@ -19948,11 +19948,7 @@ fn feature_tools_with_constructor(
             // middle of the profiles. The points are in this feature's component frame, so the
             // model is seen from there: a target in another, moved component where it is shown.
             let n = ss.plane.normal();
-            let along = extent
-                .along
-                .as_ref()
-                .map(|spec| resolve_extrude_along(doc, vals, st, f.component, spec, n))
-                .transpose()?;
+            let along = extent.along.as_ref().map(|spec| resolve_extrude_along(doc, vals, st, f.component, spec, n)).transpose()?;
             let tst = if extent.to.is_some() || extent.from.is_some() || extent.to2.is_some() || extent.to_next {
                 state_in_frame_pinned_to(doc, st, f.component, &extent.picked_placements)?
             } else {
@@ -24760,15 +24756,8 @@ fn source_pattern_transforms(
             let (mut segs, normal) = match path_body {
                 Some(body) => {
                     let start = path_edges.first().map(|p| p.0).unwrap_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN));
-                    let segs = kernel::PathSeg::flattened(&edge_path_segments(
-                        st,
-                        body,
-                        path_edges,
-                        start,
-                        None,
-                        *path_chain_rule,
-                        *path_chain_options,
-                    )?);
+                    let segs =
+                        kernel::PathSeg::flattened(&edge_path_segments(st, body, path_edges, start, None, *path_chain_rule, *path_chain_options)?);
                     let normal = kernel::path_plane_normal(&segs, 1e-6);
                     if *orient && normal.is_none() {
                         return Err(DocError::Invalid("copies turn with the path only along a path in one plane".into()));

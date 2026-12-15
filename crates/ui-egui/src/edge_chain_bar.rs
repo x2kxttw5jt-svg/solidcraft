@@ -431,7 +431,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                                     ui_kit::compact_toggle(
                                         ui,
                                         ui_kit::MOVE_DOWN,
-                                        &solidcraft_ui_text::tr("ui.chain_tolerance_tip"),
+                                        solidcraft_ui_text::tr("ui.chain_tolerance_tip"),
                                         true,
                                         tolerance_open,
                                     )

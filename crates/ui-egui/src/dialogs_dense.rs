@@ -940,10 +940,8 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
     if matches!(d.kind, Kind::Extrude { .. }) {
         if crate::dialogs::invert_profile_sketch(d, &app.session).is_some() {
             let mut invert = false;
-            enter |= render(
-                host,
-                [Field::action("invert_profiles", tr!("dialog.invert_profiles"), true, &mut invert).target("dialog:invert_profiles")],
-            );
+            enter |=
+                render(host, [Field::action("invert_profiles", tr!("dialog.invert_profiles"), true, &mut invert).target("dialog:invert_profiles")]);
             if invert {
                 enter |= crate::dialogs::invert_extrude_profiles(d, &app.session);
             }

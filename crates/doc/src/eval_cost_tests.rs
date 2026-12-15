@@ -2342,10 +2342,10 @@ fn an_extrude_from_a_construction_plane_extrudes_again_when_any_part_moves() {
         extent: serde_json::from_value(extent).unwrap(),
         operation: Operation::NewBody,
         targets: vec![],
-    profile_body: None,
-    profile_edges: vec![],
-    surface: false,
-    profile_region_flip: false,
+        profile_body: None,
+        profile_edges: vec![],
+        surface: false,
+        profile_region_flip: false,
     };
     let extrude = doc.add_feature(kind, None).unwrap();
     let mut model = Model::new();
@@ -12331,10 +12331,10 @@ fn cross_component_thin_extrude_recomputes_and_matches_fresh() {
                     whole_curves: false,
                     outline: false,
                 }),
-            profile_body: None,
-            profile_edges: vec![],
-            surface: false,
-            profile_region_flip: false,
+                profile_body: None,
+                profile_edges: vec![],
+                surface: false,
+                profile_region_flip: false,
             },
             None,
         )

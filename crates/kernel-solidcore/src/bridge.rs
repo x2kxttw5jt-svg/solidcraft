@@ -142,77 +142,74 @@ pub fn connected_chain_of_edges_within(body: &Body, seeds: &[usize], tol: ChainT
     // Edge `e`'s own vertex at the joint of vertex `v`.
     let end_at = |e: usize, v: u32| r.edges.get(e).and_then(|x| x.vertices.iter().copied().find(|&w| joint(w) == joint(v)));
     // Walks from `start_e` out of its vertex `from_v`, keeping to the faces in `keep`.
-    let walk_from = |start_e: usize,
-                     from_v: u32,
-                     keep: &mut std::collections::BTreeSet<u32>,
-                     in_chain: &mut std::collections::BTreeSet<usize>|
-     -> Vec<usize> {
-        let mut out = Vec::new();
-        let mut prev_e = start_e;
-        let mut v = from_v;
-        while let Some(edges) = at_joint.get(&joint(v)) {
-            if edges.iter().any(|&e| e != prev_e && in_chain.contains(&e)) {
-                break; // the chain has closed into a loop, here or from its other leg
-            }
-            let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
-            let across = |c: usize| end_at(c, v) != Some(v);
-            let (e, crossed) = match candidates.as_slice() {
-                [] => break,
-                [only] if !across(*only) => {
-                    let shared: std::collections::BTreeSet<u32> = faces(prev_e).intersection(&faces(*only)).copied().collect();
-                    let narrowed: std::collections::BTreeSet<u32> = keep.intersection(&shared).copied().collect();
-                    if !narrowed.is_empty() {
-                        *keep = narrowed;
-                    }
-                    (*only, false)
+    let walk_from =
+        |start_e: usize, from_v: u32, keep: &mut std::collections::BTreeSet<u32>, in_chain: &mut std::collections::BTreeSet<usize>| -> Vec<usize> {
+            let mut out = Vec::new();
+            let mut prev_e = start_e;
+            let mut v = from_v;
+            while let Some(edges) = at_joint.get(&joint(v)) {
+                if edges.iter().any(|&e| e != prev_e && in_chain.contains(&e)) {
+                    break; // the chain has closed into a loop, here or from its other leg
                 }
-                many => {
-                    let Some(arriving) = crate::blend::leaving(r, prev_e, v).map(|d| d * -1.0) else { break };
-                    // (turn, face it keeps to, edge, leaves the kept faces) for each continuation that
-                    // may be taken: on a kept face, or running straight ahead (across a gap too).
-                    let mut turns: Vec<(f64, u32, usize, bool)> = Vec::new();
-                    for &c in many {
-                        let Some(w) = end_at(c, v) else { continue };
-                        let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
-                        let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
-                        if !turn.is_finite() {
-                            continue;
+                let candidates: Vec<usize> = edges.iter().copied().filter(|&e| e != prev_e && !in_chain.contains(&e)).collect();
+                let across = |c: usize| end_at(c, v) != Some(v);
+                let (e, crossed) = match candidates.as_slice() {
+                    [] => break,
+                    [only] if !across(*only) => {
+                        let shared: std::collections::BTreeSet<u32> = faces(prev_e).intersection(&faces(*only)).copied().collect();
+                        let narrowed: std::collections::BTreeSet<u32> = keep.intersection(&shared).copied().collect();
+                        if !narrowed.is_empty() {
+                            *keep = narrowed;
                         }
-                        let on = faces(prev_e).intersection(&faces(c)).copied().filter(|f| keep.contains(f)).min();
-                        match (on, across(c)) {
-                            (Some(face), false) => turns.push((turn, face, c, false)),
-                            _ if turn <= tol.angle => turns.push((turn, u32::MAX, c, true)),
-                            _ => {}
+                        (*only, false)
+                    }
+                    many => {
+                        let Some(arriving) = crate::blend::leaving(r, prev_e, v).map(|d| d * -1.0) else { break };
+                        // (turn, face it keeps to, edge, leaves the kept faces) for each continuation that
+                        // may be taken: on a kept face, or running straight ahead (across a gap too).
+                        let mut turns: Vec<(f64, u32, usize, bool)> = Vec::new();
+                        for &c in many {
+                            let Some(w) = end_at(c, v) else { continue };
+                            let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
+                            let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
+                            if !turn.is_finite() {
+                                continue;
+                            }
+                            let on = faces(prev_e).intersection(&faces(c)).copied().filter(|f| keep.contains(f)).min();
+                            match (on, across(c)) {
+                                (Some(face), false) => turns.push((turn, face, c, false)),
+                                _ if turn <= tol.angle => turns.push((turn, u32::MAX, c, true)),
+                                _ => {}
+                            }
                         }
+                        // Straight ahead first, if any runs on within the angle; else the least turn.
+                        let straight = turns.iter().any(|t| t.0 <= tol.angle);
+                        let turns: Vec<&(f64, u32, usize, bool)> = turns.iter().filter(|t| !straight || t.0 <= tol.angle).collect();
+                        let Some(least) = turns.iter().map(|t| t.0).min_by(f64::total_cmp) else { break };
+                        let best: Vec<&(f64, u32, usize, bool)> = turns.into_iter().filter(|t| t.0 - least < 1e-6).collect();
+                        let Some(face) = best.iter().map(|t| t.1).min() else { break };
+                        let on_face: Vec<&(f64, u32, usize, bool)> = best.into_iter().filter(|t| t.1 == face).collect();
+                        let &[&(_, _, e, crossed)] = on_face.as_slice() else { break };
+                        if !crossed {
+                            keep.retain(|f| *f == face);
+                        }
+                        (e, crossed)
                     }
-                    // Straight ahead first, if any runs on within the angle; else the least turn.
-                    let straight = turns.iter().any(|t| t.0 <= tol.angle);
-                    let turns: Vec<&(f64, u32, usize, bool)> = turns.iter().filter(|t| !straight || t.0 <= tol.angle).collect();
-                    let Some(least) = turns.iter().map(|t| t.0).min_by(f64::total_cmp) else { break };
-                    let best: Vec<&(f64, u32, usize, bool)> = turns.into_iter().filter(|t| t.0 - least < 1e-6).collect();
-                    let Some(face) = best.iter().map(|t| t.1).min() else { break };
-                    let on_face: Vec<&(f64, u32, usize, bool)> = best.into_iter().filter(|t| t.1 == face).collect();
-                    let &[&(_, _, e, crossed)] = on_face.as_slice() else { break };
-                    if !crossed {
-                        keep.retain(|f| *f == face);
-                    }
-                    (e, crossed)
+                };
+                if !in_chain.insert(e) {
+                    break;
                 }
-            };
-            if !in_chain.insert(e) {
-                break;
+                if crossed {
+                    // Straight on off the kept faces, or across a gap: it keeps to the new edge's.
+                    *keep = faces(e);
+                }
+                out.push(e);
+                prev_e = e;
+                let (Some(edge), Some(at)) = (r.edges.get(e), end_at(e, v)) else { break };
+                v = if edge.vertices[0] == at { edge.vertices[1] } else { edge.vertices[0] };
             }
-            if crossed {
-                // Straight on off the kept faces, or across a gap: it keeps to the new edge's.
-                *keep = faces(e);
-            }
-            out.push(e);
-            prev_e = e;
-            let (Some(edge), Some(at)) = (r.edges.get(e), end_at(e, v)) else { break };
-            v = if edge.vertices[0] == at { edge.vertices[1] } else { edge.vertices[0] };
-        }
-        out
-    };
+            out
+        };
     for &seed in seeds {
         if !in_chain.insert(seed) {
             continue;

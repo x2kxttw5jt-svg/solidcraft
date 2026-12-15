@@ -488,13 +488,7 @@ impl Document {
     fn driven_names(&self) -> impl Iterator<Item = &str> {
         self.features.iter().flat_map(|f| match &f.kind {
             FeatureKind::Sketch { sketch, .. } => sketch.driven_dimension_params().into_iter().map(|n| n.as_str()).collect::<Vec<_>>(),
-            FeatureKind::Measure { .. } => f
-                .param_names
-                .first()
-                .filter(|n| !n.is_empty())
-                .map(|n| n.as_str())
-                .into_iter()
-                .collect::<Vec<_>>(),
+            FeatureKind::Measure { .. } => f.param_names.first().filter(|n| !n.is_empty()).map(|n| n.as_str()).into_iter().collect::<Vec<_>>(),
             _ => Vec::new(),
         })
     }
@@ -2986,24 +2980,21 @@ pub(crate) mod param_rows_tests {
         use crate::construct::GeoRef;
         use crate::measure_feature::MeasureQuantity;
         let mut doc = Document::new("measure units");
-        doc
-            .add_feature(
-                FeatureKind::Box {
-                    corner: ["0".into(), "0".into(), "0".into()],
-                    length: "40".into(),
-                    width: "30".into(),
-                    height: "20".into(),
-                    operation: Operation::NewBody,
-                    centred: false,
-                    turn: None,
-                },
-                None,
-            )
-            .unwrap();
+        doc.add_feature(
+            FeatureKind::Box {
+                corner: ["0".into(), "0".into(), "0".into()],
+                length: "40".into(),
+                width: "30".into(),
+                height: "20".into(),
+                operation: Operation::NewBody,
+                centred: false,
+                turn: None,
+            },
+            None,
+        )
+        .unwrap();
         let mut measure = |name: &str, items: Vec<GeoRef>, quantity: MeasureQuantity| {
-            let id = doc
-                .add_feature(FeatureKind::Measure { items, quantity, between: Default::default(), direction: None }, None)
-                .unwrap();
+            let id = doc.add_feature(FeatureKind::Measure { items, quantity, between: Default::default(), direction: None }, None).unwrap();
             doc.features.iter_mut().find(|f| f.id == id).unwrap().param_names = vec![name.into()];
         };
         // The top face, the gap between two points, and the angle between two faces.
@@ -3030,7 +3021,7 @@ pub(crate) mod param_rows_tests {
         // evaluated model's values, which hold a Measure feature's.
         doc.add_user_param_with("vol", "top * gap", Some("mm³"), None, Some(&live)).unwrap();
         let (vals, errs) = doc.param_values_with(Some(&live));
-        assert!(errs.get("vol").is_none(), "{errs:?}");
+        assert!(!errs.contains_key("vol"), "{errs:?}");
         assert_eq!(vals.get("vol").and_then(|v| v.kind()), Some(Kind::Volume));
         assert_eq!(vals.get("vol").map(|v| v.v), Some(24_000.0));
     }

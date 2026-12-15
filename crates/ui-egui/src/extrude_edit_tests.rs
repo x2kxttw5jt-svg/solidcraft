@@ -2459,11 +2459,8 @@ fn extrude_body_name_is_reachable_inside_the_dialog_at_1000_px_height() {
     h.frames(8);
     let footer = crate::scenario::rect_of("dialog:footer").expect("dialog footer");
     let viewport = crate::scenario::rect_of("dialog:body:viewport").expect("scrolling body");
-    let name = crate::scenario::rect_of("dialog:body_name").expect("Body Name row");
-    h.call(
-        "ui.scroll",
-        json!({"x": viewport.center().x, "y": viewport.center().y, "delta": -100_000.0}),
-    );
+    crate::scenario::rect_of("dialog:body_name").expect("Body Name row");
+    h.call("ui.scroll", json!({"x": viewport.center().x, "y": viewport.center().y, "delta": -100_000.0}));
     h.frames(8);
     let name = crate::scenario::rect_of("dialog:body_name").expect("Body Name row after scroll");
     assert!(viewport.contains_rect(name), "Body Name must sit inside the scroll area");

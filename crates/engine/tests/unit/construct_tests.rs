@@ -3442,7 +3442,6 @@ fn a_coordinate_system_on_an_imported_meshs_corner() {
     assert_eq!(boxes(&s)[0].1, [0, 0, 0, 30000, 20000, 45000]);
 }
 
-
 #[test]
 fn construction_reference_geometry_keeps_scalar_appearance_overrides() {
     let mut s = part();

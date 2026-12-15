@@ -9470,11 +9470,11 @@ mod solid_move_copy_tests;
 mod move_in_sketch_tests;
 
 #[cfg(test)]
-#[path = "extrude_edge_tests.rs"]
-mod extrude_edge_tests;
-#[cfg(test)]
 #[path = "extrude_convention_tests.rs"]
 mod extrude_convention_tests;
+#[cfg(test)]
+#[path = "extrude_edge_tests.rs"]
+mod extrude_edge_tests;
 
 #[cfg(test)]
 #[path = "extrude_along_tests.rs"]

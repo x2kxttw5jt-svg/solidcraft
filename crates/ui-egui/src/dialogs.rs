@@ -2603,6 +2603,7 @@ impl Dialog {
         self.pattern_skip_command().is_some() && self.pattern_skip_selecting && !self.collapsed && !self.awaiting_pick
     }
 
+    #[cfg(test)]
     pub(crate) fn enable_pattern_skip_picking(&mut self) {
         self.pattern_skip_selecting = true;
         self.awaiting_pick = false;

@@ -273,14 +273,20 @@ pub(crate) mod tests {
         let mut doc = Document::new("feature curves");
         let block = doc
             .add_feature(
-                serde_json::from_value(serde_json::json!({"type":"box","corner":["0","0","0"],"length":"20","width":"12","height":"10","operation":"new_body"})).unwrap(),
+                serde_json::from_value(
+                    serde_json::json!({"type":"box","corner":["0","0","0"],"length":"20","width":"12","height":"10","operation":"new_body"}),
+                )
+                .unwrap(),
                 Some("Block"),
             )
             .unwrap();
         doc.feature_mut(block).unwrap().body_names = vec!["Block".into()];
         let cut = doc
             .add_feature(
-                serde_json::from_value(serde_json::json!({"type":"cylinder","base":["10","6","-1"],"axis":[0.0,0.0,1.0],"radius":"3","height":"12","operation":"cut"})).unwrap(),
+                serde_json::from_value(
+                    serde_json::json!({"type":"cylinder","base":["10","6","-1"],"axis":[0.0,0.0,1.0],"radius":"3","height":"12","operation":"cut"}),
+                )
+                .unwrap(),
                 Some("Bore"),
             )
             .unwrap();
@@ -303,7 +309,7 @@ pub(crate) mod tests {
     /// then 10 mm on at the bend, round to the back; 5 mm deep.
     pub(crate) fn kinked_plate(kink: f64) -> solidcraft_kernel::Body {
         use cad_values::{Loop2, Plane, Region2, Vec2};
-        let (s, c) = kink.to_radians().sin_cos();
+        let (s, c) = cad_geom::det::DetMath::det_sin_cos(kink.to_radians());
         let outline =
             [Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(10.0 + 10.0 * c, 10.0 * s), Vec2::new(10.0 + 10.0 * c, 8.0), Vec2::new(0.0, 8.0)];
         solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer: Loop2::polygon(&outline), holes: vec![] }], 0.0, 5.0).unwrap().remove(0)

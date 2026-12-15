@@ -207,19 +207,17 @@ pub(crate) fn instance_skip_rows(app: &SolveApp, dialog: &mut Dialog, host: &mut
     let (slots, members) = dialog.pattern_skipped();
     let slots = slots.to_vec();
     let members = members.to_vec();
-    let rows: Vec<(String, bool)> = cache
-        .markers
-        .iter()
-        .zip(&cache.labels)
-        .map(|(marker, label)| (label.clone(), is_skipped(marker, &slots, &members)))
-        .collect();
+    let rows: Vec<(String, bool)> =
+        cache.markers.iter().zip(&cache.labels).map(|(marker, label)| (label.clone(), is_skipped(marker, &slots, &members))).collect();
     let mut enter = false;
     let mut changes = Vec::new();
     for (i, (label, mut skip)) in rows.into_iter().enumerate() {
         let number = i + 2;
         let before = skip;
         let id = format!("pattern_skip_{number}");
-        enter |= host.show([Field::toggle(&id, &label, &mut skip).enabled(cache.unavailable_members == 0 || skipped_slot(&cache.markers[i], &slots).is_none())]);
+        enter |= host.show([
+            Field::toggle(&id, &label, &mut skip).enabled(cache.unavailable_members == 0 || skipped_slot(&cache.markers[i], &slots).is_none())
+        ]);
         if skip != before {
             changes.push((number, skip));
         }
