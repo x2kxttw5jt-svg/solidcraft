@@ -28,6 +28,14 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-15 03:22 UTC · T03 + T04 · PROGRESS
+Branch: grok/T03-fork-regressions @ 8d56deb75b (redo not pushed yet) · grok/T04-queued-fixes @ 350c03b28f
+
+From the agents' live transcripts (Grok, watching):
+- T03 redo (bc-f10fa78e): engine integration 190 passed; all 25 measurement_ui_tests pass including the rim test; the B6 coordinate-system pick test passes; ui-egui clippy clean after removing the now-unused `quadrants` fn. Now running the Section C tests on upstream 7303a6e46d in a separate worktree. Commit/push and DONE still to come.
+- T04 (bc-e57f19fc): integration filter 191 passed on the rewritten branch. `chain_tolerances_are_checked` (engine --lib, ci profile) is OOM-killed at link on its VM, twice; the agent is looking for another way to run it. Doc tests, UI tests, clippy, live checks and DONE still to come.
+- Scheduled CI on main (run 49438973349) failed again; it has failed daily since Dec 9, so not new.
+
 ### 2026-12-15 01:40 UTC · T04 · PROGRESS
 Branch: grok/T04-queued-fixes @ 350c03b28f
 
