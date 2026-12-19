@@ -940,13 +940,14 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
     if matches!(d.kind, Kind::Extrude { .. }) {
         if crate::dialogs::invert_profile_sketch(d, &app.session).is_some() {
             let mut invert = false;
-            enter |=
-                render(host, [Field::action("invert_profiles", tr!("dialog.invert_profiles"), true, &mut invert).target("dialog:invert_profiles")]);
+            let invert_row =
+                Field::labeled_action("invert_profiles", tr!("ui.extrude_regions_row"), tr!("dialog.invert_profiles"), true, &mut invert);
+            enter |= render(host, [invert_row.target("dialog:invert_profiles")]);
             if invert {
                 enter |= crate::dialogs::invert_extrude_profiles(d, &app.session);
             }
         }
-        crate::command_sketch::offer_row(app, d, host);
+        crate::command_sketch::offer_labeled_row(app, d, host, Some(tr!("ui.extrude_sketch_row")));
     }
     match &mut d.kind {
         Kind::Appearance(k) => enter |= crate::dialogs_appearance::rows(app, host, k, &mut d.inputs, &mut d.mode_drafts),
@@ -2117,6 +2118,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             extra_options(host, "feature_options", &mut d.extra, &[("Flip direction", "flip")]);
             pattern_skip_group(app, d, host);
         }
+        Kind::PointPattern { .. } => pattern_skip_group(app, d, host),
         Kind::ScaleInk { factor, .. } => {
             enter |= render(host, [Field::positive("scale_factor", "Scale factor", factor, "")]);
             if let Err(message) = ink_scale_factor(app, factor) {

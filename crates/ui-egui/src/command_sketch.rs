@@ -65,12 +65,21 @@ pub fn plane_starts_sketch(d: &Dialog) -> bool {
 
 /// The New Sketch button, under the dialog's selection inputs.
 pub fn offer_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
+    offer_labeled_row(app, d, host, None);
+}
+
+/// [`offer_row`] on a labelled row, as Extrude shows it among its other inputs.
+pub fn offer_labeled_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody, row_label: Option<&str>) {
     if profile_input(d).is_none() || app.applying.is_some() {
         return;
     }
     let label = solidcraft_ui_text::tr_label("New Sketch");
     let mut create = false;
-    render(host, [Field::action("new_sketch", label, true, &mut create).with_help(tr!("dialog.new_sketch_hint")).target("dialog:new_sketch")]);
+    let button = match row_label {
+        Some(row) => Field::labeled_action("new_sketch", row, label, true, &mut create),
+        None => Field::action("new_sketch", label, true, &mut create),
+    };
+    render(host, [button.with_help(tr!("dialog.new_sketch_hint")).target("dialog:new_sketch")]);
     d.new_sketch |= create;
 }
 

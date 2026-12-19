@@ -3147,6 +3147,22 @@ fn pattern_by_points_skipping_the_middle_instance_of_three_yields_two_bodies() {
     assert_eq!(s.world_state().unwrap().bodies.len(), 2, "skipping instance 2 of 3 leaves two copies");
 }
 
+/// Pattern on Points offers one pickable marker per copy, so its skip list can name them. The
+/// original, at the first location, has none, as in the other patterns.
+#[test]
+fn pattern_by_points_offers_a_marker_for_each_copy() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"}));
+    let p = json!({
+        "features": ["Seed"],
+        "locations": [{"point": [0, 0, 0]}, {"point": [30, 0, 0]}, {"point": [60, 0, 0]}],
+        "orientation": "keep_original"
+    });
+    let markers = s.pattern_markers("solid.pattern.point_csys", &p).unwrap();
+    let centres: Vec<[f64; 3]> = markers.iter().map(|m| [m.positions[0].x, m.positions[0].y, m.positions[0].z]).collect();
+    assert_eq!(centres, [[35.0, 5.0, 5.0], [65.0, 5.0, 5.0]], "one marker per copy: {markers:?}");
+}
+
 #[test]
 fn pattern_by_points_copies_with_translation() {
     let mut s = Session::default();

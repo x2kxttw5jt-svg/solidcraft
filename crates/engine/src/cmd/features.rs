@@ -5519,7 +5519,7 @@ fn keep_path_pattern_placement(previous: &FeatureKind, pattern: &mut solidcraft_
 }
 
 impl Session {
-    /// Copy centers for the rectangular, circular and path pattern forms, in world coordinates.
+    /// Copy centers for the rectangular, circular, path and point pattern forms, in world coordinates.
     /// Include skipped copies so a second click can restore them. The original has no marker.
     pub fn pattern_markers(&self, command: &str, p: &Value) -> Result<Vec<solidcraft_doc::PatternMarker>> {
         self.pattern_marker_info(command, p).map(|info| info.markers)
@@ -5536,6 +5536,7 @@ impl Session {
             RECTANGULAR_PATTERN => rectangular_pattern_input(self, p)?,
             CIRCULAR_PATTERN => circular_pattern_input(self, p)?,
             PATH_PATTERN => path_pattern_input(self, p)?,
+            POINT_CSYS_PATTERN => point_csys_pattern_input(self, p)?,
             _ => return Err(bad(command, "this command has no selectable pattern copies")),
         };
         if features.is_empty() && bodies.is_empty() {

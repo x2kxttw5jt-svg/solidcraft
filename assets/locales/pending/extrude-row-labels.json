@@ -1,0 +1,34 @@
+{
+  "ar": {
+    "ui.extrude_regions_row": "المناطق",
+    "ui.extrude_sketch_row": "رسم تخطيطي"
+  },
+  "de": {
+    "ui.extrude_regions_row": "Bereiche",
+    "ui.extrude_sketch_row": "Skizze"
+  },
+  "en": {
+    "ui.extrude_regions_row": "Regions",
+    "ui.extrude_sketch_row": "Sketch"
+  },
+  "he": {
+    "ui.extrude_regions_row": "אזורים",
+    "ui.extrude_sketch_row": "סקיצה"
+  },
+  "ja": {
+    "ui.extrude_regions_row": "領域",
+    "ui.extrude_sketch_row": "スケッチ"
+  },
+  "ko": {
+    "ui.extrude_regions_row": "영역",
+    "ui.extrude_sketch_row": "스케치"
+  },
+  "vi": {
+    "ui.extrude_regions_row": "Vùng",
+    "ui.extrude_sketch_row": "Phác thảo"
+  },
+  "zh": {
+    "ui.extrude_regions_row": "区域",
+    "ui.extrude_sketch_row": "草图"
+  }
+}
