@@ -936,8 +936,9 @@ pub fn folder_items(app: &SolveApp, component: u64, folder: &str, scope: &str) -
     if folder == "annotations" {
         return crate::model_annotations::folder_items(app, component);
     }
-    if folder == "origin" {
-        return vec![Item::action("ui.folderVisible", "Show/Hide", "eye").key("V").with(json!({"key":format!("{scope}/origin")}))];
+    // The Origin folder of the design, a placement or a coordinate system (`cs:<feature id>`).
+    if folder == "origin" || folder.starts_with("cs:") {
+        return vec![Item::action("ui.folderVisible", "Show/Hide", "eye").key("V").with(json!({"key":format!("{scope}/{folder}")}))];
     }
     let sel: Vec<String> = selected_keys(app, component, folder);
     let all = entries(app, component, folder);
@@ -2846,7 +2847,7 @@ fn occurrence_rows_inner(
         if let Some(joint) = crate::dialogs_assembly::assembly_joints(app, rows, path, placement.component, key, depth + 1) {
             acts.hover_joint = Some(joint);
         }
-        origin_rows_at(app, rows, depth + 1, acts, path);
+        origin_rows_at(app, rows, depth + 1, acts, OriginOf::Placement(path));
     }
     for (slot, folder) in placement.folders.iter_mut().zip(FOLDERS) {
         if render && folder != "bodies" {
@@ -2960,32 +2961,78 @@ fn origin_things() -> [(&'static str, &'static str, Option<Thing>); 7] {
     ]
 }
 
-/// The Origin folder's rows for a placement, as the Browser lists them: the O point, the
-/// X/Y/Z axes and the XY/XZ/YZ planes at the placement's own origin, each with its own eye
-/// and selection reuse. The design's own Origin is the `id == 0` case and keeps its bare
-/// names (#7313).
-fn origin_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &mut Actions) {
-    origin_rows_at(app, rows, depth, acts, &[]);
+/// Whose seven items an Origin folder lists: the design's, a component placement's, or a
+/// coordinate system's. One folder, the same rows, eyes and picks for all three.
+#[derive(Clone, Copy)]
+enum OriginOf<'a> {
+    Design,
+    Placement(&'a [u64]),
+    /// Coordinate system `feature`, seen through placement `path` (empty for the design's own).
+    Frame {
+        path: &'a [u64],
+        feature: u64,
+    },
 }
 
-/// The Origin rows of one component placement, under its row: [`origin_rows`] keyed by the
-/// complete occurrence path, so repeated and nested placements each get their own folder
-fn origin_rows_at(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &mut Actions, path: &[u64]) {
+impl OriginOf<'_> {
+    /// The placement the folder hangs on (empty for the design's).
+    fn path(&self) -> &[u64] {
+        match self {
+            OriginOf::Design => &[],
+            OriginOf::Placement(path) | OriginOf::Frame { path, .. } => path,
+        }
+    }
+
+    /// The folder's tree key: `origin` for the design's, else the key the engine shows and hides.
+    fn folder(&self) -> String {
+        match self {
+            OriginOf::Design => "origin".into(),
+            OriginOf::Placement(path) => solidcraft_engine::origins::folder(path),
+            OriginOf::Frame { path, feature } => solidcraft_engine::origins::frame_folder(path, *feature),
+        }
+    }
+
+    /// The Browser key of one of its items (`O`, `X`, `XY`…): bare for the design's own.
+    fn item(&self, item: &str) -> String {
+        match self {
+            OriginOf::Design => item.into(),
+            OriginOf::Placement(path) => solidcraft_engine::origins::key(path, item),
+            OriginOf::Frame { path, feature } => match solidcraft_engine::doc::construct::DatumItem::parse(item) {
+                Some(item) => solidcraft_engine::doc::construct::DatumRef::frame(path.to_vec(), *feature, item).key(),
+                None => item.into(),
+            },
+        }
+    }
+}
+
+/// The Origin folder's rows of the design, as the Browser lists them: the O point, the X/Y/Z
+/// axes and the XY/XZ/YZ planes, each with its own eye and selection reuse. A placement's and a
+/// coordinate system's are the same rows ([`origin_rows_at`]); the design's own keeps its bare
+/// names (#7313).
+fn origin_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &mut Actions) {
+    origin_rows_at(app, rows, depth, acts, OriginOf::Design);
+}
+
+/// The Origin rows of one component placement or coordinate system, under its row:
+/// [`origin_rows`] keyed by the complete occurrence path, so repeated and nested placements each
+/// get their own folder.
+fn origin_rows_at(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &mut Actions, of: OriginOf<'_>) {
     // A search never looks at the Origin rows, the design's or a placement's, so it lists none of them.
     if app.tree.search.on() {
         return;
     }
-    let component = !path.is_empty();
-    let folder = solidcraft_engine::origins::folder(path);
-    let key = if component { folder.as_str() } else { "origin" };
+    let path = of.path();
+    let component = !matches!(of, OriginOf::Design);
+    let folder = of.folder();
+    let key = folder.as_str();
     let shown = if component { !app.session.folder_hidden(key) } else { app.origin_shown() };
-    let faded = !shown || (component && !app.session.occurrence_visible(path));
+    let faded = !shown || (!path.is_empty() && !app.session.occurrence_visible(path));
     let open = is_open(app, key, false);
     let lit = |thing: &Option<Thing>| thing.as_ref().map_or((false, false), |t| acts.lit.thing(t));
     let items: Vec<_> = origin_things()
         .into_iter()
         .map(|(k, icon, thing)| {
-            let name = if component { solidcraft_engine::origins::key(path, k) } else { k.into() };
+            let name = of.item(k);
             let thing = if component {
                 Some(match icon {
                     "plane" => Thing::Plane(name.clone()),
@@ -3031,14 +3078,18 @@ fn origin_rows_at(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &
         }
     }
     if let Some(p) = r.secondary {
-        let target = if component {
-            Target::Folder {
+        let target = match of {
+            OriginOf::Design => Target::Origin,
+            OriginOf::Placement(_) => Target::Folder {
                 component: app.session.occurrence_placement(path).map_or(0, |p| p.component),
                 folder: "origin".into(),
                 scope: solidcraft_engine::Session::folder_scope(path),
-            }
-        } else {
-            Target::Origin
+            },
+            OriginOf::Frame { feature, .. } => Target::Folder {
+                component: app.session.doc.feature(feature).map_or(0, |f| f.component),
+                folder: format!("cs:{feature}"),
+                scope: solidcraft_engine::Session::folder_scope(path),
+            },
         };
         acts.menu = Some((p, target));
     }
@@ -4456,7 +4507,14 @@ fn entry_row(
         && matches!(e.sel, Some(Sel::Body { .. })))
     .then(|| format!("{}/features", e.row_key));
     let built_open = built_key.as_deref().is_some_and(|key| is_open(app, key, false));
-    if !rows.next_visible() && !patterns_open && !revealed && !built_open {
+    // A coordinate system row folds open on its own Origin folder: its point, axes and planes.
+    let frame_key = (folder == "construction" && unsearched && !crate::render_workspace::active(app))
+        .then(|| e.key.parse::<u64>().ok())
+        .flatten()
+        .filter(|id| app.session.doc.feature(*id).is_some_and(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. })))
+        .map(|id| (id, format!("{}/origin", e.row_key)));
+    let frame_open = frame_key.as_ref().is_some_and(|(_, key)| is_open(app, key, false));
+    if !rows.next_visible() && !patterns_open && !revealed && !built_open && !frame_open {
         rows.skip(node_id(&e.row_key), Selectable::Yes(0));
         return;
     }
@@ -4522,7 +4580,7 @@ fn entry_row(
         },
         Row {
             depth,
-            fold: pattern_key.map(|_| patterns_open).or(built_key.as_ref().map(|_| built_open)),
+            fold: pattern_key.map(|_| patterns_open).or(built_key.as_ref().map(|_| built_open)).or(frame_key.as_ref().map(|_| frame_open)),
             eye: Some(visible),
             icon: e.icon,
             kind_tip: e.tip,
@@ -4567,6 +4625,10 @@ fn entry_row(
         toggle(app, key, start_open);
     } else if r.fold
         && let Some(key) = &built_key
+    {
+        toggle(app, key, false);
+    } else if r.fold
+        && let Some((_, key)) = &frame_key
     {
         toggle(app, key, false);
     }
@@ -4702,6 +4764,9 @@ fn entry_row(
         crate::sketch_pattern_tree::browser_rows(app, rows, *id, depth + 1, path.map(|path| (comp, path)), dim);
         crate::sketch_link_tree::browser_rows(app, rows, *id, depth + 1, dim);
         crate::sketch_group_tree::browser_rows(app, rows, *id, depth + 1, path.map(|path| (comp, path)), dim);
+    }
+    if frame_open && let Some((feature, _)) = frame_key {
+        origin_rows_at(app, rows, depth + 1, acts, OriginOf::Frame { path: path.unwrap_or_default(), feature });
     }
     if built_open && built_key.is_some() {
         features::body_rows(app, rows, acts, comp, path.unwrap_or_default(), &e.row_key, &built, depth + 1);

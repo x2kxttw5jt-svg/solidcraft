@@ -5677,8 +5677,12 @@ pub(crate) fn component_origin_label(s: &Session, names: crate::prefs::OriginPla
         return None;
     }
     let (path, item) = solidcraft_engine::origins::item(name)?;
-    let placement =
-        path.iter().filter_map(|id| s.doc.occurrences.iter().find(|o| o.id == *id).map(|o| o.name.as_str())).collect::<Vec<_>>().join(" / ");
+    let mut placement = path.iter().filter_map(|id| s.doc.occurrences.iter().find(|o| o.id == *id).map(|o| o.name.as_str())).collect::<Vec<_>>();
+    // A coordinate system's item names the coordinate system after its placement.
+    if let Some((_, feature)) = solidcraft_engine::origins::frame_of_item(name) {
+        placement.extend(s.doc.feature(feature).map(|f| f.name.as_str()));
+    }
+    let placement = placement.join(" / ");
     Some(tr!("dialog.component_origin", placement = &placement, item = names.label(item)))
 }
 
@@ -9583,7 +9587,9 @@ fn shown_origin_plane(app: &SolveApp, name: &str) -> Option<Value> {
 fn shown_origin_plane_for(app: &SolveApp, name: &str, component: u64) -> Option<Value> {
     // A construction feature named exactly like a datum item keeps its precedence, the order every
     // other resolver pins: the datum branch only runs when no feature carries the name.
+    // A coordinate system's plane is its own, whatever the active component's placement.
     if app.session.doc.find_feature(name).is_none()
+        && solidcraft_engine::origins::frame_of_item(name).is_none()
         && let Some((path, item)) = solidcraft_engine::origins::item(name)
     {
         let target = if component == app.session.active_component {

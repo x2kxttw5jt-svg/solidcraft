@@ -7353,6 +7353,11 @@ pub struct Visibility {
     /// Component Origin folders explicitly shown, by complete occurrence path. Hidden by default.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shown_component_origins: Vec<Vec<u64>>,
+    /// Coordinate systems whose own Origin folder (its point, axes and planes) is shown, as
+    /// `(placement path, coordinate system feature id)`: the design's own have an empty path.
+    /// Hidden by default, as a component's is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shown_frames: Vec<(Vec<u64>, u64)>,
     /// Finished sketches whose closed profiles are not shaded, by feature id.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_profiles: Vec<u64>,
@@ -7423,6 +7428,7 @@ impl Visibility {
             && self.hidden_joints.is_empty()
             && self.origin_hidden.is_none()
             && self.shown_component_origins.is_empty()
+            && self.shown_frames.is_empty()
             && self.hidden_profiles.is_empty()
             && self.shown_dimensions.is_empty()
             && self.locked_bodies.is_empty()

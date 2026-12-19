@@ -310,7 +310,12 @@ fn keys(p: &Value, k: &str, cmd: &str) -> Result<Vec<String>> {
     let v = v.ok_or_else(|| bad(cmd, format!("`{k}` must be a list of item keys")))?;
     // Past the 256-character cap only the datum keys go through, each bounded by its own parser:
     // an item's `o:<ids>/origin/<item>`, a folder's `o:<ids>/origin` - deep placements need them.
-    let past_cap = |x: &String| x.chars().count() > 256 && crate::origins::item(x).is_none() && crate::origins::folder_path(x).is_none();
+    let past_cap = |x: &String| {
+        x.chars().count() > 256
+            && crate::origins::item(x).is_none()
+            && crate::origins::folder_path(x).is_none()
+            && crate::origins::frame_folder_path(x).is_none()
+    };
     if v.len() > 10_000 || v.iter().any(|x| x.is_empty() || past_cap(x)) {
         return Err(bad(cmd, format!("`{k}` has bad keys")));
     }
@@ -747,7 +752,7 @@ pub(crate) const ANNOTATION_KINDS: [&str; 5] = ["dimensions", "frames", "datums"
 /// `/bodies`, `/sketches`, `/construction`, `/joints`, `/canvases`, `/origin` or `/g<group id>`; or `c<id>/annotations`,
 /// and one kind in it: `c<id>/annotations/dimensions`, `/frames`, `/datums` or `/notes`.
 pub(crate) fn tree_folder_key(k: &str) -> bool {
-    if crate::origins::folder_path(k).is_some() {
+    if crate::origins::folder_path(k).is_some() || crate::origins::frame_folder_path(k).is_some() {
         return true;
     }
     // A component's Annotations folder (RFC 0025) belongs to the component, wherever it is placed;
@@ -1046,14 +1051,33 @@ fn visibility(s: &mut Session, p: &Value) -> Result<Value> {
         for path in keys.iter().filter_map(|key| crate::origins::folder_path(key)) {
             s.occurrence_placement(&path).map_err(|e| bad(cmd, e.to_string()))?;
         }
+        // A coordinate system's Origin folder needs the coordinate system, in that placement.
+        for (path, feature) in keys.iter().filter_map(|key| crate::origins::frame_folder_path(key)) {
+            if !path.is_empty() {
+                s.occurrence_placement(&path).map_err(|e| bad(cmd, e.to_string()))?;
+            }
+            if !s.doc.feature(feature).is_some_and(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. })) {
+                return Err(bad(cmd, format!("no coordinate system {feature}")));
+            }
+        }
         if visible {
             let mut shown: BTreeSet<_> = s.visibility.shown_component_origins.iter().cloned().collect();
             shown.extend(keys.iter().filter_map(|key| crate::origins::folder_path(key)));
-            if shown.len() > crate::origins::MAX_SHOWN {
+            let mut frames: BTreeSet<_> = s.visibility.shown_frames.iter().cloned().collect();
+            frames.extend(keys.iter().filter_map(|key| crate::origins::frame_folder_path(key)));
+            if shown.len() + frames.len() > crate::origins::MAX_SHOWN {
                 return Err(bad(cmd, "at most 10000 component origins can be shown at once"));
             }
         }
         for k in &keys {
+            if let Some(frame) = crate::origins::frame_folder_path(k) {
+                if !visible {
+                    s.visibility.shown_frames.retain(|f| *f != frame);
+                } else if !s.visibility.shown_frames.contains(&frame) {
+                    s.visibility.shown_frames.push(frame);
+                }
+                continue;
+            }
             if let Some(path) = crate::origins::folder_path(k) {
                 if visible {
                     if !s.visibility.shown_component_origins.contains(&path) {

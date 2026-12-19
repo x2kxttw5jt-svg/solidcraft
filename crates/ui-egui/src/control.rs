@@ -1776,6 +1776,7 @@ fn same_visibility(a: &solidcraft_engine::Visibility, b: &solidcraft_engine::Vis
             && same_items(&a.shown_sketches, &b.shown_sketches)
             && same_items(&a.hidden_joints, &b.hidden_joints)
             && same_items(&a.shown_component_origins, &b.shown_component_origins)
+            && same_items(&a.shown_frames, &b.shown_frames)
             && same_items(&a.hidden_profiles, &b.hidden_profiles)
             && same_items(&a.shown_dimensions, &b.shown_dimensions)
             && same_items(&a.locked_bodies, &b.locked_bodies)

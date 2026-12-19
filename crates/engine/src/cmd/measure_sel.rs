@@ -624,7 +624,9 @@ pub(super) fn plane_named(s: &Session, name: &str, feature: Option<u64>) -> Opti
         _ => crate::view::construction_planes(s)
             .into_iter()
             .find(|(f, n, _)| feature.map_or(n == name, |id| *f == id))
-            .map(|(_, _, p)| (p.origin, p.x.cross(p.y))),
+            .map(|(_, _, p)| (p.origin, p.x.cross(p.y)))
+            // A placement's or a coordinate system's plane, by its datum key (`cs:17/XY`).
+            .or_else(|| feature.is_none().then(|| s.origin_plane(name)).flatten().map(|p| (p.origin, p.x.cross(p.y)))),
     }
 }
 
@@ -645,7 +647,12 @@ pub(super) fn axis_named(s: &Session, name: &str, feature: Option<u64>) -> Optio
         ("X", None) => Some((Vec3::ZERO, Vec3::X)),
         ("Y", None) => Some((Vec3::ZERO, Vec3::Y)),
         ("Z", None) => Some((Vec3::ZERO, Vec3::Z)),
-        _ => crate::view::construction_axes(s).into_iter().find(|(_, n, _, _)| n == name).map(|(_, _, origin, dir)| (origin, dir)),
+        _ => crate::view::construction_axes(s)
+            .into_iter()
+            .find(|(_, n, _, _)| n == name)
+            .map(|(_, _, origin, dir)| (origin, dir))
+            // A placement's or a coordinate system's axis, by its datum key (`cs:17/X`).
+            .or_else(|| s.origin_axis(name)),
     }
 }
 

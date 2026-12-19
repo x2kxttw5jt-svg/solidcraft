@@ -3035,6 +3035,110 @@ fn a_sketch_on_a_coordinate_system_plane_survives_rename_and_reopen() {
     }
 }
 
+/// The key of one of a coordinate system's seven items (`cs:17/XY`).
+fn csys_item(s: &Session, name: &str, item: &str) -> String {
+    let id = s.doc.find_feature(name).unwrap_or_else(|| panic!("no coordinate system {name}")).id;
+    format!("cs:{id}/{item}")
+}
+
+/// A new coordinate system has its seven items, all hidden. Showing its Origin folder shows them
+/// and hiding some by themselves leaves the rest; what is shown is kept by save and open, and the
+/// items follow the coordinate system when it moves.
+#[test]
+fn a_coordinate_systems_items_are_hidden_listed_shown_and_saved_like_the_origins() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [100, 0, 0], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Side"}));
+    let id = s.doc.find_feature("Side").unwrap().id;
+    let items = crate::origins::ITEMS.map(|item| csys_item(&s, "Side", item));
+    assert_eq!(items.len(), 7);
+    for key in &items {
+        assert!(!s.construction_visible(key), "{key} starts hidden");
+        assert!(s.origin_geometry(key).is_some(), "{key} resolves while hidden, for what saves it");
+    }
+    assert!(s.shown_component_origins().is_empty());
+    assert!(s.folder_hidden(&crate::origins::frame_folder(&[], id)));
+    // Its folder's eye shows all seven.
+    let folder = crate::origins::frame_folder(&[], id);
+    run(&mut s, "browser.visibility", json!({"tree_folders": [&folder], "visible": true}));
+    assert!(!s.folder_hidden(&folder));
+    assert_eq!(s.shown_component_origins().len(), 7);
+    assert!(items.iter().all(|key| s.construction_visible(key)));
+    // An item's own eye hides it alone; leave only the XY plane.
+    let others: Vec<&String> = items.iter().filter(|k| !k.ends_with("/XY")).collect();
+    run(&mut s, "browser.visibility", json!({"items": others, "visible": false}));
+    let shown = s.shown_component_origins();
+    assert_eq!(shown.len(), 1);
+    let (name, geom) = &shown[0];
+    assert_eq!(name, &items[4]);
+    // Its XY is the frame's: through (100, 0, 0), square to world X.
+    let solidcraft_doc::construct::ConstructGeom::Plane(plane) = geom else { panic!("{geom:?}") };
+    assert!(near(plane.origin, Vec3::new(100.0, 0.0, 0.0)) && parallel(plane.normal(), Vec3::X), "{plane:?}");
+    // It follows the coordinate system when its inputs change.
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": "Side", "command": "construct.coordinate_system", "params": {"origin": [150, 20, 0], "z": [0, 1, 0], "x": [1, 0, 0]}}),
+    );
+    let solidcraft_doc::construct::ConstructGeom::Plane(plane) = &s.shown_component_origins()[0].1 else { panic!() };
+    assert!(near(plane.origin, Vec3::new(150.0, 20.0, 0.0)) && parallel(plane.normal(), Vec3::Y), "{plane:?}");
+    // Save, open: the one shown item is still the only one, in its new place.
+    let dir = std::env::temp_dir().join(format!("solidcraft-cs-items-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cs.solidcraft").to_string_lossy().to_string();
+    run(&mut s, "file.save_as", json!({"path": path}));
+    let mut opened = Session::default();
+    run(&mut opened, "doc.open", json!({"path": path}));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(opened.visibility.shown_frames, vec![(Vec::new(), id)]);
+    let reopened = opened.shown_component_origins();
+    assert_eq!(reopened.len(), 1, "{reopened:?}");
+    assert_eq!(reopened[0].0, items[4]);
+    // A coordinate system that is not there, or a feature that is not one, is refused whole.
+    let before = s.visibility.clone();
+    let wrong = [crate::origins::frame_folder(&[], 9999), crate::origins::frame_folder(&[], s.doc.find_feature("Cyl").map_or(1, |f| f.id))];
+    for key in wrong {
+        assert!(s.execute("browser.visibility", &json!({"tree_folders": [key], "visible": true})).is_err());
+    }
+    assert_eq!(s.visibility, before);
+    // Hiding its folder again hides them all.
+    run(&mut s, "browser.visibility", json!({"tree_folders": [&folder], "visible": false}));
+    assert!(s.shown_component_origins().is_empty() && s.visibility.shown_frames.is_empty());
+}
+
+/// A sketch started on a coordinate system's XY plane, picked as its item key, follows the
+/// coordinate system when it is moved; so do a mirror in its plane and a pattern about its axis.
+#[test]
+fn a_sketch_on_a_coordinate_systems_xy_plane_follows_it_when_moved() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [100, 0, 0], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Side"}));
+    let (xy, yz, z) = (csys_item(&s, "Side", "XY"), csys_item(&s, "Side", "YZ"), csys_item(&s, "Side", "Z"));
+    run(&mut s, "sketch.create", json!({"plane": xy}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [10, 5]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 3, "body_name": "Tab"}));
+    let tab = |s: &Session| boxes(s).into_iter().find(|b| b.0 == "Tab").unwrap().1;
+    assert_eq!(tab(&s), [100000, 0, 0, 103000, 10000, 5000]);
+    // A mirror in the frame's YZ plane (world XZ at y = 0 here) and a ring about its Z (world X).
+    run(&mut s, "solid.mirror", json!({"bodies": ["Cyl"], "plane": yz}));
+    run(&mut s, "solid.pattern.circular", json!({"bodies": ["Ball"], "axis": z, "count": 2}));
+    let before = boxes(&s);
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": "Side", "command": "construct.coordinate_system", "params": {"origin": [150, 20, 0], "z": [1, 0, 0], "x": [0, 1, 0]}}),
+    );
+    assert_eq!(tab(&s), [150000, 20000, 0, 153000, 30000, 5000], "the sketch follows the coordinate system");
+    assert_ne!(boxes(&s), before, "the mirror and the ring follow it too");
+    // The same plane, axis and point by name, as a form names them.
+    for item in ["XY", "XZ", "YZ"] {
+        assert!(s.origin_plane(&csys_item(&s, "Side", item)).is_some(), "{item}");
+    }
+    for item in ["X", "Y", "Z"] {
+        assert!(s.origin_axis(&csys_item(&s, "Side", item)).is_some(), "{item}");
+    }
+    assert!(near(s.origin_point(&csys_item(&s, "Side", "O")).unwrap(), Vec3::new(150.0, 20.0, 0.0)));
+}
+
 /// Two parts joined rigidly by their coordinate systems: the second part's frame lands on the
 /// first's, origin, X and Z alike, whichever way each was built.
 #[test]

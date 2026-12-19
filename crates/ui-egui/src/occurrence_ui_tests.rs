@@ -148,6 +148,52 @@ fn component_origin_plane_can_start_a_sketch_after_the_component_moves() {
     assert!(plane.normal().dot(Vec3::Y).abs() > 1. - 1e-8);
 }
 
+/// A coordinate system lists its own Origin folder under its row, like a component's: its seven
+/// items start hidden, its eye shows them in the view and in the pick lists, and a sketch started
+/// on its XY plane follows it when it is moved.
+#[test]
+fn a_coordinate_system_lists_its_origin_items_hidden_and_a_sketch_on_its_plane_follows_it() {
+    use cad_values::Vec3;
+    use solidcraft_engine::geom::prelude::*;
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
+    h.app.run("construct.coordinate_system", json!({"origin": [100, 0, 0], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Side"})).unwrap();
+    let id = h.app.session.doc.find_feature("Side").unwrap().id;
+    let folder = solidcraft_engine::origins::frame_folder(&[], id);
+    let key = |item: &str| format!("cs:{id}/{item}");
+    h.frames(3);
+    h.step(&json!({"click":{"handle":format!("fold:p:{id}")}})).unwrap();
+    h.step(&json!({"click":{"handle":format!("fold:{folder}")}})).unwrap();
+    for item in ["O", "X", "Y", "Z", "XY", "XZ", "YZ"] {
+        assert!(crate::scenario::handle_at(&format!("row:{}", key(item))).is_some(), "missing coordinate system item {item}");
+        assert!(!h.app.session.construction_visible(&key(item)), "{item} starts hidden");
+    }
+    assert!(crate::viewport::construction_quads(&h.app).iter().all(|(n, _, _)| !n.starts_with("cs:")), "hidden: not drawn or picked");
+    assert!(h.app.session.visibility.shown_frames.is_empty());
+    // Its folder's eye shows the items, as a part's Origin eye does.
+    h.step(&json!({"click":{"handle":format!("eye:{folder}")}})).unwrap();
+    assert_eq!(h.app.session.visibility.shown_frames, vec![(Vec::new(), id)]);
+    assert_eq!(crate::viewport::construction_quads(&h.app).iter().filter(|(n, _, _)| n.starts_with("cs:")).count(), 3);
+    assert_eq!(crate::viewport::construction_axis_segments(&h.app).iter().filter(|(n, _, _)| n.starts_with("cs:")).count(), 3);
+    assert!(crate::viewport::construction_points(&h.app).iter().any(|(n, _)| *n == key("O")));
+    // Create Sketch takes its XY plane from its Browser row.
+    h.app.start("sketch.create");
+    h.frames(2);
+    h.step(&json!({"click":{"handle":format!("row:{}", key("XY"))}})).unwrap();
+    let sketch = h.app.session.active_sketch.expect("the coordinate system's plane starts the sketch");
+    let plane_at = |h: &Harness| h.app.session.world_state().unwrap().sketch(sketch).unwrap().plane;
+    let plane = plane_at(&h);
+    assert!(plane.origin.dist(Vec3::new(100., 0., 0.)) < 1e-8 && plane.normal().dot(Vec3::X).abs() > 1. - 1e-8, "{plane:?}");
+    // Moving the coordinate system carries the sketch with it.
+    h.app
+        .run(
+            "timeline.redefine",
+            json!({"feature": "Side", "command": "construct.coordinate_system", "params": {"origin": [150, 20, 0], "z": [1, 0, 0], "x": [0, 1, 0]}}),
+        )
+        .unwrap();
+    assert!(plane_at(&h).origin.dist(Vec3::new(150., 20., 0.)) < 1e-8, "{:?}", plane_at(&h));
+}
+
 /// Opening a sketch must not bring a disabled component's origin back: the pick lists follow the
 /// browser's eyes (the design Origin's #2581 pick-time reveal never extends to component
 /// origins), and the sketch-plane preview refuses a disabled folder's plane while taking a

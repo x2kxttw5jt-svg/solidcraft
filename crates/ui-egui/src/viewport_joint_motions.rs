@@ -298,7 +298,13 @@ impl DragMotions {
         };
         let s = &app.session;
         // So is a moving part's shown Origin: drawn where its placement is.
-        let origin_moves = s.visibility.shown_component_origins.iter().any(|path| path.iter().any(|o| self.moved.contains(o)));
+        // A shown coordinate system's items go with its placement the same way.
+        let origin_moves = s
+            .visibility
+            .shown_component_origins
+            .iter()
+            .chain(s.visibility.shown_frames.iter().map(|(path, _)| path))
+            .any(|path| path.iter().any(|o| self.moved.contains(o)));
         self.stale = origin_moves
             || self.world.sketches.iter().any(|sk| solidcraft_engine::view::sketch_shown(s, sk.feature) && moves_with(sk.feature))
             || self.world.construct.iter().any(|c| s.construction_visible(&c.name) && moves_with(c.feature));

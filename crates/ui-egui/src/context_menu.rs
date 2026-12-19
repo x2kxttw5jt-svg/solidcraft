@@ -3778,8 +3778,15 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         // The browser lists History while it is docked there and the design has features.
         Target::HistoryFolder => app.preferences.history_in_browser && !doc.features.is_empty(),
         Target::Timeline { feature: id } => feature(*id),
-        Target::OriginPlane { name } => crate::prefs::OriginPlaneNames::PLANES.contains(&name.as_str()),
-        Target::OriginAxis { name } => ["X", "Y", "Z"].contains(&name.as_str()),
+        // The design's own, or the item a placement's or a coordinate system's key names.
+        Target::OriginPlane { name } => {
+            crate::prefs::OriginPlaneNames::PLANES.contains(&name.as_str())
+                || solidcraft_engine::origins::item(name).is_some_and(|(_, item)| crate::prefs::OriginPlaneNames::PLANES.contains(&item))
+        }
+        Target::OriginAxis { name } => {
+            ["X", "Y", "Z"].contains(&name.as_str())
+                || solidcraft_engine::origins::item(name).is_some_and(|(_, item)| ["X", "Y", "Z"].contains(&item))
+        }
         Target::OriginPoint { name } => name == "O" || solidcraft_engine::origins::item(name).is_some_and(|(_, item)| item == "O"),
         Target::Component { id } => component(*id),
         Target::Occurrence { path } => app.session.occurrence_placement(path).is_ok(),
@@ -3791,7 +3798,9 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
             let annotations =
                 folder == "annotations" && (doc.annotations.planes.iter().any(|p| p.component == *id) || (*id == 0 && !doc.notes.is_empty()));
             component(*id)
-                && (["bodies", "sketches", "curves", "construction"].contains(&folder.as_str()) || annotations)
+                && (["bodies", "sketches", "curves", "construction"].contains(&folder.as_str())
+                    || annotations
+                    || solidcraft_engine::origins::frame_folder_path(&format!("{scope}/{folder}")).is_some())
                 && crate::browser::scope_shows(app, scope, *id)
         }
         Target::Joint { id } => doc.assembly.joints.iter().any(|j| j.id == *id),

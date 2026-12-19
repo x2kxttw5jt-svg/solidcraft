@@ -1002,7 +1002,7 @@ impl JsonSchema for TreeFolderKeys {
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "Browser folder or group keys: `c0` (the design) or `o:` and the placement's occurrence ids joined by `/`, then `/bodies`, `/sketches`, `/construction`, `/joints`, `/canvases`, `/point_clouds` or `/g` and a group id.",
+            "description": "Browser folder or group keys: `c0` (the design) or `o:` and the placement's occurrence ids joined by `/`, then `/bodies`, `/sketches`, `/construction`, `/joints`, `/canvases`, `/point_clouds` or `/g` and a group id; or `/cs:` and a coordinate system's feature id for its own Origin folder (its point, axes and planes, hidden by default).",
             "type": "array",
             "items": {"type": "string", "maxLength": 2048},
             "minItems": 1,
@@ -1153,6 +1153,9 @@ pub struct VisibilityState {
     /// Component Origin folders explicitly shown, by occurrence path. Present when there are any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shown_component_origins: Vec<Vec<u64>>,
+    /// Coordinate systems whose Origin folder is shown, as (placement path, feature id). Present when there are any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shown_frames: Vec<(Vec<u64>, u64)>,
     /// Sketches whose closed profiles are not shaded, by feature id. Present when there are any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_profiles: Vec<u64>,
@@ -1220,6 +1223,7 @@ impl From<&solidcraft_doc::Visibility> for VisibilityState {
             hidden_joints: v.hidden_joints.clone(),
             origin_hidden: v.origin_hidden,
             shown_component_origins: v.shown_component_origins.clone(),
+            shown_frames: v.shown_frames.clone(),
             hidden_profiles: v.hidden_profiles.clone(),
             shown_dimensions: v.shown_dimensions.clone(),
             locked_bodies: v.locked_bodies.clone(),

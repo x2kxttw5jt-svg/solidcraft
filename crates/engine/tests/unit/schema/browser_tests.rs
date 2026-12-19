@@ -343,6 +343,7 @@ fn the_visibility_reply_type_matches_the_design_s() {
         hidden_joints: vec![6],
         origin_hidden: Some(true),
         shown_component_origins: vec![vec![3]],
+        shown_frames: vec![(vec![], 12)],
         hidden_profiles: vec![7],
         shown_dimensions: vec![8],
         locked_bodies: vec!["B".into()],

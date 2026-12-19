@@ -1210,6 +1210,10 @@ impl Session {
         if let Some(path) = crate::origins::folder_path(key) {
             return !self.visibility.shown_component_origins.contains(&path);
         }
+        // A coordinate system's Origin folder is hidden by default the same way.
+        if let Some((path, feature)) = crate::origins::frame_folder_path(key) {
+            return !self.frame_shown(&path, feature);
+        }
         if let Some(cache) = self.visibility_index() {
             return cache.as_ref().is_none_or(|c| c.folder_keys.contains(key));
         }
@@ -1287,6 +1291,10 @@ impl Session {
         if let Some(f) = self.doc.features.iter().find(|f| f.name == name) {
             let folder = f.kind.browser_folder().unwrap_or("construction");
             return self.feature_placement_visible(f.id) && !self.feature_folder_hidden(f.id, folder);
+        }
+        // A coordinate system's item: its folder is shown, whatever the coordinate system's own eye.
+        if let Some((path, feature)) = crate::origins::frame_of_item(name) {
+            return self.frame_shown(&path, feature);
         }
         if let Some((path, _)) = crate::origins::item(name) {
             return self.visibility.shown_component_origins.contains(&path) && self.occurrence_visible(&path);
@@ -1653,9 +1661,10 @@ impl Session {
         // Keep the view flags for a live occurrence that a pattern has temporarily taken out
         // of the model, while still pruning paths that were actually deleted.
         let shown = std::mem::take(&mut self.visibility.shown_component_origins);
+        let frames = std::mem::take(&mut self.visibility.shown_frames);
         let opacity = self.visibility.opacity.clone();
         let disabled = std::mem::take(&mut self.visibility.disabled_occurrences);
-        if hidden.is_empty() && shown.is_empty() && opacity.placements().next().is_none() && disabled.is_empty() {
+        if hidden.is_empty() && shown.is_empty() && frames.is_empty() && opacity.placements().next().is_none() && disabled.is_empty() {
             return;
         }
         let inactive = self.doc.inactive_pattern_occurrences();
@@ -1668,11 +1677,13 @@ impl Session {
         };
         let hidden = hidden.into_iter().filter(&kept).collect();
         let shown = shown.into_iter().filter(&kept).collect();
+        let frames = frames.into_iter().filter(|(path, _)| path.is_empty() || kept(path)).collect();
         let disabled = disabled.into_iter().filter(&kept).collect();
         let mut pruned = (*opacity).clone();
         pruned.retain_placements(kept);
         self.visibility.hidden_occurrences = hidden;
         self.visibility.shown_component_origins = shown;
+        self.visibility.shown_frames = frames;
         self.visibility.disabled_occurrences = disabled;
         if pruned != *opacity {
             self.visibility.opacity = pruned.into();
