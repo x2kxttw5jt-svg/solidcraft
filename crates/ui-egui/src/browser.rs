@@ -4485,6 +4485,10 @@ fn entry_row(
     // A sketch's own colour (#18115) is read from the design as the row is drawn.
     let ink = match &e.sel {
         Some(Sel::Feature { id }) => crate::sketch_state::row_ink(app, *id, sketch_state, &Tokens::get()),
+        // A standalone curve listed in the Curves folder shows its colour as its Features row does.
+        Some(Sel::ModelCurve { name }) => {
+            app.session.doc.find_feature(name).and_then(|f| app.session.doc.curve_color(f.id)).map(|[r, g, b]| Color32::from_rgb(r, g, b))
+        }
         _ => sketch_state.and_then(|state| state.ink(&Tokens::get())),
     };
     // Items of this folder dropped on the row go before it (in its group, or the folder's order).
