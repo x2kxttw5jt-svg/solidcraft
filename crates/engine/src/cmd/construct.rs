@@ -691,14 +691,9 @@ fn coordinate_system(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "construct.coordinate_system";
     let method = csys_method(s, p, cmd)?;
     let mut out = add_feature(s, p, FeatureKind::CoordinateSystem { method, color: None })?;
-    // Shown when asked for, as an Origin folder's items are: hidden at first.
+    // Shown at once, as other construction items are; its Origin folder's items stay hidden until
+    // that folder is shown.
     let id = out.get("feature").and_then(Value::as_u64).or_else(|| s.doc.features.last().map(|f| f.id));
-    if let Some(name) = id.and_then(|id| s.doc.feature(id)).map(|f| f.name.clone()) {
-        let hidden = &mut s.visibility.hidden_origin;
-        if !hidden.contains(&name) {
-            hidden.push(name);
-        }
-    }
     // Its frame in the world, where the active placement shows it.
     if let Some(id) = id
         && let Some((_, _, o, x, y, z)) = crate::view::construction_frames(s).into_iter().find(|f| f.0 == id)

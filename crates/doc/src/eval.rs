@@ -24918,8 +24918,11 @@ fn source_pattern_transforms(
             };
             for g in rest {
                 let (pk, rk) = resolve_loc(g)?;
-                if reference.is_some() && pk.dist(p0) < 1e-9 && rk.iter().flatten().zip(r0.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9) {
-                    // The reference itself: where the original already is.
+                let same_turn = matches!(orientation, crate::PointPatternOrientation::KeepOriginal)
+                    || rk.iter().flatten().zip(r0.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9);
+                if reference.is_some() && pk.dist(p0) < 1e-9 && same_turn {
+                    // The reference itself: where the original already is (turned alike, when
+                    // copies turn with their location).
                     continue;
                 }
                 out.push(match orientation {
