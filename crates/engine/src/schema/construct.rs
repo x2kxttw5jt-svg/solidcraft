@@ -340,7 +340,6 @@ pub struct ConstructAutoResult {
     pub feature: super::features::FeatureResult,
 }
 
-
 /// Where a coordinate system's origin is: a point, `center` or `bottom` of the active
 /// placement's bodies (kept as that typed point), or a reference.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -362,6 +361,18 @@ pub enum FrameOrigin {
 pub enum FrameOriginKeyword {
     Center,
     Bottom,
+}
+
+/// Which two axes of a coordinate system are given (`axes` method).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoordinateSystemAxes {
+    /// Z, then X.
+    Zx,
+    /// Z, then Y.
+    Zy,
+    /// X, then Y.
+    Xy,
 }
 
 /// A coordinate system's direction: typed, or from a reference.
@@ -393,6 +404,9 @@ pub enum CoordinateSystemMethod {
     OriginXPointYPoint,
     /// `origin`, `x_axis`, `y_axis` (made square to X), with `x_flip` and `y_flip`.
     XAxisYAxisOrigin,
+    /// `origin`, and two axes `first` and `second` (`axes` says which), each a `{"vector": ...}`
+    /// direction; `second` is made square to `first`, and parallel ones are refused.
+    Axes,
     /// `origin`, `z`, `x` (made square to Z), with `z_flip` and `x_flip`.
     ZAxisXAxisOrigin,
     /// `origin`, `z`, `y` (made square to Z), with `z_flip` and `y_flip`.
@@ -420,6 +434,17 @@ pub struct CoordinateSystemParams {
     /// Where its origin is.
     #[serde(default, deserialize_with = "present")]
     pub origin: Option<FrameOrigin>,
+    /// Which two axes `first` and `second` give (`axes` method): `zx`, `zy` or `xy`.
+    #[serde(default, deserialize_with = "present")]
+    pub axes: Option<CoordinateSystemAxes>,
+    /// The first axis (`axes` method): `{"vector": {...}}`, a direction by one of the shared
+    /// vector methods (a face's normal, an edge or axis, two points, a coordinate system's axis,
+    /// typed components); `reverse` turns it round.
+    #[serde(default, deserialize_with = "present")]
+    pub first: Option<super::types::VectorParam>,
+    /// The second axis (`axes` method), as `first`; it is made square to the first.
+    #[serde(default, deserialize_with = "present")]
+    pub second: Option<super::types::VectorParam>,
     /// Its Z axis. Default: the active component's Z.
     #[serde(default, deserialize_with = "present")]
     pub z: Option<FrameDirection>,

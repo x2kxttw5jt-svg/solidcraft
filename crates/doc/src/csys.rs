@@ -30,6 +30,22 @@ fn zero_point_expr() -> PointExpr {
     crate::point_expr(Vec3::ZERO)
 }
 
+/// Which two axes [`CsysMethod::Axes`] is given; the third is made from them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CsysAxes {
+    /// Z first, then X (turned square to Z).
+    #[serde(rename = "zx")]
+    ZX,
+    /// Z first, then Y (turned square to Z).
+    #[serde(rename = "zy")]
+    ZY,
+    /// X first, then Y (turned square to X).
+    #[serde(rename = "xy")]
+    XY,
+}
+
+impl crate::walk::Walk for CsysAxes {}
+
 /// How a coordinate system is defined. Serialized with `"method"`; older designs without it
 /// load as [`Self::ZAxisXAxisOrigin`] with `origin` / `z` / `x` fields only.
 // `remote = "Self"` makes the derived (de)serializers inherent functions, so the trait impls at
@@ -96,6 +112,11 @@ pub enum CsysMethod {
     },
     /// Three planes: normals become X, Y, Z; origin at their mutual intersection.
     ThreePlanes { x_plane: GeoRef, y_plane: GeoRef, z_plane: GeoRef },
+    /// The origin, and two of the three axes each given as a direction by the shared vector
+    /// methods (a face's normal, an edge, axis or line, two points, another coordinate system's
+    /// axis, typed components), each of which can be turned round. The second is made square to
+    /// the first; two parallel ones are refused.
+    Axes { origin: GeoRef, axes: CsysAxes, first: Box<crate::VectorDef>, second: Box<crate::VectorDef> },
     /// Another coordinate system datum, or a planar face (triad on the face at the pick).
     ObjectCsys { object: GeoRef },
     /// The active component's absolute axes at the origin.
@@ -132,6 +153,7 @@ impl CsysMethod {
             Self::ZAxisXAxisOrigin { origin, z, x, .. } => std::iter::once(origin).chain(z.iter()).chain(x.iter()).collect(),
             Self::ZAxisYAxisOrigin { origin, z, y, .. } => std::iter::once(origin).chain(z.iter()).chain(y.iter()).collect(),
             Self::PlaneVector { plane, vector, origin, .. } => origin.iter().chain([plane, vector]).collect(),
+            Self::Axes { origin, first, second, .. } => std::iter::once(origin).chain(first.method.refs()).chain(second.method.refs()).collect(),
             Self::ThreePlanes { x_plane, y_plane, z_plane } => vec![x_plane, y_plane, z_plane],
             Self::ObjectCsys { object } => vec![object],
             Self::Absolute => Vec::new(),
@@ -169,6 +191,12 @@ impl CsysMethod {
                 if let Some(o) = origin {
                     out.push(o);
                 }
+                out
+            }
+            Self::Axes { origin, first, second, .. } => {
+                let mut out = vec![origin];
+                out.extend(first.method.refs_mut());
+                out.extend(second.method.refs_mut());
                 out
             }
             Self::ThreePlanes { x_plane, y_plane, z_plane } => vec![x_plane, y_plane, z_plane],
@@ -221,10 +249,35 @@ pub(crate) fn resolve(ctx: &Ctx, method: &CsysMethod) -> Result<(Vec3, Vec3, Vec
             let (yv, neg_x) = z_frame(zv, square_to(zv, yv, "Y")?, "Y")?;
             Ok((o, -neg_x, yv))
         }
+        CsysMethod::Axes { origin, axes, first, second } => {
+            let o = construct::point(ctx, origin)?;
+            let a = crate::vector_def::resolve_vector(ctx, first.as_ref())?;
+            let b = crate::vector_def::resolve_vector(ctx, second.as_ref())?;
+            axes_frame(o, *axes, a, b)
+        }
         CsysMethod::PlaneVector { plane, vector, origin, vector_flip } => plane_vector(ctx, plane, vector, origin.as_ref(), *vector_flip),
         CsysMethod::ThreePlanes { x_plane, y_plane, z_plane } => three_planes(ctx, x_plane, y_plane, z_plane),
         CsysMethod::ObjectCsys { object } => object_csys(ctx, object),
         CsysMethod::Dynamic { reference, offset } | CsysMethod::OffsetCsys { reference, offset } => offset_from_reference(ctx, reference, offset),
+    }
+}
+
+/// The frame at `o` whose two `axes` run along `a` and then `b` (turned square to `a`). The two
+/// being parallel is an error, not a frame.
+fn axes_frame(o: Vec3, axes: CsysAxes, a: Vec3, b: Vec3) -> Result<(Vec3, Vec3, Vec3)> {
+    let parallel = || invalid("the two axes are parallel: give two different directions");
+    let (a, b) = (unit(a).ok_or_else(|| invalid("the first axis has no length"))?, unit(b).ok_or_else(|| invalid("the second axis has no length"))?);
+    match axes {
+        CsysAxes::ZX => {
+            let (x, y) = z_frame(a, b, "second").map_err(|_| parallel())?;
+            Ok((o, x, y))
+        }
+        CsysAxes::ZY => {
+            // The frame with its first axis along Y gives (Y, Z × Y); Z × Y is -X.
+            let (y, neg_x) = z_frame(a, b, "second").map_err(|_| parallel())?;
+            Ok((o, -neg_x, y))
+        }
+        CsysAxes::XY => Ok((o, a, square_to(a, b, "second").map_err(|_| parallel())?)),
     }
 }
 

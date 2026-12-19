@@ -22,6 +22,8 @@ fn schemas_and_the_key_check_agree() {
     assert_keys(
         input_schema_for::<CoordinateSystemParams>(),
         &[
+            "axes",
+            "first",
             "method",
             "name",
             "object",
@@ -30,6 +32,7 @@ fn schemas_and_the_key_check_agree() {
             "plane",
             "reference",
             "rotate",
+            "second",
             "selection",
             "translate",
             "vector",

@@ -1,0 +1,98 @@
+{
+  "en": {
+    "ui.csys_axes_label": "Axes to set",
+    "ui.csys_axes_zx": "Z and X",
+    "ui.csys_axes_zy": "Z and Y",
+    "ui.csys_axes_xy": "X and Y",
+    "ui.csys_axis_x": "X axis",
+    "ui.csys_axis_y": "Y axis",
+    "ui.csys_axis_z": "Z axis",
+    "ui.csys_axis_second_point": "Second point",
+    "ui.csys_axis_choose": "Choose a direction for each axis",
+    "ui.csys_origin_at": "Origin at {point}"
+  },
+  "ar": {
+    "ui.csys_axes_label": "المحاور المراد تحديدها",
+    "ui.csys_axes_zx": "Z و X",
+    "ui.csys_axes_zy": "Z و Y",
+    "ui.csys_axes_xy": "X و Y",
+    "ui.csys_axis_x": "المحور X",
+    "ui.csys_axis_y": "المحور Y",
+    "ui.csys_axis_z": "المحور Z",
+    "ui.csys_axis_second_point": "النقطة الثانية",
+    "ui.csys_axis_choose": "اختر اتجاهًا لكل محور",
+    "ui.csys_origin_at": "نقطة الأصل عند {point}"
+  },
+  "de": {
+    "ui.csys_axes_label": "Festzulegende Achsen",
+    "ui.csys_axes_zx": "Z und X",
+    "ui.csys_axes_zy": "Z und Y",
+    "ui.csys_axes_xy": "X und Y",
+    "ui.csys_axis_x": "X-Achse",
+    "ui.csys_axis_y": "Y-Achse",
+    "ui.csys_axis_z": "Z-Achse",
+    "ui.csys_axis_second_point": "Zweiter Punkt",
+    "ui.csys_axis_choose": "Eine Richtung für jede Achse wählen",
+    "ui.csys_origin_at": "Ursprung bei {point}"
+  },
+  "he": {
+    "ui.csys_axes_label": "צירים להגדרה",
+    "ui.csys_axes_zx": "Z ו-X",
+    "ui.csys_axes_zy": "Z ו-Y",
+    "ui.csys_axes_xy": "X ו-Y",
+    "ui.csys_axis_x": "ציר X",
+    "ui.csys_axis_y": "ציר Y",
+    "ui.csys_axis_z": "ציר Z",
+    "ui.csys_axis_second_point": "נקודה שנייה",
+    "ui.csys_axis_choose": "בחרו כיוון לכל ציר",
+    "ui.csys_origin_at": "הראשית ב-{point}"
+  },
+  "ja": {
+    "ui.csys_axes_label": "設定する軸",
+    "ui.csys_axes_zx": "Z と X",
+    "ui.csys_axes_zy": "Z と Y",
+    "ui.csys_axes_xy": "X と Y",
+    "ui.csys_axis_x": "X 軸",
+    "ui.csys_axis_y": "Y 軸",
+    "ui.csys_axis_z": "Z 軸",
+    "ui.csys_axis_second_point": "2 点目",
+    "ui.csys_axis_choose": "各軸の方向を選んでください",
+    "ui.csys_origin_at": "原点: {point}"
+  },
+  "ko": {
+    "ui.csys_axes_label": "지정할 축",
+    "ui.csys_axes_zx": "Z와 X",
+    "ui.csys_axes_zy": "Z와 Y",
+    "ui.csys_axes_xy": "X와 Y",
+    "ui.csys_axis_x": "X축",
+    "ui.csys_axis_y": "Y축",
+    "ui.csys_axis_z": "Z축",
+    "ui.csys_axis_second_point": "두 번째 점",
+    "ui.csys_axis_choose": "각 축의 방향을 선택하세요",
+    "ui.csys_origin_at": "원점: {point}"
+  },
+  "vi": {
+    "ui.csys_axes_label": "Các trục cần đặt",
+    "ui.csys_axes_zx": "Z và X",
+    "ui.csys_axes_zy": "Z và Y",
+    "ui.csys_axes_xy": "X và Y",
+    "ui.csys_axis_x": "Trục X",
+    "ui.csys_axis_y": "Trục Y",
+    "ui.csys_axis_z": "Trục Z",
+    "ui.csys_axis_second_point": "Điểm thứ hai",
+    "ui.csys_axis_choose": "Chọn hướng cho từng trục",
+    "ui.csys_origin_at": "Gốc tại {point}"
+  },
+  "zh": {
+    "ui.csys_axes_label": "要设定的轴",
+    "ui.csys_axes_zx": "Z 和 X",
+    "ui.csys_axes_zy": "Z 和 Y",
+    "ui.csys_axes_xy": "X 和 Y",
+    "ui.csys_axis_x": "X 轴",
+    "ui.csys_axis_y": "Y 轴",
+    "ui.csys_axis_z": "Z 轴",
+    "ui.csys_axis_second_point": "第二个点",
+    "ui.csys_axis_choose": "请为每个轴选择方向",
+    "ui.csys_origin_at": "原点位于 {point}"
+  }
+}

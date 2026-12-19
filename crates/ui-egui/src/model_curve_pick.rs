@@ -23,17 +23,21 @@ pub(crate) fn is_curve_command(command: &str) -> bool {
     matches!(command, "curve.line" | "curve.spline" | "curve.arc" | "curve.helix")
 }
 
+/// A window whose points are picked as a curve's are: a curve window, or the Coordinate System
+/// window, whose Origin is such a point.
 fn construct_curve(d: &Dialog) -> Option<(&str, &[&'static str])> {
     let Kind::Construct { command, keys, .. } = &d.kind else {
         return None;
     };
-    is_curve_command(command).then_some((command, keys.as_slice()))
+    (is_curve_command(command) || (*command == "construct.coordinate_system" && keys.contains(&"origin"))).then_some((command, keys.as_slice()))
 }
 
-/// Active construct parameter key for the waiting pick (start, end, through, points).
+/// Active construct parameter key for the waiting pick (start, end, through, points); a coordinate
+/// system's Origin alone, its other inputs being directions and planes.
 pub(crate) fn active_param_key(d: &Dialog) -> Option<&'static str> {
-    let (_, keys) = construct_curve(d)?;
-    keys.get(d.active).copied()
+    let (command, keys) = construct_curve(d)?;
+    let key = keys.get(d.active).copied()?;
+    (command != "construct.coordinate_system" || key == "origin").then_some(key)
 }
 
 /// The plane empty-space clicks land on: the open sketch's plane, a selected datum or
@@ -297,15 +301,12 @@ fn crossing_at(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, proj: &P
 
 /// Accept a click in empty space into the active model-curve pick field.
 pub(crate) fn pick_empty_space(dialog: &mut Dialog, app: &SolveApp, proj: &Proj, pos: Pos2) -> bool {
-    let Some((_, keys)) = construct_curve(dialog) else {
+    let Some(key) = active_param_key(dialog) else {
         return false;
     };
     if dialog.active_input().is_none_or(|i| i.accept & (VERTICES | POINTS | CONSTRUCTION_POINTS | SNAP_POINTS) == 0) {
         return false;
     }
-    let Some(key) = keys.get(dialog.active).copied() else {
-        return false;
-    };
     // A point of one kind, or typed, takes no click in empty space; nor one waiting for an object.
     if !matches!(crate::curve_points::active_mode(dialog), "predicted" | "any") || crate::curve_points::only_kind(dialog).is_some() {
         return false;

@@ -6557,7 +6557,8 @@ fn measuring_mesh_edges(app: &SolveApp) -> bool {
         matches!(d.kind, crate::dialogs::Kind::Measure { .. })
             // A coordinate system's origin (#14644): an imported mesh's corner is what most
             // often needs one.
-            || (matches!(d.kind, crate::dialogs::Kind::Construct { command: "construct.coordinate_system", .. }) && d.active == 0)
+            || (matches!(d.kind, crate::dialogs::Kind::Construct { command: "construct.coordinate_system", .. })
+                && (d.active == 0 || crate::model_curve_pick::active_param_key(d) == Some("origin")))
     })
 }
 
@@ -6765,6 +6766,16 @@ fn picks_with_feedback(app: &SolveApp, proj: &Proj, pos: Pos2, other_sketch_poin
     // A Single hole's face place snaps to the face's centre and its round edges' centres.
     crate::hole_place::snap_hits(app, proj, pos, &mut hits);
     Some(hits)
+}
+
+/// Whether the end `v` of an edge shows where the pointer's ray (`o`, `d`) is near it. The face in
+/// front is found along the pointer's own ray, which can be a few points from `v`: on a face that
+/// leans towards the camera, the vertex then lies "behind" it, and a vertex that counts as hidden
+/// leaves the edge it ends as the pick (a click within a few points of a corner took the edge, not
+/// the corner). So the end also shows when the edge's own piece beside it shows under the pointer:
+/// the edge runs from there to the vertex with no face between (`beside`: the next point of the edge).
+fn vertex_seen(visible: impl Fn(Vec3) -> bool, o: Vec3, d: Vec3, v: Vec3, beside: Option<Vec3>) -> bool {
+    visible(v) || beside.is_some_and(|b| visible(ray_segment_closest(o, d, v, b)))
 }
 
 /// The same thing picked twice (one row per target in [`pick_all`]).
@@ -7526,9 +7537,15 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
                 last_edge = Some(ei);
                 for (end, p) in [e.first(), e.last()].into_iter().enumerate() {
                     let Some(v) = p.map(|p| at(*p)) else { continue };
+                    // The point next to the end, along the edge: where the edge's own end piece shows.
+                    let beside = if end == 0 { e.get(1) } else { e.len().checked_sub(2).and_then(|i| e.get(i)) }.map(|p| at(*p));
                     if let Some(sp) = proj.to_screen(v) {
                         let dd = sp.distance(pos);
-                        if dd < 7.0 && visible(v, body_slack) && bestv.wants(dd) && !running_on.get_or_init(|| b.running_on()).at(ei, end) {
+                        if dd < 7.0
+                            && vertex_seen(|q| visible(q, body_slack), o, d, v, beside)
+                            && bestv.wants(dd)
+                            && !running_on.get_or_init(|| b.running_on()).at(ei, end)
+                        {
                             bestv.offer(dd, Hit::Vertex { body: b.name.clone(), point: v });
                         }
                     }
@@ -21622,6 +21639,24 @@ mod tests {
         assert_eq!(x(Vec3::new(2.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0)), Vec3::new(2.0, 0.0, 0.0));
         let nan = Vec3::new(f64::NAN, 0.0, 0.0);
         let _ = x(nan, Vec3::ZERO);
+    }
+
+    /// A corner a few points from the pointer, on a face that leans towards the camera, still
+    /// shows: the face under the pointer is nearer than the corner itself, but the edge ending at
+    /// it shows there, so the corner is picked and not the edge.
+    #[test]
+    fn a_corner_beside_the_pointer_shows_when_its_edge_does() {
+        let (o, d) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(0.0, 0.0, -1.0));
+        // The face in front of the pointer is 8 along the ray: the corner (10) is "behind" it.
+        let visible = |p: Vec3| (p - o).dot(d) <= 8.0 + 0.1;
+        let corner = Vec3::new(3.0, 0.0, 0.0);
+        assert!(!visible(corner));
+        // Its edge rises to the camera under the pointer (7.75 along the ray): the corner shows.
+        assert!(vertex_seen(visible, o, d, corner, Some(Vec3::new(-1.0, 0.0, 3.0))));
+        // An edge that stays deep, or none beside it, leaves a hidden corner hidden.
+        assert!(!vertex_seen(visible, o, d, corner, Some(Vec3::new(-1.0, 0.0, 0.0))));
+        assert!(!vertex_seen(visible, o, d, corner, None));
+        assert!(vertex_seen(visible, o, d, Vec3::new(3.0, 0.0, 5.0), None));
     }
 
     /// Hovering anywhere along a visible edge between two faces picks that edge, not a face

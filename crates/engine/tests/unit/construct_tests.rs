@@ -3228,6 +3228,136 @@ fn coordinate_system_dynamic_absolute_translate() {
     assert!(near(o, Vec3::new(10.0, 0.0, 0.0)) && near(x, Vec3::X) && near(z, Vec3::Z), "{o:?}");
 }
 
+/// A box with its +X top edge chamfered: a slanted face, square to (1, 0, 1).
+fn slanted() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Box"}));
+    run(&mut s, "solid.chamfer", json!({"edges": [[40, 15, 20]], "distance": 10, "body": "Box"}));
+    s
+}
+
+/// Z from a slanted face's normal, X along an edge of that face; each saved as the shared
+/// direction picks, and read back as they were saved.
+#[test]
+fn a_coordinate_system_takes_z_from_a_slanted_face_and_x_along_its_edge() {
+    let mut s = slanted();
+    let made = run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "axes", "axes": "zx", "origin": {"vertex": [40, 0, 10]}, "name": "Slope",
+            "first": {"vector": {"method": "normal", "face": {"face": [35, 15, 15]}}},
+            "second": {"vector": {"method": "along", "of": {"edge": [30, 15, 20]}}},
+        }),
+    );
+    assert_eq!(made["name"], "Slope", "{made}");
+    let (o, x, y, z) = frame(&s, "Slope");
+    let slant = Vec3::new(1.0, 0.0, 1.0).normalized().unwrap();
+    assert!(near(o, Vec3::new(40.0, 0.0, 10.0)), "{o:?}");
+    assert!(parallel(z, slant) && parallel(x, Vec3::Y), "{x:?} {z:?}");
+    assert!(x.dot(z).abs() < 1e-9 && (x.cross(y) - z).len() < 1e-9, "square and right-handed: {x:?} {y:?} {z:?}");
+    // The saved feature reads back as it was.
+    let id = s.doc.find_feature("Slope").unwrap().id;
+    let text = serde_json::to_string(&s.doc.feature(id).unwrap().kind).unwrap();
+    assert!(text.contains("\"method\":\"axes\"") && text.contains("\"axes\":\"zx\""), "{text}");
+    let back: solidcraft_doc::FeatureKind = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, s.doc.feature(id).unwrap().kind);
+    // Reversing Z turns the frame over.
+    let mut flipped = slanted();
+    run(
+        &mut flipped,
+        "construct.coordinate_system",
+        json!({
+            "method": "axes", "axes": "zx", "origin": [0, 0, 0], "name": "Back",
+            "first": {"vector": {"method": "normal", "face": {"face": [35, 15, 15]}, "reverse": true}},
+            "second": {"vector": {"method": "along", "of": {"edge": [30, 15, 20]}}},
+        }),
+    );
+    let (_, _, _, z2) = frame(&flipped, "Back");
+    assert!(near(z2, -z), "{z2:?} {z:?}");
+}
+
+/// X from a typed vector, Y from a plane's normal (laid square to X); Z follows. With X not
+/// along an axis the typed vector is kept and the plane's normal is already square to it.
+#[test]
+fn a_coordinate_system_takes_x_from_typed_numbers_and_y_from_a_plane() {
+    let mut s = part();
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "axes", "axes": "xy", "origin": [0, 0, 0], "name": "Typed",
+            "first": {"vector": {"method": "components", "dir": [1, 1, 0]}},
+            "second": {"vector": {"method": "normal", "face": {"plane": "XY"}}},
+        }),
+    );
+    let (_, x, y, z) = frame(&s, "Typed");
+    assert!(near(x, Vec3::new(1.0, 1.0, 0.0).normalized().unwrap()) && near(y, Vec3::Z), "{x:?} {y:?}");
+    assert!(near(z, x.cross(y)), "{z:?}");
+    // Y reversed, and Y given before Z (zy): each axis keeps what it was given.
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({
+            "method": "axes", "axes": "zy", "origin": [0, 0, 0], "name": "ZY",
+            "first": {"vector": {"method": "axis", "axis": "X"}},
+            "second": {"vector": {"method": "components", "dir": [0, 1, 1], "reverse": true}},
+        }),
+    );
+    let (_, x, y, z) = frame(&s, "ZY");
+    let r = std::f64::consts::FRAC_1_SQRT_2;
+    assert!(near(z, Vec3::X) && near(y, Vec3::new(0.0, -r, -r)) && near(x, Vec3::new(0.0, -r, r)), "{x:?} {y:?} {z:?}");
+}
+
+/// Typed X, Y and Z read along another coordinate system's axes.
+#[test]
+fn a_coordinate_system_origin_typed_relative_to_another_coordinate_system() {
+    let mut s = part();
+    run(&mut s, "construct.coordinate_system", json!({"origin": [10, 20, 30], "z": [1, 0, 0], "x": [0, 1, 0], "name": "Base"}));
+    // Base: X along world Y, Z along world X, so its Y is world Z.
+    run(&mut s, "construct.coordinate_system", json!({"origin": {"point": [1, 2, 3], "relative_to": "Base"}, "name": "Rel"}));
+    assert!(near(frame(&s, "Rel").0, Vec3::new(13.0, 21.0, 32.0)), "{:?}", frame(&s, "Rel").0);
+    let err = s.execute("construct.coordinate_system", &json!({"origin": {"point": [1, 2, 3], "relative_to": "Nowhere"}})).unwrap_err();
+    assert!(err.to_string().contains("no coordinate system"), "{err}");
+}
+
+/// The origin on a snap point of an edge (its end), as the point selector saves one.
+#[test]
+fn a_coordinate_system_origin_from_a_vertex_snap() {
+    let mut s = slanted();
+    run(
+        &mut s,
+        "construct.coordinate_system",
+        json!({"origin": {"type": "snap", "of": {"type": "edge", "at": [30, 15, 20]}, "kind": "end", "at": [30, 0, 20]}, "name": "Snapped"}),
+    );
+    assert!(near(frame(&s, "Snapped").0, Vec3::new(30.0, 0.0, 20.0)), "{:?}", frame(&s, "Snapped").0);
+}
+
+/// Two axes along one line, either way round, are refused with an error; so is a missing one.
+#[test]
+fn a_coordinate_system_with_parallel_axes_is_refused() {
+    let mut s = part();
+    let features = s.doc.features.len();
+    for (a, b) in [([0, 0, 1], [0, 0, 2]), ([0, 0, 1], [0, 0, -3])] {
+        for axes in ["zx", "zy", "xy"] {
+            let err = s
+                .execute(
+                    "construct.coordinate_system",
+                    &json!({
+                        "method": "axes", "axes": axes, "origin": [0, 0, 0],
+                        "first": {"vector": {"method": "components", "dir": a}},
+                        "second": {"vector": {"method": "components", "dir": b}},
+                    }),
+                )
+                .unwrap_err();
+            assert!(err.to_string().contains("parallel"), "{axes}: {err}");
+        }
+    }
+    let one = json!({"method": "axes", "axes": "zx", "origin": [0, 0, 0], "first": {"vector": {"method": "axis", "axis": "Z"}}});
+    assert!(s.execute("construct.coordinate_system", &one).is_err());
+    assert_eq!(s.doc.features.len(), features, "nothing was added");
+}
+
 #[test]
 fn pattern_point_csys_command_is_registered() {
     let spec = crate::cmd::find_command("solid.pattern.point_csys").expect("Pattern on Points command");

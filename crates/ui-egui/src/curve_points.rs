@@ -15,6 +15,9 @@
 //!
 //! All of this is the window's own state: the command still gets one reference per point
 //! (`dialogs::construct_ref`), so nothing new is saved.
+//!
+//! The Coordinate System window's Origin is such a point too: the same section, picks, tags and
+//! snap grid, and its reference goes to the command as the origin ([`origin_reference`]).
 
 use egui::Pos2;
 use serde_json::{Map, Value, json};
@@ -161,10 +164,25 @@ impl Points {
     }
 }
 
-/// A curve window's command and its parameter keys.
+/// The command of the Coordinate System window, whose Origin is a point of this window's kind.
+const CSYS: &str = "construct.coordinate_system";
+
+/// The command and parameter keys of a window with points: a curve window's, or the Coordinate
+/// System window of a method that has an Origin.
 fn curve(d: &Dialog) -> Option<(&'static str, &[&'static str])> {
     let Kind::Construct { command, keys, .. } = &d.kind else { return None };
-    crate::model_curve_pick::is_curve_command(command).then_some((*command, keys.as_slice()))
+    let has_points = crate::model_curve_pick::is_curve_command(command) || (*command == CSYS && keys.contains(&"origin"));
+    has_points.then_some((*command, keys.as_slice()))
+}
+
+/// Whether input `k` of the window is a point with a section: every input of a curve window, and
+/// the Origin of a coordinate system.
+fn is_point(d: &Dialog, k: usize) -> bool {
+    match curve(d) {
+        Some((CSYS, keys)) => keys.get(k) == Some(&"origin"),
+        Some(_) => true,
+        None => false,
+    }
 }
 
 fn is_spline(d: &Dialog) -> bool {
@@ -192,7 +210,7 @@ pub(crate) fn active(d: &Dialog) -> Option<usize> {
     if is_spline(d) {
         return Some(d.curve_points.repick.unwrap_or_else(|| d.inputs.first().map_or(0, |i| i.items.len())));
     }
-    (d.active < count(d)).then_some(d.active)
+    (d.active < count(d) && is_point(d, d.active)).then_some(d.active)
 }
 
 fn active_slot(d: &Dialog) -> Option<&Slot> {
@@ -271,13 +289,10 @@ fn geo_of(app: &SolveApp, v: &Value) -> Option<GeoRef> {
 pub(crate) fn resolve(app: &SolveApp, v: &Value) -> Option<Vec3> {
     let g = geo_of(app, v)?;
     let st = app.session.world_state().ok()?;
-    solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g)
-        .ok()
-        .filter(|p| p.is_finite())
-        .or(match &g {
-            GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
-            _ => None,
-        })
+    solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g).ok().filter(|p| p.is_finite()).or(match &g {
+        GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
+        _ => None,
+    })
 }
 
 /// The name of the object a reference lies on, as the window and the tags show it.
@@ -338,13 +353,10 @@ pub(crate) fn describe(app: &SolveApp, v: &Value) -> Option<Shown> {
         GeoRef::Crossing { a, b, .. } => ("intersection", vec![name(a), name(b)], None),
         _ => ("point", vec![name(&g)], None),
     };
-    let at = solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g)
-        .ok()
-        .filter(|p| p.is_finite())
-        .or(match &g {
-            GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
-            _ => None,
-        });
+    let at = solidcraft_engine::doc::construct::point_now(&app.session.doc, &st, &g).ok().filter(|p| p.is_finite()).or(match &g {
+        GeoRef::Snap { at, .. } | GeoRef::Crossing { at, .. } => Some(*at),
+        _ => None,
+    });
     Some(Shown { kind, objects: objects.into_iter().filter(|o| !o.is_empty()).collect(), at, along })
 }
 
@@ -396,6 +408,9 @@ fn seed(app: &SolveApp, d: &mut Dialog) {
     let n = count(d);
     d.curve_points.slots.resize_with(n, Slot::default);
     for (k, key) in keys.iter().enumerate().take(n) {
+        if !is_point(d, k) {
+            continue;
+        }
         let Some((v, pick)) = d.extra.get(*key).filter(|v| v.is_object()).and_then(made) else { continue };
         if let Some(input) = d.inputs.get_mut(k) {
             input.items = vec![pick.clone()];
@@ -431,7 +446,8 @@ pub(crate) fn sync(app: &SolveApp, d: &mut Dialog) {
         d.curve_points.slots.resize_with(n, Slot::default);
     }
     let revision = app.session.revision;
-    for k in 0..n {
+    let points: Vec<usize> = (0..n).filter(|&k| is_point(d, k)).collect();
+    for &k in &points {
         let pick = pick_of(d, k).cloned();
         let Some(slot) = d.curve_points.slots.get_mut(k) else { continue };
         if slot.from != pick {
@@ -456,7 +472,7 @@ pub(crate) fn sync(app: &SolveApp, d: &mut Dialog) {
     // A point that moved along its reference (a new Along, the other end) is marked where it
     // is now, not where it was clicked.
     let spline = is_spline(d);
-    for k in 0..n {
+    for &k in &points {
         let Some(at) = d.curve_points.slots.get(k).and_then(|s| s.shown.as_ref()).and_then(|s| s.at) else { continue };
         let item = if spline { d.inputs.first_mut().and_then(|i| i.items.get_mut(k)) } else { d.inputs.get_mut(k).and_then(|i| i.items.first_mut()) };
         if let Some(Sel::Vertex { body, point }) = item
@@ -498,6 +514,19 @@ fn reference_now(app: &SolveApp, d: &Dialog, k: usize, key: &str) -> Result<Valu
 
 fn label(d: &Dialog, k: usize) -> String {
     d.inputs.get(k).map_or_else(String::new, |i| i.label.to_lowercase())
+}
+
+/// The reference for a coordinate system's Origin, as the command takes it. An error says what is
+/// still to pick.
+pub(crate) fn origin_reference(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
+    let k = curve(d).and_then(|(_, keys)| keys.iter().position(|k| *k == "origin")).ok_or_else(|| "this method has no origin".to_string())?;
+    reference_now(app, d, k, "origin")
+}
+
+/// Where a coordinate system's Origin is now, once it is set.
+pub(crate) fn origin_now(d: &Dialog) -> Option<Vec3> {
+    let k = curve(d).and_then(|(_, keys)| keys.iter().position(|k| *k == "origin"))?;
+    d.curve_points.slots.get(k)?.shown.as_ref()?.at
 }
 
 /// The window's points into the command's parameters.
@@ -680,7 +709,9 @@ pub(crate) fn rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> 
         None
     };
     let now = if is_spline(d) { active(d) } else { now };
-    for k in 0..n {
+    let points: Vec<usize> = (0..n).filter(|&k| is_point(d, k)).collect();
+    let first_point = points.first().copied();
+    for k in points {
         if only.is_some_and(|o| o != k) {
             continue;
         }
@@ -800,7 +831,7 @@ pub(crate) fn rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> 
             buttons.push((action_ids[2].as_str(), tr("ui.curve_point_add_reference"), true, &mut add));
         }
         children.push(Field::control(&ids_misc[5], Control::Actions { buttons }));
-        let open = now == Some(k) || (now.is_none() && k == 0);
+        let open = now == Some(k) || (now.is_none() && first_point == Some(k));
         // The point being picked opens; the others fold when it changes, so the window stays short.
         let fold = reveal.is_some() && reveal != Some(k);
         enter |= render(host, [Field::section(&ids_misc[0], &status, open, children).reveal(reveal == Some(k)).fold(fold)]);
@@ -991,6 +1022,7 @@ pub(crate) fn inspect(d: &Dialog) -> Value {
             .slots
             .iter()
             .enumerate()
+            .filter(|(k, _)| is_point(d, *k))
             .map(|(k, s)| {
                 json!({
                     "name": point_name(d, k),
@@ -1107,7 +1139,7 @@ pub(crate) fn draw_tags(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
 }
 
 /// X, Y and Z as a tag shows them, in the design's unit.
-fn coords_text(app: &SolveApp, p: Vec3) -> String {
+pub(crate) fn coords_text(app: &SolveApp, p: Vec3) -> String {
     format!("{}, {}, {} {}", number(app, p.x), number(app, p.y), number(app, p.z), unit(app))
 }
 

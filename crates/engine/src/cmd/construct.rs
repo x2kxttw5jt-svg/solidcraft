@@ -527,6 +527,8 @@ fn frame_origin_param(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Ge
         Some(v @ Value::Array(_)) => GeoRef::Point {
             p: vec3(v).ok_or_else(|| bad(cmd, format!("`{key}` must be [x, y, z] (finite numbers), \"center\", \"bottom\" or a reference")))?,
         },
+        // Typed in another coordinate system's axes: kept as the point it is now.
+        Some(v) if v.get("relative_to").is_some() => GeoRef::Point { p: point_relative_to(s, v, cmd, key)? },
         Some(v) => geo(s, Some(v), cmd, key)?,
     };
     if let GeoRef::Point { p } = &origin
@@ -535,6 +537,28 @@ fn frame_origin_param(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Ge
         return Err(bad(cmd, format!("`{key}` is out of range")));
     }
     Ok(origin)
+}
+
+/// `{"point": [x, y, z], "relative_to": "CS1"}`: the point whose X, Y and Z are read along the
+/// axes of coordinate system `CS1` from its origin, as it is now.
+fn point_relative_to(s: &Session, v: &Value, cmd: &str, key: &str) -> Result<Vec3> {
+    let local =
+        v.get("point").and_then(vec3).ok_or_else(|| bad(cmd, format!("`{key}` needs `point`: [x, y, z] (finite numbers) with `relative_to`")))?;
+    let name = v.get("relative_to").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty());
+    let name = name.ok_or_else(|| bad(cmd, format!("`{key}.relative_to` must name a coordinate system")))?;
+    let (_, _, o, x, y, _) = crate::view::construction_frames(s)
+        .into_iter()
+        .find(|f| f.1 == name)
+        .ok_or_else(|| bad(cmd, format!("`{key}.relative_to`: no coordinate system `{name}`")))?;
+    let at = solidcraft_doc::apply_point(&solidcraft_doc::construct::frame_matrix(o, x, y), local);
+    if at.is_finite() { Ok(at) } else { Err(bad(cmd, format!("`{key}` is out of range"))) }
+}
+
+/// A coordinate system's axis given as `{"vector": {...}}`, the shared direction forms.
+fn csys_vector(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<solidcraft_doc::VectorDef> {
+    let v =
+        p.get(key).filter(|v| super::vector_param::is_vector(v)).ok_or_else(|| bad(cmd, format!("`{key}` is required: {{\"vector\": {{...}}}}")))?;
+    super::vector_param::vector_param(s, v, key, cmd)
 }
 
 fn frame_flip(p: &Value, cmd: &str, key: &str) -> Result<bool> {
@@ -626,6 +650,21 @@ fn csys_method(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc::csys
                 y,
                 y_dir,
                 y_flip: frame_flip(p, cmd, "y_flip")?,
+            })
+        }
+        Some("axes") => {
+            use solidcraft_doc::csys::CsysAxes;
+            let axes = match p.get("axes").and_then(Value::as_str) {
+                Some("zx") => CsysAxes::ZX,
+                Some("zy") => CsysAxes::ZY,
+                Some("xy") => CsysAxes::XY,
+                _ => return Err(bad(cmd, "`axes` must be \"zx\", \"zy\" or \"xy\": which two axes `first` and `second` give")),
+            };
+            Ok(CsysMethod::Axes {
+                origin: frame_origin_param(s, p, cmd, "origin")?,
+                axes,
+                first: Box::new(csys_vector(s, p, cmd, "first")?),
+                second: Box::new(csys_vector(s, p, cmd, "second")?),
             })
         }
         Some("plane_vector") => Ok(CsysMethod::PlaneVector {

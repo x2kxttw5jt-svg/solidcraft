@@ -2360,6 +2360,37 @@ impl JsonSchema for PullParam {
     }
 }
 
+/// A direction given only by a shared vector method, `{"vector": {...}}`: a coordinate system's
+/// `first` and `second` axes. Kept as given, for the handler, which finds the picks in the design.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VectorParam(pub Value);
+
+impl<'de> Deserialize<'de> for VectorParam {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = Value::deserialize(d)?;
+        if !crate::cmd::vector_param::is_vector(&v) {
+            return Err(D::Error::custom(whole("must be a direction by a shared vector method: {\"vector\": {...}}")));
+        }
+        match vector_problem(&v, "vector") {
+            Some(why) => Err(D::Error::custom(why)),
+            None => Ok(VectorParam(v)),
+        }
+    }
+}
+
+impl JsonSchema for VectorParam {
+    fn schema_name() -> Cow<'static, str> {
+        "VectorDirection".into()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let direction = generator.subschema_for::<Direction3>();
+        json_schema!({
+            "description": "A direction by a shared vector method: {\"vector\": {...}}, found again on each rebuild.",
+            "anyOf": [vector_schema(&direction)]
+        })
+    }
+}
+
 /// What is wrong with `{"vector": {...}}` as given, before anything is looked up: its method.
 pub(super) fn vector_problem(v: &Value, key: &str) -> Option<String> {
     let methods = crate::cmd::vector_param::METHODS;

@@ -6122,6 +6122,46 @@ fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
     h.app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
 }
 
+/// The Coordinate System window's Origin is the 3D curve windows' point section: a pick sets it and
+/// the window says what it is and where it works out to; its axes come from the shared direction
+/// picker, and the command gets the origin's reference with each axis's `{"vector": ...}`.
+#[test]
+fn coordinate_system_window_shows_the_curve_point_section_for_its_origin() {
+    use crate::{coordinate_system_dialog as csys, vector_pick};
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Box"})).unwrap();
+    h.app.dialog = Some(csys::start(csys::AXES));
+    h.frames(2);
+    let corner = cad_values::Vec3::new(40.0, 30.0, 20.0);
+    {
+        let session = &h.app.session;
+        let d = h.app.dialog.as_mut().expect("the Coordinate System window is open");
+        d.pick(session, Sel::Vertex { body: "Box".into(), point: corner });
+    }
+    h.frames(2);
+    let d = h.app.dialog.as_ref().expect("still open");
+    let points = crate::curve_points::inspect(d);
+    assert_eq!(points.as_array().map(Vec::len), Some(1), "one point section, the origin: {points}");
+    assert_eq!(points[0]["name"], "Origin", "{points}");
+    assert_eq!(points[0]["set"], true, "{points}");
+    assert_eq!(points[0]["kind"], "end", "{points}");
+    assert_eq!(points[0]["at"], json!([40.0, 30.0, 20.0]), "{points}");
+    assert_eq!(crate::curve_points::origin_now(d), Some(corner));
+    // The axes are still to choose.
+    assert!(crate::dialogs::apply_commands(&h.app, d).is_err(), "no axes yet");
+    // Z along world Z and X along world X, each by the shared picker's axis method.
+    let d = h.app.dialog.as_mut().unwrap();
+    d.extra.insert("csys_first_method".into(), json!(vector_pick::Z));
+    d.extra.insert("csys_second_method".into(), json!(vector_pick::X));
+    let runs = crate::dialogs::apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).expect("origin and both axes are set");
+    assert_eq!(runs[0].0, "construct.coordinate_system");
+    assert_eq!(runs[0].1["method"], "axes");
+    assert_eq!(runs[0].1["axes"], "zx");
+    assert_eq!(runs[0].1["origin"], json!({"vertex": [40.0, 30.0, 20.0]}));
+    assert_eq!(runs[0].1["first"], json!({"vector": {"method": "axis", "axis": "Z"}}));
+    assert_eq!(runs[0].1["second"], json!({"vector": {"method": "axis", "axis": "X"}}));
+}
+
 /// Pattern on Points lists one skip row per pattern instance.
 #[test]
 fn pattern_on_points_skip_list_shows_one_row_per_instance() {
