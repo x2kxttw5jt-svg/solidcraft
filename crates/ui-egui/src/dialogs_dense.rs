@@ -866,6 +866,12 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             picks_range(host, d, &app.session, range, PickLayout::Group);
             crate::helix_fields::rows(d, host, &app.session);
         }
+    } else if matches!(d.kind, Kind::PointPattern { .. }) && d.inputs.len() > 2 {
+        // The locations, a note on where the pattern is measured from, then the reference to
+        // choose instead.
+        picks_range(host, d, &app.session, 0..2, PickLayout::Group);
+        render(host, [Field::hint("pattern_points_note", tr("ui.pattern_points_first_note"))]);
+        picks_range(host, d, &app.session, 2..3, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
@@ -2821,7 +2827,7 @@ mod tests {
         );
         switch_pattern_type(&mut d, &session, 0, 3);
         assert!(matches!(&d.kind, Kind::PointPattern { orientation: 0 }));
-        assert_eq!(d.inputs.len(), 2);
+        assert_eq!(d.inputs.len(), 3, "objects, locations and the optional reference");
         assert_eq!(d.inputs[1].label, "Locations");
     }
 

@@ -5826,9 +5826,14 @@ fn point_csys_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
         Some("align_to_target_csys") => PointPatternOrientation::AlignToTargetCsys,
         Some(other) => return Err(bad(cmd, format!("`orientation` must be keep_original or align_to_target_csys, not `{other}`"))),
     };
+    // Where the pattern is measured from; left out, the first location.
+    let reference = match p.get("reference") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(super::construct::geo(s, Some(&named(v)), cmd, "reference")?),
+    };
     let skip = pattern_placement_exclusions(p, cmd)?;
     let skip_members = pattern_member_exclusions(s, p, cmd)?;
-    Ok((features, PatternKind::PointCsys { locations, orientation, skip, skip_members }, bodies))
+    Ok((features, PatternKind::PointCsys { locations, reference, orientation, skip, skip_members }, bodies))
 }
 
 fn pattern_path(s: &mut Session, p: &Value) -> Result<Value> {

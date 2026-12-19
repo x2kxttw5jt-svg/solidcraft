@@ -5582,6 +5582,11 @@ pub enum PatternKind {
     /// Copies at construction points or coordinate-system datums (#14644).
     PointCsys {
         locations: Vec<GeoRef>,
+        /// The point or coordinate system the copies are measured from, where the originals sit.
+        /// None: the first location, which then makes no copy of its own. A location equal to it
+        /// makes none either.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<GeoRef>,
         #[serde(default)]
         orientation: PointPatternOrientation,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
