@@ -1344,7 +1344,7 @@ fn curve_line_points_show_their_reference_and_only_set_coordinates() {
     assert_eq!(points[0]["type"], "predicted", "{points}");
     assert_eq!(points[0]["objects"], json!(["Die"]), "{points}");
     assert_eq!(points[0]["at"], json!([0.0, 0.0, 30.0]), "{points}");
-    assert_eq!(points[0]["summary"], "Predicted: End point · Die", "{points}");
+    assert_eq!(points[0]["summary"], "End point · Die", "{points}");
     assert_eq!(points[1]["set"], false, "{points}");
     assert!(points[1]["at"].is_null(), "an unset point has no coordinates: {points}");
     assert!(points[1]["picking"].as_bool().unwrap(), "the end is picked next: {points}");
