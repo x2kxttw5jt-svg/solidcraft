@@ -95,6 +95,16 @@ pub(crate) fn icon_ink(app: &SolveApp, id: u64, state: Option<SketchState>, t: &
     ink_with(app, id, app.session.doc.sketch_color(id), state, t)
 }
 
+/// The colour feature `id`'s row marks its icon with: a curve's own colour (a standalone curve's,
+/// or the one every curve of a curve set shares) wherever a sketch row shows the sketch's own
+/// colour, else [`icon_ink`].
+pub(crate) fn row_ink(app: &SolveApp, id: u64, state: Option<SketchState>, t: &Tokens) -> Option<Color32> {
+    match app.session.doc.curve_color(id) {
+        Some([r, g, b]) => Some(Color32::from_rgb(r, g, b)),
+        None => icon_ink(app, id, state, t),
+    }
+}
+
 /// [`icon_ink`] with the sketch's own colour `own` already looked up. A conflict takes the place of
 /// the own colour in red even when `state` is not shown (the preference is off): it is read from
 /// the model then. A sketch without its own colour shows no state while the preference is off.
@@ -162,6 +172,7 @@ impl SketchStates {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn states_ink_their_icons_in_the_sketch_colours_and_name_themselves() {
@@ -177,5 +188,27 @@ mod tests {
         assert_eq!(SketchState::Full.text(), "Fully constrained");
         assert_eq!(SketchState::Conflict.text(), "Constraints conflict");
         assert_eq!(SketchState::Empty.text(), "No geometry yet");
+    }
+
+    /// A curve's Browser row marks its icon with the curve's own colour, as a sketch's row does
+    /// with the sketch's: a standalone curve's, and the one every curve of a curve set shares.
+    #[test]
+    fn a_curve_row_is_inked_in_its_curves_colour() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("curve.line", json!({"name": "Path", "start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}})).unwrap();
+        let set = h.app.run("sketch.create3d", json!({"curve": true})).unwrap()["sketch"].as_u64().unwrap();
+        let wire = h.app.run("sketch.line3d", json!({"points": [[0, 0, 5], [0, 10, 15]]})).unwrap()["curves"][0].as_str().unwrap().to_owned();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        let path = h.app.session.doc.find_feature("Path").unwrap().id;
+        let t = Tokens::dark();
+        assert_eq!(row_ink(&h.app, path, None, &t), None, "the default colour is no mark");
+        assert_eq!(row_ink(&h.app, set, None, &t), None);
+        h.app.run("curve.set_color", json!({"features": ["Path"], "curves": [{"sketch": set, "curve": wire}], "color": "#c02030"})).unwrap();
+        let own = Some(Color32::from_rgb(0xc0, 0x20, 0x30));
+        assert_eq!(row_ink(&h.app, path, None, &t), own);
+        assert_eq!(row_ink(&h.app, set, None, &t), own);
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(row_ink(&h.app, path, None, &t), None);
+        assert_eq!(row_ink(&h.app, set, None, &t), None);
     }
 }

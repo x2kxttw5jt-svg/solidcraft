@@ -4484,7 +4484,7 @@ fn entry_row(
     let state_tip = sketch_state.map(crate::sketch_state::SketchState::text);
     // A sketch's own colour (#18115) is read from the design as the row is drawn.
     let ink = match &e.sel {
-        Some(Sel::Feature { id }) => crate::sketch_state::icon_ink(app, *id, sketch_state, &Tokens::get()),
+        Some(Sel::Feature { id }) => crate::sketch_state::row_ink(app, *id, sketch_state, &Tokens::get()),
         _ => sketch_state.and_then(|state| state.ink(&Tokens::get())),
     };
     // Items of this folder dropped on the row go before it (in its group, or the folder's order).

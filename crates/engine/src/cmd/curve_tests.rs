@@ -525,3 +525,166 @@ fn a_point_along_a_curve_keeps_its_arc_length_or_its_fraction_from_either_end() 
     let refused = fail(&mut s, "curve.line", json!({"start": point([0.0, 0.0, 5.0]), "end": on(json!({"length": -1.0}))}));
     assert!(refused.contains("0 or more"), "{refused}");
 }
+
+/// What a curve is shown with, as the design holds it: colour, line type, weight and marks.
+type Look = (Option<[u8; 3]>, Option<solidcraft_sketch::CurveLineStyle>, Option<solidcraft_sketch::CurveStrokeWeight>, solidcraft_sketch::CurveMarks);
+
+/// The curves of every kind this test makes: standalone ones by name, curves of the 2D sketch
+/// `sketch` and 3D curves of the curve set `set`, by id.
+struct Curves {
+    standalone: Vec<&'static str>,
+    sketch: u64,
+    sketch_curves: Vec<String>,
+    set: u64,
+    wires: Vec<String>,
+}
+
+impl Curves {
+    fn looks(&self, s: &Session) -> Vec<Look> {
+        let mut out = Vec::new();
+        for name in &self.standalone {
+            match &s.doc.find_feature(name).unwrap().kind {
+                FeatureKind::ModelCurve { color, line_style, stroke_weight, marks, .. } => out.push((*color, *line_style, *stroke_weight, *marks)),
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+        let sk = s.doc.sketch(self.sketch).unwrap();
+        for id in &self.sketch_curves {
+            let c = &sk.curves[sk.curve_index(id).unwrap()];
+            out.push((c.color, c.line_style, c.stroke(), c.marks));
+        }
+        let sk = s.doc.sketch(self.set).unwrap();
+        for id in &self.wires {
+            let w = &sk.wires[sk.wire_index(id).unwrap()];
+            out.push((w.color, w.line_style, w.stroke_weight, w.marks));
+        }
+        out
+    }
+
+    /// A call of `curve.set_color` that names every one of them.
+    fn call(&self, look: Value) -> Value {
+        let mut p = look;
+        p["features"] = json!(self.standalone);
+        p["curves"] = json!(
+            self.sketch_curves
+                .iter()
+                .map(|c| json!({"sketch": self.sketch, "curve": c}))
+                .chain(self.wires.iter().map(|w| json!({"sketch": self.set, "curve": w})))
+                .collect::<Vec<_>>()
+        );
+        p
+    }
+}
+
+/// One of every kind of curve: a standalone line, arc, spline, helix and intersection curve, a
+/// line, arc, circle and spline of a 2D sketch, and a 3D curve of a curve set.
+fn every_kind_of_curve(s: &mut Session) -> Curves {
+    block_and_bar(s);
+    run(s, "curve.line", json!({"name": "Line1", "start": point([0.0, 0.0, 20.0]), "end": point([30.0, 0.0, 20.0])}));
+    run(
+        s,
+        "curve.arc",
+        json!({"name": "Arc1", "start": point([0.0, 0.0, 30.0]), "through": point([5.0, 5.0, 30.0]), "end": point([10.0, 0.0, 30.0])}),
+    );
+    run(s, "curve.spline", json!({"name": "Spline1", "points": [point([0.0, 0.0, 40.0]), point([5.0, 8.0, 40.0]), point([10.0, 0.0, 41.0])]}));
+    run(
+        s,
+        "curve.helix",
+        json!({"name": "Helix1", "base": point([40.0, 0.0, 0.0]), "axis_point": point([40.0, 0.0, 10.0]), "radius": 4, "pitch": 5, "turns": 2}),
+    );
+    run(s, "curve.intersection", json!({"name": "Meet1", "entity_bodies": ["A"], "tool_bodies": ["B"]}));
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Flat"}));
+    let sketch = s.active_sketch.unwrap();
+    let mut sketch_curves = Vec::new();
+    for (cmd, p) in [
+        ("sketch.line", json!({"points": [[0, 50], [20, 50]], "infer": false})),
+        ("sketch.circle.center", json!({"center": [10, 70], "radius": 4})),
+        ("sketch.arc.three_point", json!({"start": [30, 50], "through": [35, 55], "end": [40, 50]})),
+        ("sketch.spline.fit_point", json!({"points": [[50, 50], [55, 58], [60, 50]]})),
+    ] {
+        sketch_curves.push(run(s, cmd, p)["curves"][0].as_str().unwrap().to_string());
+    }
+    run(s, "sketch.finish", json!({}));
+    run(s, "sketch.create3d", json!({"curve": true}));
+    let set = s.active_sketch.unwrap();
+    let wire = run(s, "sketch.line3d", json!({"points": [[0, 80, 0], [20, 80, 15]]}))["curves"][0].as_str().unwrap().to_string();
+    run(s, "sketch.finish", json!({}));
+    Curves { standalone: vec!["Line1", "Arc1", "Spline1", "Helix1", "Meet1"], sketch, sketch_curves, set, wires: vec![wire] }
+}
+
+/// One call gives curves of every kind the same look. It is saved and read back, taken back and
+/// given again by undo and redo, and kept when a curve is edited.
+#[test]
+fn every_kind_of_curve_takes_one_look_and_keeps_it() {
+    use solidcraft_sketch::{CurveEnds, CurveLineStyle, CurveMarks, CurveStrokeWeight};
+    let mut s = Session::default();
+    let all = every_kind_of_curve(&mut s);
+    let plain = all.looks(&s);
+    assert!(plain.iter().all(|l| *l == (None, None, None, CurveMarks::default())), "{plain:?}");
+    run(
+        &mut s,
+        "curve.set_color",
+        all.call(json!({
+            "color": "#c02030", "line_style": "dashed", "stroke_weight": "thick", "opacity": 0.5,
+            "ends": "both", "end_points": true, "in_front": true
+        })),
+    );
+    let marks = CurveMarks { opacity: Some(0.5), ends: CurveEnds::Both, end_points: true, fit_points: false, in_front: true };
+    let want: Look = (Some([0xc0, 0x20, 0x30]), Some(CurveLineStyle::Dashed), Some(CurveStrokeWeight::Thick), marks);
+    let styled = all.looks(&s);
+    assert_eq!(styled.len(), 10);
+    assert!(styled.iter().all(|l| *l == want), "{styled:?}");
+    // Saved and read back.
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    assert_eq!(all.looks(&reopened), styled);
+    // The Browser's rows show the colour: a standalone curve's, and the one a curve set shares.
+    let row_colour = |s: &Session, name: &str| s.doc.curve_color(s.doc.find_feature(name).unwrap().id);
+    for name in &all.standalone {
+        assert_eq!(row_colour(&s, name), want.0, "{name}");
+    }
+    assert_eq!(s.doc.curve_color(all.set), want.0);
+    assert_eq!(s.doc.curve_color(all.sketch), None, "a sketch's own colour is the sketch's, not its curves'");
+    // One undo takes the look off every kind; one redo gives it back.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(all.looks(&s), plain);
+    assert_eq!(row_colour(&s, "Line1"), None);
+    assert_eq!(s.doc.curve_color(all.set), None);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(all.looks(&s), styled);
+    // Editing a standalone curve's points keeps how it is shown.
+    let id = s.doc.find_feature("Line1").unwrap().id;
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": id, "command": "curve.line", "start": point([0.0, 0.0, 20.0]), "end": point([30.0, 5.0, 20.0])}),
+    );
+    assert_eq!(all.looks(&s), styled);
+    // A key left out keeps what each curve has; null takes the property off every kind.
+    run(&mut s, "curve.set_color", all.call(json!({"line_style": null, "ends": null})));
+    let after = all.looks(&s);
+    assert!(
+        after.iter().all(|l| l.0 == want.0 && l.1.is_none() && l.2 == want.2 && l.3.ends == CurveEnds::None && l.3.opacity == Some(0.5)),
+        "{after:?}"
+    );
+    // The viewport reads the look of the standalone ones from the design.
+    for (_, name, _, color, style, weight) in crate::view::model_curves(&s) {
+        assert_eq!((color, style, weight), (want.0, None, want.2), "{name}");
+    }
+}
+
+/// Curves of different kinds picked together are changed together, or none is: a name that is no
+/// curve refuses the whole call and leaves the design as it was.
+#[test]
+fn a_look_given_to_several_kinds_of_curve_changes_all_or_none() {
+    let mut s = Session::default();
+    let all = every_kind_of_curve(&mut s);
+    let before = s.doc.clone();
+    let mut p = all.call(json!({"color": [1, 2, 3]}));
+    p["curves"].as_array_mut().unwrap().push(json!({"sketch": all.sketch, "curve": "nope"}));
+    fail(&mut s, "curve.set_color", p);
+    assert_eq!(s.doc, before);
+    let mut p = all.call(json!({"color": [1, 2, 3]}));
+    p["features"].as_array_mut().unwrap().push(json!("A"));
+    fail(&mut s, "curve.set_color", p);
+    assert_eq!(s.doc, before);
+}

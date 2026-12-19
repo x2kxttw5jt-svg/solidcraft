@@ -744,6 +744,7 @@ fn feature_row(
     let (component, path) = (here.component, here.path);
     let (id, label, icon) = (feature.id, feature.name.clone(), crate::timeline::icon_of(&feature.kind));
     let is_sketch = matches!(feature.kind, FeatureKind::Sketch { .. });
+    let is_model_curve = matches!(feature.kind, FeatureKind::ModelCurve { .. });
     let transfer_tip = crate::timeline::transfer_tip(&app.session.doc, &feature.kind);
     let is_construction = feature.kind.is_construction();
     let sketch = crate::timeline::TimelineKind::of(&feature.kind).profile_sketch();
@@ -786,7 +787,8 @@ fn feature_row(
         .flatten();
     // A body transfer says what it moves and from where to where (#26732).
     let state_tip = sketch_state.map(crate::sketch_state::SketchState::text).or(transfer_tip);
-    let ink = is_sketch.then(|| crate::sketch_state::icon_ink(app, id, sketch_state, &Tokens::get())).flatten();
+    // A curve shows its own colour the same way (a standalone curve is no sketch).
+    let ink = (is_sketch || is_model_curve).then(|| crate::sketch_state::row_ink(app, id, sketch_state, &Tokens::get())).flatten();
     // With marks on (Preferences › Sketch), a sketch's name follows its state's mark: (-) or (+).
     // Scripts and the rename box keep the name alone.
     let marked = (is_sketch && app.preferences.sketch_state_marks)

@@ -1380,6 +1380,48 @@ mod tests {
         assert_eq!(h.app.session.doc.sketch(set).unwrap(), original.sketch(set).unwrap());
     }
 
+    /// A helix, an intersection curve and a 3D curve picked in the view (as an included curve of
+    /// its sketch) take one look together: the window keeps every pick and sends one step.
+    #[test]
+    fn helix_intersection_and_picked_3d_curves_are_styled_together() {
+        use solidcraft_engine::sketch::CurveLineStyle;
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0], "body_name": "A"})).unwrap();
+        h.app.run("solid.box", json!({"length": 2, "width": 2, "height": 20, "corner": [4, 4, -5], "body_name": "B", "operation": "new"})).unwrap();
+        h.app
+            .run(
+                "curve.helix",
+                json!({"name": "Coil", "base": {"point": [30.0, 0.0, 0.0]}, "axis_point": {"point": [30.0, 0.0, 10.0]}, "radius": 4, "pitch": 5, "turns": 2}),
+            )
+            .unwrap();
+        h.app.run("curve.intersection", json!({"name": "Meet", "entity_bodies": ["A"], "tool_bodies": ["B"]})).unwrap();
+        let set = h.app.run("sketch.create3d", json!({"curve": true})).unwrap()["sketch"].as_u64().unwrap();
+        let wire = h.app.run("sketch.line3d", json!({"points": [[0, 0, 5], [0, 10, 15]]})).unwrap()["curves"][0].as_str().unwrap().to_owned();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.app.session.selection = vec![
+            Sel::ModelCurve { name: "Coil".into() },
+            Sel::ModelCurve { name: "Meet".into() },
+            Sel::ExternalSketchCurve { sketch: set, id: wire.clone() },
+        ];
+        h.app.start("appearance.assign");
+        let mut d = h.app.dialog.clone().unwrap();
+        assert_eq!(d.inputs[0].items.len(), 3, "every pick is kept");
+        let Kind::Appearance(k) = &mut d.kind else { panic!("appearance editor") };
+        assert!(k.curves);
+        k.curve.now.line_style = Some(Some(CurveLineStyle::Phantom));
+        let cmds = apply_commands(&h.app, &d).unwrap();
+        assert_eq!(cmds.len(), 1, "{cmds:?}");
+        h.app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
+        for name in ["Coil", "Meet"] {
+            match &h.app.session.doc.find_feature(name).unwrap().kind {
+                FeatureKind::ModelCurve { line_style, .. } => assert_eq!(*line_style, Some(CurveLineStyle::Phantom), "{name}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        let w = h.app.session.doc.sketch(set).unwrap().wires.iter().find(|w| w.id == wire).unwrap().clone();
+        assert_eq!(w.line_style, Some(CurveLineStyle::Phantom));
+    }
+
     /// Picks whose looks differ show Mixed, and only what the user changes is sent.
     #[test]
     fn mixed_looks_show_mixed_and_only_a_touched_property_is_sent() {

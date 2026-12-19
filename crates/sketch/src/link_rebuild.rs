@@ -11,7 +11,8 @@ use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
 
 use super::{LCurve, Layout, curve_points, pair_by_radius, point_roles, radii_apart, same_shape};
-use crate::model::{ConstraintKind, Result, Sketch};
+use crate::line_style::{CurveLineStyle, CurveMarks, CurveStrokeWeight};
+use crate::model::{ConstraintKind, Curve, Result, Sketch};
 
 /// Positions closer than this, relative to their distance from the origin, are one place.
 const TOL: f64 = 1e-6;
@@ -533,6 +534,43 @@ fn face_points(map: &mut [Option<usize>], cur: &[LCurve], lay: &Layout, identiti
     }
 }
 
+/// What a rebuilt link's new curve takes from the old curve it stands for: how the sketch uses it
+/// and how it is shown.
+#[derive(Clone, Copy)]
+struct Shown {
+    construction: bool,
+    centerline: bool,
+    color: Option<[u8; 3]>,
+    weight: Option<f32>,
+    line_style: Option<CurveLineStyle>,
+    stroke_weight: Option<CurveStrokeWeight>,
+    marks: CurveMarks,
+}
+
+impl Shown {
+    fn of(old: &Curve) -> Self {
+        Self {
+            construction: old.construction,
+            centerline: old.centerline,
+            color: old.color,
+            weight: old.weight,
+            line_style: old.line_style,
+            stroke_weight: old.stroke_weight,
+            marks: old.marks,
+        }
+    }
+
+    fn apply(&self, new: &mut Curve) {
+        new.construction = self.construction;
+        new.centerline = self.centerline;
+        new.color = self.color;
+        new.weight = self.weight;
+        new.line_style = self.line_style;
+        new.stroke_weight = self.stroke_weight;
+        new.marks = self.marks;
+    }
+}
+
 impl Sketch {
     /// Rebuild link `id`, whose entities are `points` and `curves` (laid out as `cur`, when they
     /// still are a layout), for its new shape `lay`. A curve of the sketch's own on an old point
@@ -793,15 +831,16 @@ impl Sketch {
             .filter_map(|(k, p)| Some((self.points.get(id_point(k)?)?.id.clone(), self.points.get(*p)?.id.clone())))
             .collect();
         let mut curve_ids: BTreeMap<String, String> = BTreeMap::new();
-        // A new curve that is an old one keeps how the sketch used it: a projected outline set to
-        // construction stays out of profiles (#17732).
-        let mut curve_flags: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+        // A new curve that is an old one keeps how the sketch used it (a projected outline set to
+        // construction stays out of profiles, #17732) and how it is shown (its colour, line type,
+        // weight, opacity and marks).
+        let mut curve_flags: BTreeMap<String, Shown> = BTreeMap::new();
         let mut reversed = BTreeSet::new();
         let mut unknown_direction = BTreeSet::new();
         for (k, (j, dir)) in &identities {
             if let (Some(new), Some(old)) = (self.curves.get(first_curve + j), curves.get(*k).and_then(|c| self.curves.get(*c))) {
                 curve_ids.insert(new.id.clone(), old.id.clone());
-                curve_flags.insert(new.id.clone(), (old.construction, old.centerline));
+                curve_flags.insert(new.id.clone(), Shown::of(old));
                 match dir {
                     Some(true) => {
                         reversed.insert(old.id.clone());
@@ -821,7 +860,7 @@ impl Sketch {
                 if curve_ids.contains_key(&new.id) || !stable_ids.insert(old.id.clone()) {
                     continue;
                 }
-                curve_flags.insert(new.id.clone(), (old.construction, old.centerline));
+                curve_flags.insert(new.id.clone(), Shown::of(old));
                 curve_ids.insert(new.id.clone(), old.id.clone());
             }
         }
@@ -835,8 +874,8 @@ impl Sketch {
                     curve.id.clone_from(temporary);
                 }
             } else {
-                if let Some((construction, centerline)) = curve_flags.get(&curve.id) {
-                    (curve.construction, curve.centerline) = (*construction, *centerline);
+                if let Some(shown) = curve_flags.get(&curve.id) {
+                    shown.apply(curve);
                 }
                 if let Some(stable) = curve_ids.get(&curve.id) {
                     curve.id.clone_from(stable);

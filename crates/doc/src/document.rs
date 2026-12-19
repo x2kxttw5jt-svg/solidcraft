@@ -9630,6 +9630,21 @@ impl Document {
         self.sketch(id).ok().and_then(|sketch| sketch.view.color)
     }
 
+    /// The colour feature `id`, a curve, is given: a standalone curve's own colour, or the colour
+    /// every 3D curve of a curve set shares. `None` for a curve left on the default colour, for
+    /// a set whose curves differ (the row has no one colour to show) and for any other feature.
+    pub fn curve_color(&self, id: u64) -> Option<[u8; 3]> {
+        match &self.feature(id)?.kind {
+            FeatureKind::ModelCurve { color, .. } => *color,
+            FeatureKind::Sketch { sketch, .. } if sketch.view.curve => {
+                let mut wires = sketch.wires.iter().filter(|w| w.ink_diameter.is_none());
+                let first = wires.next()?.color?;
+                wires.all(|w| w.color == Some(first)).then_some(first)
+            }
+            _ => None,
+        }
+    }
+
     /// Apply parameter values to every dimension in a sketch, to its points placed by parameters
     /// and to its equation curves (in place).
     pub fn apply_dimension_values(&self, vals: &std::collections::BTreeMap<String, expr::Value>, sk: &mut Sketch) -> Result<()> {

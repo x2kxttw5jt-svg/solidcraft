@@ -904,9 +904,61 @@ fn sketch_lines_in(
     active: bool,
     determined: &[bool],
     own: Option<[u8; 3]>,
-    mut sampler: impl FnMut(&Sketch, usize, &Plane) -> Vec<Vec<Vec3>>,
+    sampler: impl FnMut(&Sketch, usize, &Plane) -> Vec<Vec<Vec3>>,
     p: &Palette,
 ) -> Vec<(Vec<Vec3>, Rgb, bool)> {
+    sketch_lines_owned(sk, plane, active, determined, own, sampler, p).into_iter().map(|(pts, col, cons, _)| (pts, col, cons)).collect()
+}
+
+/// How a line of the headless scene is drawn beyond its colour: the line type the user chose
+/// (0: solid), its width, its opacity and whether it is drawn over bodies. The same fields for a
+/// sketch curve and a 3D curve.
+struct SceneLook {
+    mode: u8,
+    width: f64,
+    alpha: f32,
+    in_front: bool,
+}
+
+impl SceneLook {
+    fn of(sk: &Sketch, of: LineOf, construction: bool) -> Self {
+        let base = if construction { 1.0 } else { 1.6 };
+        let plain = Self { mode: 0, width: base, alpha: 1.0, in_front: false };
+        match of {
+            LineOf::Curve(i) => sk.curves.get(i).map_or(plain, |c| Self {
+                mode: c.line_style.map_or(0, solidcraft_sketch::CurveLineStyle::segment_mode),
+                width: base * f64::from(c.stroke().map_or(1.0, solidcraft_sketch::CurveStrokeWeight::sketch_scale)),
+                alpha: c.marks.alpha(),
+                in_front: c.marks.in_front,
+            }),
+            LineOf::Wire(i) => sk.wires.get(i).map_or(plain, |w| {
+                let (mode, px) = sketch_wire_stroke(w);
+                Self { mode, width: base * f64::from(px / 2.0), alpha: w.marks.alpha(), in_front: w.marks.in_front }
+            }),
+            LineOf::Corner => plain,
+        }
+    }
+}
+
+/// What a line of [`sketch_lines_owned`] draws: a sketch curve (its index), a 3D curve (its index
+/// in [`Sketch::wires`]) or a virtual corner's extension, which has no look of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineOf {
+    Curve(usize),
+    Wire(usize),
+    Corner,
+}
+
+/// [`sketch_lines_in`], each line with what it draws, so its look can be read from that.
+fn sketch_lines_owned(
+    sk: &Sketch,
+    plane: &Plane,
+    active: bool,
+    determined: &[bool],
+    own: Option<[u8; 3]>,
+    mut sampler: impl FnMut(&Sketch, usize, &Plane) -> Vec<Vec<Vec3>>,
+    p: &Palette,
+) -> Vec<(Vec<Vec3>, Rgb, bool, LineOf)> {
     let status_colours = active && !sk.view.custom_curve_colours;
     let done = match own {
         Some([r, g, b]) if !active => Rgb(r, g, b),
@@ -949,7 +1001,7 @@ fn sketch_lines_in(
             p.sketch
         };
         for part in sampler(sk, i, plane) {
-            out.push((part, col, c.construction || c.centerline));
+            out.push((part, col, c.construction || c.centerline, LineOf::Curve(i)));
         }
     }
     // Virtual sharp corners (kept by fillets and chamfers): thin extension lines from the
@@ -959,7 +1011,7 @@ fn sketch_lines_in(
         let mut run: Vec<Vec2> = Vec::new();
         for (a, b) in ext {
             if !run.is_empty() && run.last() != Some(&a) {
-                out.push((run.iter().map(|q| plane.to_world(*q)).collect(), p.sketch_construction, true));
+                out.push((run.iter().map(|q| plane.to_world(*q)).collect(), p.sketch_construction, true, LineOf::Corner));
                 run.clear();
             }
             if run.is_empty() {
@@ -968,11 +1020,11 @@ fn sketch_lines_in(
             run.push(b);
         }
         if !run.is_empty() {
-            out.push((run.iter().map(|q| plane.to_world(*q)).collect(), p.sketch_construction, true));
+            out.push((run.iter().map(|q| plane.to_world(*q)).collect(), p.sketch_construction, true, LineOf::Corner));
         }
     }
     // 3D curves are in world coordinates already, one line each, last ([`sketch_wires_shown`]).
-    for w in sketch_wires_shown(sk) {
+    for (wi, w) in sk.wires.iter().enumerate().filter(|(_, w)| sketch_wire_shown(sk, w)) {
         // Curves drawn in a 3D sketch look like the sketch's own; included ones are references.
         // A colour of its own shows wherever the sketch's state colours don't.
         let col = if let Some([r, g, b]) = w.color.filter(|_| !status_colours) {
@@ -986,7 +1038,7 @@ fn sketch_lines_in(
         } else {
             done
         };
-        out.push((w.pts.clone(), col, false));
+        out.push((w.pts.clone(), col, false, LineOf::Wire(wi)));
     }
     out
 }
@@ -1048,8 +1100,13 @@ pub fn sketch_curve_stroke_weight(sk: &Sketch, index: usize) -> f32 {
 /// lines (the last of them, one each): not brush strokes, not included curves while projected
 /// geometry is hidden, not the curves of a hidden link.
 pub fn sketch_wires_shown(sk: &Sketch) -> impl Iterator<Item = &solidcraft_sketch::Wire> {
-    let hidden_link = |w: &solidcraft_sketch::Wire| w.link.as_deref().and_then(|l| sk.link(l)).is_some_and(|l| l.hidden);
-    sk.wires.iter().filter(move |w| w.ink_diameter.is_none() && (!w.fit.is_empty() || !sk.view.hide_projected) && !hidden_link(w))
+    sk.wires.iter().filter(move |w| sketch_wire_shown(sk, w))
+}
+
+/// Is 3D curve `w` of `sk` drawn ([`sketch_wires_shown`])?
+fn sketch_wire_shown(sk: &Sketch, w: &solidcraft_sketch::Wire) -> bool {
+    let hidden_link = w.link.as_deref().and_then(|l| sk.link(l)).is_some_and(|l| l.hidden);
+    w.ink_diameter.is_none() && (!w.fit.is_empty() || !sk.view.hide_projected) && !hidden_link
 }
 
 /// A 3D sketch curve's stroke: its dash mode ([`solidcraft_sketch::CurveLineStyle::segment_mode`])
@@ -1636,8 +1693,24 @@ fn build_scene(
             tracked_ok = false;
         }
         let own = s.doc.sketch_color(ss.feature);
-        for (pts, col, cons) in sketch_lines_in(&ss.sketch, &ss.plane, active, &ss.report.curve_determined, own, &mut sampler, p) {
-            sc.lines.push(SceneLine { points: pts, color: col, alpha: 1.0, width: if cons { 1.0 } else { 1.6 }, on_top: active, motion_slot: 0 });
+        for (pts, col, cons, of) in sketch_lines_owned(&ss.sketch, &ss.plane, active, &ss.report.curve_determined, own, &mut sampler, p) {
+            let look = SceneLook::of(&ss.sketch, of, cons);
+            // A line type the user chose is drawn; the construction and centreline defaults stay solid here.
+            let pieces = if look.mode == 0 {
+                vec![pts]
+            } else {
+                solidcraft_render::stroke_segments(&pts, look.mode, 1.0, 0.0).into_iter().map(|(a, b)| vec![a, b]).collect()
+            };
+            for points in pieces {
+                sc.lines.push(SceneLine {
+                    points,
+                    color: col,
+                    alpha: look.alpha,
+                    width: look.width,
+                    on_top: active || look.in_front,
+                    motion_slot: 0,
+                });
+            }
         }
         for wire in &ss.sketch.wires {
             if let Some(diameter) = wire.ink_diameter {

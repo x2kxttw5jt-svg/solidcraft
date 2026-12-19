@@ -2384,3 +2384,40 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     assert_eq!(fsk.points, saved_fsk.points);
     assert_eq!(fsk.curves, saved_fsk.curves);
 }
+
+/// A projected curve that a rebuild of its link makes again under the same id keeps how it is
+/// shown: its colour, line type, weight, opacity and marks.
+#[test]
+fn a_rebuilt_projection_keeps_how_its_curves_are_shown() {
+    use crate::{CurveEnds, CurveLineStyle, CurveMarks, CurveStrokeWeight};
+    let mut sk = Sketch::new();
+    // A named edge saved as a spline and now an arc: the link is rebuilt and `s1` is that edge again.
+    let spline = LinkGeom::Spline {
+        pts: vec![Vec2::new(1., 0.), Vec2::new(1., 1.), Vec2::new(0., 1.)],
+        control: true,
+        degree: 2,
+        periodic: false,
+        nurbs: Some(crate::Nurbs { knots: vec![0., 0., 0., 1., 1., 1.], weights: vec![1., std::f64::consts::FRAC_1_SQRT_2, 1.] }),
+    };
+    let link = sk.add_link(LinkKind::Project, LinkSource::Edge { body: "Cap".into(), at: Vec3::ZERO }, &[spline]).unwrap();
+    sk.links[0].edge_name = Some("cap-edge".into());
+    let look = CurveMarks { opacity: Some(0.5), ends: CurveEnds::Dot, end_points: true, fit_points: false, in_front: true };
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
+    for c in sk.link_curves(&link) {
+        let cu = &mut sk.curves[c];
+        cu.color = Some([10, 20, 30]);
+        cu.line_style = Some(CurveLineStyle::Dashed);
+        cu.stroke_weight = Some(CurveStrokeWeight::Thick);
+        cu.marks = look;
+    }
+    let arc = LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(1., 0.), b: Vec2::new(0., 1.) };
+    assert!(sk.update_link_named(&link, &[arc], &["cap-edge".into()]).unwrap(), "the link is rebuilt");
+    let kept: Vec<&crate::Curve> = sk.curves.iter().filter(|c| ids.contains(&c.id)).collect();
+    assert!(!kept.is_empty(), "the rebuilt curves keep some of their ids");
+    for c in kept {
+        assert_eq!(c.color, Some([10, 20, 30]), "{}", c.id);
+        assert_eq!(c.line_style, Some(CurveLineStyle::Dashed), "{}", c.id);
+        assert_eq!(c.stroke_weight, Some(CurveStrokeWeight::Thick), "{}", c.id);
+        assert_eq!(c.marks, look, "{}", c.id);
+    }
+}

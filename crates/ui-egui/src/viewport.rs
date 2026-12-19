@@ -5560,6 +5560,13 @@ pub(crate) fn sketch_segments(pts: &[Vec3], mode: u8, unit: f64, phase: f64) -> 
     solidcraft_engine::render::stroke_segments(pts, mode, unit, phase)
 }
 
+/// The pieces a picked 3D curve is lit in: its own line type's dashes, as it is drawn, not a
+/// solid line over them. `unit` is the grid step the dashes are measured in.
+fn wire_highlight(w: &solidcraft_engine::sketch::Wire, unit: f64) -> Vec<(Vec3, Vec3)> {
+    let (mode, width) = solidcraft_engine::view::sketch_wire_stroke(w);
+    if mode == 0 { w.pts.windows(2).map(|q| (q[0], q[1])).collect() } else { sketch_segments(&w.pts, mode, unit * dash_scale(width), 0.0) }
+}
+
 /// The drawn pieces of a polyline in a dash pattern (on, off, on, off… lengths), its first point
 /// `phase` along the pattern (any distance, wrapped to one period; 0 starts on a dash).
 pub(crate) fn dashes(pts: &[Vec3], pattern: &[f64], phase: f64) -> Vec<(Vec3, Vec3)> {
@@ -11005,8 +11012,8 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 let sel_edge = feedback.color(c4(t.sel_edge));
                 for ss in st.sketches.iter().filter(|ss| sketch.is_none_or(|k| ss.feature == k)) {
                     if let Some(w) = ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i)) {
-                        for q in w.pts.windows(2) {
-                            feedback.line(q[0].to_f32(), q[1].to_f32(), sel_edge, 3.5, true);
+                        for (a, b) in wire_highlight(w, grid_step(app.cam.half_height()).0) {
+                            feedback.line(a.to_f32(), b.to_f32(), sel_edge, 3.5, true);
                         }
                     }
                 }
@@ -11029,8 +11036,8 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 } else if let Some(w) = st.sketch(*sketch).and_then(|ss| ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i)))
                     && w.ink_diameter.is_none()
                 {
-                    for q in w.pts.windows(2) {
-                        feedback.line(q[0].to_f32(), q[1].to_f32(), sel_edge, 3.5, true);
+                    for (a, b) in wire_highlight(w, grid_step(app.cam.half_height()).0) {
+                        feedback.line(a.to_f32(), b.to_f32(), sel_edge, 3.5, true);
                     }
                 }
             }

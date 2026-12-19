@@ -473,3 +473,42 @@ fn a_sketch_colour_is_set_cleared_undone_and_redone() {
     s.execute("edit.redo", &json!({})).unwrap();
     assert_eq!(s.doc.sketch_color(sketch), Some(own));
 }
+
+/// A sketch curve and a 3D curve are drawn as their look says in the headless scene too: their
+/// colour, the line type chosen, the weight, the opacity and drawing over bodies.
+#[test]
+fn a_sketch_curve_and_a_3d_curve_are_drawn_as_their_look_says() {
+    let mut s = Session::default();
+    s.execute("sketch.create", &json!({"plane":"XY","name":"Flat"})).unwrap();
+    let flat = s.active_sketch.unwrap();
+    let line = s.execute("sketch.line", &json!({"points":[[0,0],[40,0]],"infer":false})).unwrap()["curves"][0].as_str().unwrap().to_string();
+    s.execute("sketch.finish", &json!({})).unwrap();
+    s.execute("sketch.create3d", &json!({"curve": true})).unwrap();
+    let set = s.active_sketch.unwrap();
+    let wire = s.execute("sketch.line3d", &json!({"points":[[0,10,0],[40,10,10]]})).unwrap()["curves"][0].as_str().unwrap().to_string();
+    s.execute("sketch.finish", &json!({})).unwrap();
+    let cam = Camera::default();
+    let own = Rgb(200, 40, 40);
+    let drawn = |s: &Session| scene(s, &cam).unwrap().lines.into_iter().filter(|l| l.color == own).collect::<Vec<_>>();
+    assert!(drawn(&s).is_empty(), "no curve has the colour yet");
+    s.execute(
+        "curve.set_color",
+        &json!({"curves":[{"sketch":flat,"curve":line},{"sketch":set,"curve":wire}],
+            "color":[200,40,40],"line_style":"dashed","stroke_weight":"thick","opacity":0.5,"in_front":true}),
+    )
+    .unwrap();
+    s.refresh();
+    let lines = drawn(&s);
+    // Each curve is cut into dashes, each dash as translucent, as wide and in front as asked.
+    assert!(lines.len() > 4, "{} pieces", lines.len());
+    for l in &lines {
+        assert!((l.alpha - 0.5).abs() < 1e-6, "{}", l.alpha);
+        assert!(l.width > 2.0, "thick is wider than the 1.6 default: {}", l.width);
+        assert!(l.on_top);
+        assert_eq!(l.points.len(), 2);
+    }
+    // One undo puts both back to the plain look: one solid line each.
+    s.execute("edit.undo", &json!({})).unwrap();
+    s.refresh();
+    assert!(drawn(&s).is_empty());
+}

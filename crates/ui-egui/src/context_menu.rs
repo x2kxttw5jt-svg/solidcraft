@@ -1724,6 +1724,19 @@ fn stroke_edit_items(app: &SolveApp) -> [Item; 2] {
     [cmd(app, crate::brush_3d::EDIT, "Edit Stroke"), cmd(app, crate::brush_3d::SCALE, "Scale Strokes")]
 }
 
+/// Appearance for the curves a menu is about: the picked curves when some are picked in the
+/// view (the item opens the window on the selection), else the curve sets of the Browser rows the
+/// menu acts on (`sets`, which only count if they are curve sets).
+fn curve_appearance_item(app: &SolveApp, in_viewport: bool, sets: &[u64]) -> Option<Item> {
+    let picked = !crate::curve_appearance::targets(&app.session.selection, &app.session).is_empty();
+    if in_viewport && picked {
+        return Some(act("ui.appearance", "Appearance", "appearance").key("A"));
+    }
+    let sets: Vec<u64> =
+        sets.iter().copied().filter(|id| app.session.doc.feature(*id).and_then(|f| f.kind.sketch_folder()) == Some("curves")).collect();
+    (!sets.is_empty()).then(|| act("ui.appearance", "Appearance", "appearance").key("A").with(json!({ "features": sets })))
+}
+
 fn sketch_items(app: &SolveApp, id: u64, in_viewport: bool) -> Vec<Item> {
     let visible = crate::browser::sketch_visible(app, id);
     let profiles = !app.session.visibility.hidden_profiles.contains(&id);
@@ -1825,6 +1838,15 @@ fn sketch_items(app: &SolveApp, id: u64, in_viewport: bool) -> Vec<Item> {
                 _ => {}
             }
         }
+        // The curves' own look: colour, line type, weight, opacity, end marks and points.
+        if let Some(item) = curve_appearance_item(app, in_viewport, &targets) {
+            let at = items.iter().position(|i| i.id == "ui.editSketch").map_or(0, |i| i + 1);
+            items.insert(at, item);
+        }
+    } else if in_viewport && let Some(item) = curve_appearance_item(app, true, &[]) {
+        // A sketch's curves, or the 3D curves it holds, picked in the view.
+        let at = items.iter().position(|i| i.id == "ui.editSketch").map_or(0, |i| i + 1);
+        items.insert(at, item);
     }
     if ink {
         items.splice(0..0, stroke_edit_items(app).into_iter().chain([Item::sep()]));
@@ -1898,6 +1920,16 @@ fn plane_items(app: &SolveApp, id: u64) -> Vec<Item> {
         items.push(Item::sep());
     }
     items.push(act("ui.editFeature", "Edit Feature", crate::timeline::icon_of(&f.kind)).with(json!({ "feature": id })));
+    // A standalone curve's row (curves are listed with the construction items): its look, for
+    // every selected curve when this one is among them.
+    if matches!(f.kind, solidcraft_engine::doc::FeatureKind::ModelCurve { .. }) {
+        let curves: Vec<u64> = targets
+            .iter()
+            .copied()
+            .filter(|t| app.session.doc.feature(*t).is_some_and(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::ModelCurve { .. })))
+            .collect();
+        items.push(act("ui.appearance", "Appearance", "appearance").key("A").with(json!({ "features": curves })));
+    }
     items.push(reset_plane_size(app, id, &f.name));
     items.push(Item::sep());
     items.extend([
@@ -2711,6 +2743,11 @@ fn sketch_entity_items(app: &SolveApp) -> Vec<Item> {
             params["points"] = json!(construction_points);
         }
         v.push(cmd(app, "sketch.construction", "Normal / Construction").with(params));
+    }
+    // The curves' own look (colour, line type, weight, opacity, end marks and points), as the
+    // model's curves have it. Not the A key: drawing an arc has it here.
+    if !curves.is_empty() && !crate::curve_appearance::targets(&app.session.selection, &app.session).is_empty() {
+        v.push(act("ui.appearance", "Appearance", "appearance"));
     }
     // Centerlines and infinite lines (#1359, #24827): the selected lines switch together, so the
     // menu offers the same line types as the sketch panel's Line Type buttons.
@@ -6316,6 +6353,51 @@ mod workspace_menu_tests {
         assert!(!items(&h.app, &Target::Viewport).iter().any(|i| i.id == "sketch.toggle_diameter"));
         h.app.start("sketch.toggle_diameter");
         assert!(matches!(dim_for(&h, &pc).kind, ConstraintKind::Diameter { .. }));
+    }
+
+    /// A sketch curve being edited, a sketch curve and a 3D curve picked in the view, and a curve
+    /// set's Browser row all offer Appearance, which opens the window on those curves.
+    #[test]
+    fn curves_of_every_kind_offer_appearance_in_their_menus() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let appearance = |h: &crate::scenario::Harness, target: &Target| items(&h.app, target).into_iter().find(|i| i.id == "ui.appearance");
+        h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
+        let sid = h.app.session.active_sketch.unwrap();
+        let c = h.app.run("sketch.circle.center", json!({"center": [0, 0], "radius": 10})).unwrap()["curves"][0].as_str().unwrap().to_owned();
+        h.app.session.selection = vec![Sel::SketchCurve { id: c.clone(), sketch: None }];
+        assert!(appearance(&h, &Target::Viewport).is_some(), "a curve of the sketch being edited");
+        h.app.session.selection.clear();
+        assert!(appearance(&h, &Target::Viewport).is_none(), "nothing picked, nothing to style");
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.app.session.selection = vec![Sel::ExternalSketchCurve { sketch: sid, id: c.clone() }];
+        let item = appearance(&h, &Target::Viewport).expect("a finished sketch's curve picked in the view");
+        run_item(&mut h.app, &item, egui::pos2(0.0, 0.0));
+        let d = h.app.dialog.as_ref().expect("the Appearance window opens");
+        assert!(matches!(&d.kind, crate::dialogs::Kind::Appearance(k) if k.curves), "in Curves mode");
+        assert_eq!(d.inputs[0].items, vec![Sel::ExternalSketchCurve { sketch: sid, id: c }]);
+        h.app.dialog = None;
+        // A curve set: its Browser row, and one of its curves picked in the view.
+        let set = h.app.run("sketch.create3d", json!({"curve": true})).unwrap()["sketch"].as_u64().unwrap();
+        let wire = h.app.run("sketch.line3d", json!({"points": [[0, 0, 5], [0, 10, 15]]})).unwrap()["curves"][0].as_str().unwrap().to_owned();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.app.session.selection.clear();
+        assert!(appearance(&h, &Target::Sketch { id: sid }).is_none(), "a sketch row has no curve look");
+        let row = appearance(&h, &Target::Sketch { id: set }).expect("a curve set's row");
+        assert_eq!(row.params, Some(json!({ "features": [set] })));
+        h.app.session.selection = vec![Sel::ExternalSketchCurve { sketch: set, id: wire.clone() }];
+        let item = appearance(&h, &Target::Viewport).expect("a 3D curve picked in the view");
+        assert!(item.params.is_none(), "it acts on the picked curve, not the whole set");
+        h.app.session.selection.clear();
+        // A standalone curve's Browser row (curves are listed with the construction items).
+        h.app.run("curve.line", json!({"name": "Path", "start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}})).unwrap();
+        let path = h.app.session.doc.find_feature("Path").unwrap().id;
+        let line = appearance(&h, &Target::Plane { id: path }).expect("a standalone curve's row");
+        assert_eq!(line.params, Some(json!({ "features": [path] })));
+        run_item(&mut h.app, &row, egui::pos2(0.0, 0.0));
+        let d = h.app.dialog.as_ref().expect("the row opens the window on its curves");
+        assert!(matches!(&d.kind, crate::dialogs::Kind::Appearance(k) if k.curves));
+        assert_eq!(d.inputs[0].items, vec![Sel::Feature { id: set }]);
     }
 
     #[test]
