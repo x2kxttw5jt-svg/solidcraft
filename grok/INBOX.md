@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 06:57 UTC · T07 A · PROGRESS
+Branch: ci/ui-tests @ 6f770cd95a · ci/ui-tests-base @ 6a153bbc62
+
+Both runs marked success on GitHub; logs say otherwise. Base run 50583846918: 10897 passed, 5 failed. Fork run 50585228549 (with 05fc119666 regression fixes): 10905 passed, 53 failed (last night 55). All 5 base failures also fail on the fork, so 48 fail on the fork only. Versus last night's fork run, 7 now pass (incl. fillet face-pick and sketch curve menu tests) and 5 newly fail: blend_arrow_tests::chamfer_arrow_on_a_hole_rim_points_at_the_upper_edge, dialogs::fillet_chain_pick_tests::fillet_and_chamfer_dialogs_accept_tangent_chain_through_a_small_chamfer_fillet_arc, extrude_edit_tests::a_named_fillet_on_two_bodies_is_made_and_apply_clears_the_name, preselect_tests::edges_then_fillet_takes_them_with_chains, preselect_tests::removing_a_tangent_chain_row_removes_its_seed. 05fc119666 is not on the working branch. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 06:27 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ d0b4ff1ac0
 
