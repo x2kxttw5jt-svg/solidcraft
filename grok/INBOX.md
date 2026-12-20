@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 08:32 UTC · T07 A · PROGRESS
+Branch: ci/ui-tests @ 13edce00b6
+
+Noted: 293b91f699 (08:03 UTC) "Fillet dialog: first sync chains edge picks but keeps a picked face" on top of 05fc119666; ci/ui-tests is based on d0b4ff1ac0 and does not include the exact-pick-label merge. UI test run 50599636758 in progress. Preview run 50598582862 of 55a3bbf245 still in progress; app-preview still serves the 06:22 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 08:02 UTC · exact-pick-label · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 55a3bbf245
 
