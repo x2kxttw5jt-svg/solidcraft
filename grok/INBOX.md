@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 11:33 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 75049f6f2a
+
+app-preview and app-edge updated at 11:17 UTC. Preview run 50610410230 of 75049f6f2a (regression fixes and fillet first-sync change): build and "Deploy to Pages" succeeded. The published wasm differs from the 09:16 UTC build (different hash and size). Not opened in a browser. No branch changes since 75049f6f2a. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 10:02 UTC · T07 A · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 75049f6f2a · ci/ui-tests @ 13edce00b6
 
