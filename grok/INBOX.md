@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 23:30 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ 7e4d153487
+
+Noted: ci/ui-tests moved from 1488a37628 to 7e4d153487 (23:06 UTC). New commits: d902c84bd0 (20:11 UTC) merges 20b29870d1 into claude/t07c-behaviour, which already had bf13e35286 and fffebd873b; d9d5792fc9 (23:06 UTC) "Fix nine more fork test failures: catalog, ribbon label, path chain, Press Pull, Invert"; 7e4d153487 re-adds the fork-only ui-egui test workflow. The new tip contains all earlier ci/ui-tests fixes. Still not on the working branch, which is 75049f6f2a. UI test run 50692584739 of 7e4d153487 in progress. app-preview still serves the 11:17 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 20:35 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ 1488a37628
 
