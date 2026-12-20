@@ -344,7 +344,7 @@ pub fn render_picks(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody, se
     let n = d.inputs.len();
     if method == AXES {
         sync_axes(d);
-        origin_rows(app, d, host);
+        origin_rows(app, d, host, session);
         axes_rows(app, d, host, session);
         return;
     }
@@ -352,18 +352,33 @@ pub fn render_picks(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody, se
         // Everything before the Origin, the Origin as a curve window's point, then the rest.
         Some(o) => {
             picks_range(host, d, session, 0..o, PickLayout::Inline);
-            origin_rows(app, d, host);
+            origin_rows(app, d, host, session);
             picks_range(host, d, session, o + 1..n, PickLayout::Inline);
         }
-        None if n > 0 => picks_range(host, d, session, 0..n, PickLayout::Inline),
-        None => {}
+        None => {
+            if n > 0 {
+                picks_range(host, d, session, 0..n, PickLayout::Inline);
+            }
+            // A method with no Origin pick still has an origin: say where an edited one is.
+            origin_hint(app, d, host, session);
+        }
     }
 }
 
 /// The Origin: the point section of the 3D curve windows, and where the origin works out to be.
-fn origin_rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
+fn origin_rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody, session: &solidcraft_engine::Session) {
     crate::curve_points::rows(app, d, host);
-    if let Some(at) = crate::curve_points::origin_now(d) {
+    origin_hint(app, d, host, session);
+}
+
+/// "Origin at X, Y, Z": the Origin pick's point, else, for a coordinate system being edited, where
+/// it is now (every method, whether or not it has an Origin pick).
+fn origin_hint(app: &SolveApp, d: &Dialog, host: &mut impl ToolBody, session: &solidcraft_engine::Session) {
+    // An edit rolls the timeline back to before the feature, so its frame is read from the
+    // design as it was when the edit began.
+    let before = app.editing_state.as_ref().map_or(session, |e| &e.original);
+    let saved = d.editing.and_then(|(id, _)| solidcraft_engine::view::construction_frames(before).into_iter().find(|f| f.0 == id)).map(|f| f.2);
+    if let Some(at) = crate::curve_points::origin_now(d).or(saved) {
         let text = tr!("ui.csys_origin_at", point = &crate::curve_points::coords_text(app, at));
         render(host, [Field::hint("csys_origin_now", &text)]);
     }

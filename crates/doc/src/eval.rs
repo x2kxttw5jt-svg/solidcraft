@@ -24887,7 +24887,7 @@ fn source_pattern_transforms(
                 out.push(rotation(origin, axis, step * alignment.multiplier(i, *reversed)));
             }
         }
-        crate::PatternKind::PointCsys { locations, orientation, .. } => {
+        crate::PatternKind::PointCsys { locations, reference, orientation, .. } => {
             if locations.len() < 2 {
                 return Err(DocError::Invalid("pick at least two points or coordinate systems".into()));
             }
@@ -24904,10 +24904,27 @@ fn source_pattern_transforms(
                     .map_err(|_| DocError::Invalid("each location must be a point or a coordinate system datum".into()))?;
                 Ok((p, crate::construct::frame_matrix(p, Vec3::X, Vec3::Y)))
             };
-            // The copies keep the seed's relation to the first location.
-            let (p0, r0) = resolve_loc(&locations[0])?;
-            for g in &locations[1..] {
+            // The copies keep the seed's relation to the reference: the first location unless
+            // one is given, in which case every location it is not makes a copy.
+            let (p0, r0, rest) = match reference {
+                None => {
+                    let (p0, r0) = resolve_loc(&locations[0])?;
+                    (p0, r0, &locations[1..])
+                }
+                Some(g) => {
+                    let (p0, r0) = resolve_loc(g)?;
+                    (p0, r0, &locations[..])
+                }
+            };
+            for g in rest {
                 let (pk, rk) = resolve_loc(g)?;
+                let same_turn = matches!(orientation, crate::PointPatternOrientation::KeepOriginal)
+                    || rk.iter().flatten().zip(r0.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9);
+                if reference.is_some() && pk.dist(p0) < 1e-9 && same_turn {
+                    // The reference itself: where the original already is (turned alike, when
+                    // copies turn with their location).
+                    continue;
+                }
                 out.push(match orientation {
                     crate::PointPatternOrientation::KeepOriginal => translation(pk - p0),
                     crate::PointPatternOrientation::AlignToTargetCsys => frame_to_frame(p0, &r0, pk, &rk),

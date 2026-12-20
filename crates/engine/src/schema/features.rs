@@ -2356,6 +2356,11 @@ pub struct PatternPointParams {
     #[serde(default, deserialize_with = "present")]
     #[schemars(length(min = 2, max = 1000))]
     pub locations: Option<Vec<GeoRefParam>>,
+    /// The point or coordinate system the pattern is measured from, where the originals sit: a
+    /// point or coordinate system as in `locations`, or a bare name. Left out, the first location
+    /// is the reference and makes no copy. A location equal to the reference makes no copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<GeoRefParam>,
     /// How each copy is turned. Default: keep_original.
     #[serde(default, deserialize_with = "present")]
     pub orientation: Option<PointPatternOrientationParam>,

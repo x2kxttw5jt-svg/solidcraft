@@ -5406,6 +5406,12 @@ fn point_pattern_inputs() -> Vec<SelInput> {
             selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES,
             true,
         ),
+        // Where the pattern is measured from; left empty, the first location.
+        SelInput::new(
+            "ui.pattern_points_reference",
+            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES,
+            false,
+        ),
     ]
 }
 
@@ -11768,6 +11774,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 "locations": Value::Array(locations?),
                 "orientation": if *orientation == 1 { "align_to_target_csys" } else { "keep_original" },
             });
+            if let Some(sel) = sels(d, 2).first() {
+                p["reference"] = construct_ref(app, sel)?;
+            }
             pattern_objects(s, sels(d, 0), d.editing.is_some(), &mut p);
             ("solid.pattern.point_csys", p)
         }
@@ -15437,7 +15446,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     }
                     d
                 }
-                PatternKind::PointCsys { locations, orientation, skip, skip_members } => {
+                PatternKind::PointCsys { locations, reference, orientation, skip, skip_members } => {
                     let mut d = start("solid.pattern.point_csys")?;
                     d.set_pattern_skipped(skip.clone(), skip_members.clone());
                     d.kind = Kind::PointPattern {
@@ -15448,6 +15457,9 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     };
                     if let Some(inp) = d.inputs.get_mut(1) {
                         inp.items = locations.iter().filter_map(|g| saved_pick(s, g)).collect();
+                    }
+                    if let Some(inp) = d.inputs.get_mut(2) {
+                        inp.items = reference.iter().filter_map(|g| saved_pick(s, g)).collect();
                     }
                     d.pattern_skip_selecting = d.has_pattern_skips();
                     d

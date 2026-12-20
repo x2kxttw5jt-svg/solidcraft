@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.pattern_points_first_note": "The pattern is measured from the first location: the objects stay there and the copies keep their relation to it. To measure from another point, pick it below.",
+    "ui.pattern_points_reference": "Measure from (optional)"
+  },
+  "ar": {
+    "ui.pattern_points_first_note": "يُقاس النمط من الموضع الأول: تبقى الكائنات هناك وتحتفظ النسخ بعلاقتها به. لاستخدام نقطة أخرى، حدّدها أدناه.",
+    "ui.pattern_points_reference": "القياس من (اختياري)"
+  },
+  "de": {
+    "ui.pattern_points_first_note": "Das Muster wird vom ersten Ort aus gemessen: Die Objekte bleiben dort und die Kopien behalten ihre Beziehung dazu. Für einen anderen Bezugspunkt wählen Sie ihn unten.",
+    "ui.pattern_points_reference": "Gemessen von (optional)"
+  },
+  "he": {
+    "ui.pattern_points_first_note": "התבנית נמדדת מהמיקום הראשון: העצמים נשארים שם והעותקים שומרים על היחס אליו. כדי למדוד מנקודה אחרת, בחרו אותה למטה.",
+    "ui.pattern_points_reference": "מדידה מ… (אופציונלי)"
+  },
+  "ja": {
+    "ui.pattern_points_first_note": "パターンは最初の位置を基準に測られます。オブジェクトはそこに残り、コピーはその位置との関係を保ちます。別の点を基準にするには、下で選びます。",
+    "ui.pattern_points_reference": "基準点（省略可）"
+  },
+  "ko": {
+    "ui.pattern_points_first_note": "패턴은 첫 번째 위치를 기준으로 측정됩니다. 객체는 그 자리에 남고 복사본은 그 위치와의 관계를 유지합니다. 다른 점을 기준으로 하려면 아래에서 선택하세요.",
+    "ui.pattern_points_reference": "기준점 (선택)"
+  },
+  "vi": {
+    "ui.pattern_points_first_note": "Mẫu được đo từ vị trí đầu tiên: các đối tượng ở lại đó và các bản sao giữ quan hệ với nó. Để đo từ điểm khác, hãy chọn điểm đó bên dưới.",
+    "ui.pattern_points_reference": "Đo từ (tùy chọn)"
+  },
+  "zh": {
+    "ui.pattern_points_first_note": "阵列以第一个位置为基准：对象留在原处，副本保持与它的相对关系。若要以其他点为基准，请在下方选取。",
+    "ui.pattern_points_reference": "测量基准（可选）"
+  }
+}

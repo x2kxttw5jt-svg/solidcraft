@@ -2965,18 +2965,18 @@ fn a_coordinate_system_on_a_vertex_follows_the_part() {
     assert!((x.cross(y) - z).len() < 1e-9 && x.dot(z).abs() < 1e-9, "right-handed and square");
     run(&mut s, "parameters.change", json!({"name": "L", "expression": "70 mm"}));
     assert!(near(frame(&s, "Corner").0, Vec3::new(70.0, 30.0, 20.0)), "{:?}", frame(&s, "Corner").0);
-    // Hidden until shown, as an Origin folder's items are.
-    assert!(!s.construction_visible("Corner"));
-    // Shown and hidden again from the Browser as other construction items are.
-    run(&mut s, "browser.visibility", json!({"items": ["Corner"], "visible": true}));
+    // Shown at once, as other construction items are.
     assert!(s.construction_visible("Corner"));
+    // Hidden and shown again from the Browser as other construction items are.
     run(&mut s, "browser.visibility", json!({"items": ["Corner"], "visible": false}));
     assert!(!s.construction_visible("Corner"));
-    // Made in a computation the app adopts (as its dialogs run), it starts hidden there too.
+    run(&mut s, "browser.visibility", json!({"items": ["Corner"], "visible": true}));
+    assert!(s.construction_visible("Corner"));
+    // Made in a computation the app adopts (as its dialogs run), it is shown there too.
     let mut computed = s.scratch();
     run(&mut computed, "construct.coordinate_system", json!({"origin": [0, 0, 0], "name": "Later"}));
     s.accept_computed(computed).unwrap();
-    assert!(s.doc.find_feature("Later").is_some() && !s.construction_visible("Later"));
+    assert!(s.doc.find_feature("Later").is_some() && s.construction_visible("Later"));
 }
 
 /// Typed: the origin at a point and the axes along directions given as numbers; X is laid square
@@ -3429,6 +3429,45 @@ fn pattern_by_points_places_copies_from_the_first_location() {
     let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
     got.sort();
     assert_eq!(got, vec![[0, 0, 0, 10_000, 10_000, 10_000], [30_000, 0, 0, 40_000, 10_000, 10_000]]);
+}
+
+/// A chosen reference point is where the pattern is measured from: the seed sits at the
+/// reference, every other location gets a copy, and one equal to the reference gets none. Without
+/// one the first location is the reference, as designs saved before it was offered.
+#[test]
+fn pattern_by_points_measures_from_a_chosen_reference() {
+    let corner_boxes = |reference: Option<serde_json::Value>| {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [30, 0, 0], "name": "Seed"}));
+        let mut p = json!({"features": ["Seed"], "locations": [{"point": [0, 0, 0]}, {"point": [30, 0, 0]}, {"point": [60, 0, 0]}]});
+        if let Some(r) = reference {
+            p["reference"] = r;
+        }
+        run(&mut s, "solid.pattern.point_csys", p);
+        let mut got: Vec<[i64; 6]> = boxes(&s).into_iter().map(|b| b.1).collect();
+        got.sort();
+        got
+    };
+    // The seed sits at the middle location: copies go to the other two.
+    assert_eq!(
+        corner_boxes(Some(json!({"point": [30, 0, 0]}))),
+        vec![[0, 0, 0, 10_000, 10_000, 10_000], [30_000, 0, 0, 40_000, 10_000, 10_000], [60_000, 0, 0, 70_000, 10_000, 10_000]]
+    );
+    // A reference that is no location: every location gets a copy.
+    assert_eq!(
+        corner_boxes(Some(json!({"point": [15, 0, 0]}))),
+        vec![
+            [15_000, 0, 0, 25_000, 10_000, 10_000],
+            [30_000, 0, 0, 40_000, 10_000, 10_000],
+            [45_000, 0, 0, 55_000, 10_000, 10_000],
+            [75_000, 0, 0, 85_000, 10_000, 10_000]
+        ]
+    );
+    // Left out, the first location is the reference: the seed's offset from it carries to the rest.
+    assert_eq!(
+        corner_boxes(None),
+        vec![[30_000, 0, 0, 40_000, 10_000, 10_000], [60_000, 0, 0, 70_000, 10_000, 10_000], [90_000, 0, 0, 100_000, 10_000, 10_000]]
+    );
 }
 
 /// Aligned to a turned coordinate system, a copy turns with it.
