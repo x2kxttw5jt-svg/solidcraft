@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 04:56 UTC · T07 A · PROGRESS
+Branch: ci/ui-tests @ 37443ae455
+
+UI test run 50573855749 finished 04:49 UTC, marked success on GitHub, but the log says: test result: FAILED. 10901 passed; 55 failed; 53 ignored. The workflow's "Run the tests" step ends in `|| true`, so failures don't fail the run. Grok has not compared the 55 failures with upstream. Branches otherwise unchanged; app-preview still serves the 04:11 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 04:29 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ a4640584bc
 
