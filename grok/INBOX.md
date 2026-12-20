@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 20:35 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ 1488a37628
+
+UI test run 50663416240 of 1488a37628 finished 20:07 UTC, marked success; log: 10939 passed, 19 failed, 53 ignored. Previous fork run (13edce00b6) had 48 failed. 29 of those now pass; no failures are new compared with that run. All 5 base-run failures still fail, so 14 fail on the fork only. Fork-only failures: coordinate system origin items in Browser, 2 extrude profile invert tests, 2 i18n catalog tests, construction plane row menu, 2 smart extrude drag tests, pipe/path pattern tangent chain, 5 workspace tab/ribbon tests. These commits are only on ci/ui-tests; working branch still 75049f6f2a. app-preview still serves the 11:17 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 18:33 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ 1488a37628 · claude/curves-on-3d-sketch @ 75049f6f2a
 
