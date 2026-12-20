@@ -34,7 +34,7 @@ pub fn tab_name(tab: &str) -> String {
     solidcraft_ui_text::tr_label(&cased).to_string()
 }
 
-pub const TABS: &[&str] = &["MODEL", "SURFACE", "ASSEMBLE", "INSERT", "INSPECT", "ANNOTATE", "MANAGE", "VIEW"];
+pub const TABS: &[&str] = &["MODEL", "CURVES", "SURFACE", "ASSEMBLE", "INSERT", "INSPECT", "ANNOTATE", "MANAGE", "VIEW"];
 
 /// The contextual tab Assemble mode opens while it runs, as a sketch opens SKETCH.
 pub const ASSEMBLE_MODE_TAB: &str = "ASSEMBLE MODE";
@@ -383,6 +383,7 @@ fn focus_workspace(app: &mut crate::SolveApp, workspace: &str) -> Result<(), Str
 /// and the utility tabs keep the main accent.
 pub const TAB_ACCENTS: TabTable = TabTable::new(&[
     tab_style("MODEL", AccentRamp::Main, None),
+    tab_style("CURVES", AccentRamp::Main, Some("spline")),
     tab_style("SKETCH", AccentRamp::Sketch, Some("sketch")),
     tab_style("SURFACE", AccentRamp::Surface, Some("surface")),
     tab_style("MESH", AccentRamp::Mesh, Some("mesh")),
@@ -632,6 +633,11 @@ pub fn groups(tab: &str, panel: &str) -> &'static [CommandGroup] {
             },
             CommandGroup { label: "ui.construct_frames", ids: &["construct.coordinate_system"] },
         ],
+        ("CURVES", "CREATE") => &[
+            CommandGroup { label: "ui.curves_create_primitives", ids: &["curve.line", "curve.arc", "curve.spline", "curve.helix"] },
+            CommandGroup { label: "ui.curves_create_derived", ids: &["curve.intersection"] },
+        ],
+        ("CURVES", "EDIT") => &[CommandGroup { label: "ui.curves_edit_appearance", ids: &["curve.set_color"] }],
         ("MODEL", "MODIFY") => &[
             CommandGroup { label: "Edges", ids: &["solid.fillet", "solid.chamfer", "solid.vertex_chamfer"] },
             CommandGroup {
@@ -789,22 +795,7 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     // Cell Grid cuts a sketch's area into a part, as Hole and Emboss do: it follows Hole in the menu.
-    Section {
-        tab: "MODEL",
-        panel: "CREATE",
-        promoted: 3,
-        ids: &[
-            "solid.extrude",
-            "solid.revolve",
-            "solid.hole",
-            "solid.cell_grid",
-            "curve.line",
-            "curve.arc",
-            "curve.spline",
-            "curve.helix",
-            "curve.intersection",
-        ],
-    },
+    Section { tab: "MODEL", panel: "CREATE", promoted: 3, ids: &["solid.extrude", "solid.revolve", "solid.hole", "solid.cell_grid"] },
     Section {
         tab: "MODEL",
         panel: "MODIFY",
@@ -834,6 +825,9 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
+    Section { tab: "CURVES", panel: "CREATE", promoted: 4, ids: &["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"] },
+    Section { tab: "CURVES", panel: "EDIT", promoted: 1, ids: &["curve.set_color"] },
+    Section { tab: "CURVES", panel: "ANALYZE", promoted: 1, ids: &["inspect.measure", "inspect.measure_feature"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
     // the right as FINISH SKETCH is. The next group comes after it when both show.
     Section { tab: "MODEL", panel: "ACTIVE COMPONENT", promoted: 1, ids: &["component.activate.parent"] },
@@ -1004,15 +998,7 @@ pub const SECTIONS: &[Section] = &[
         tab: "MANAGE",
         panel: "MATERIALS",
         promoted: 2,
-        ids: &[
-            "material.assign",
-            "appearance.assign",
-            "curve.set_color",
-            "material.properties.validate",
-            "library.inspect",
-            "library.export",
-            "library.apply",
-        ],
+        ids: &["material.assign", "appearance.assign", "material.properties.validate", "library.inspect", "library.export", "library.apply"],
     },
     Section { tab: "MANAGE", panel: "RULES", promoted: 3, ids: &["sheet.manage_rules", "plastic.manage_rules", "plastic.assign_rule"] },
     Section {
@@ -1206,6 +1192,7 @@ const LEGACY_RENDER_SECTIONS: &[Section] = &[
 /// Compact source labels for painted big buttons only. Menus, search and tooltips
 /// retain the engine label. Route these through `tr_label`, like other UI labels.
 pub const RIBBON_LABELS: &[(&str, &str)] = &[
+    ("curve.intersection", "Intersection"),
     ("render.batch", "All Shots"),
     ("render.cancel", "Cancel"),
     ("render.export", "Export Image"),
@@ -1388,7 +1375,7 @@ pub(crate) fn legacy_render_destination(c: &CommandSpec) -> Option<(&'static str
         "assembly.bom" => Some(("INSPECT", "CHECK")),
         "sheet.flat_pattern" => Some(("SHEET METAL", "FLAT")),
         "sheet.manage_rules" => Some(("MANAGE", "RULES")),
-        "curve.set_color" => Some(("MANAGE", "MATERIALS")),
+        "curve.line" | "curve.arc" | "curve.spline" | "curve.helix" | "curve.intersection" | "curve.set_color" => Some(("MODEL", "CONSTRUCT")),
         "inspect.measure" | "inspect.measure_feature" => Some(("INSPECT", "MEASURE")),
         "sheet.convert" | "solid.split_body" => Some(("MODEL", "MODIFY")),
         "parameters.change" => Some(("MANAGE", "PARAMETERS")),
@@ -1546,6 +1533,7 @@ pub const SPECIALTY_TABS: &[SpecialtyTab] =
 pub fn tab_icon(tab: &str) -> &'static str {
     match tab {
         "MODEL" => "extrude",
+        "CURVES" => "spline",
         "SURFACE" => "surface_extrude",
         "ASSEMBLE" => "joint",
         "INSERT" => "import",
@@ -2684,20 +2672,22 @@ mod tests {
         }
     }
 
-    /// The model curve tools sit in Model › Create (after the solid tools) and their look in
-    /// Manage › Materials, not in Model › Construct, whose groups are planes, axes, points and frames.
+    /// Model curves stay on Model › Construct while the Curves tab mirrors them (#fork).
     #[test]
-    fn model_curve_tools_are_placed_outside_model_construct() {
+    fn curves_tab_lists_model_curve_tools_without_removing_model_construct() {
         let specs = solidcraft_engine::command_specs();
-        let create: Vec<_> = layout("MODEL", "CREATE", &specs).unwrap().0.iter().map(|c| c.id).collect();
-        for id in ["curve.line", "curve.arc", "curve.spline", "curve.helix", "curve.intersection"] {
-            assert!(create.contains(&id), "MODEL/CREATE has {id}");
+        let create: Vec<_> = layout("CURVES", "CREATE", &specs).unwrap().0.iter().map(|c| c.id).collect();
+        assert_eq!(create, ["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"]);
+        for (panel, id) in [("EDIT", "curve.set_color"), ("ANALYZE", "inspect.measure"), ("ANALYZE", "inspect.measure_feature")] {
+            assert!(layout("CURVES", panel, &specs).unwrap().0.iter().any(|c| c.id == id), "CURVES/{panel}");
         }
         let construct = layout("MODEL", "CONSTRUCT", &specs).unwrap().0;
-        assert!(construct.iter().all(|c| !c.id.starts_with("curve.")));
-        assert!(layout("MANAGE", "MATERIALS", &specs).unwrap().0.iter().any(|c| c.id == "curve.set_color"));
+        for id in ["curve.line", "curve.arc", "curve.spline", "curve.set_color"] {
+            assert!(construct.iter().any(|c| c.id == id), "MODEL/CONSTRUCT still has {id}");
+        }
+        assert_eq!(destination(solidcraft_engine::find_command("curve.line").unwrap()), Some(("MODEL", "CONSTRUCT")));
         assert_eq!(destination(solidcraft_engine::find_command("inspect.measure").unwrap()), Some(("INSPECT", "MEASURE")));
-        assert!(!choosable_tabs().any(|t| t == "CURVES"));
+        assert!(choosable_tabs().any(|t| t == "CURVES"));
     }
 
     #[test]

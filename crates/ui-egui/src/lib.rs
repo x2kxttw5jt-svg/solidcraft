@@ -4202,7 +4202,7 @@ impl SolveApp {
             }
             return;
         }
-        // In an open 3D sketch (a curve opened to edit it, say) the model Line, Arc and
+        // In an open 3D sketch (a curve opened to edit it, say) the Curves tab's Line, Arc and
         // Spline draw there; otherwise they open the standalone curve dialogs.
         if self.session.active_sketch.is_some()
             && let Some(tool) = curve_sketch::tool_for(id)

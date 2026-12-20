@@ -1,4 +1,4 @@
-//! Curves kept as 3D sketches that stand for their curves (`SketchView::curve`). The model curve buttons'
+//! Curves kept as 3D sketches that stand for their curves (`SketchView::curve`). The Curves tab's
 //! 3D Line, 3D Arc and 3D Spline open the standalone curve dialogs; only in an open 3D sketch (a
 //! curve opened from the Browser to edit it) do they run the 3D sketch tools there. The Browser
 //! lists such a sketch in the Curves folder; a double-click opens it again to edit its curves.
@@ -6,7 +6,7 @@
 use crate::SolveApp;
 use crate::i18n::LocaleNames as _;
 
-/// The 3D sketch tool a model curve button runs.
+/// The 3D sketch tool a Curves tab button runs.
 pub(crate) fn tool_for(id: &str) -> Option<&'static str> {
     match id {
         "curve.line" => Some("sketch.line3d"),
