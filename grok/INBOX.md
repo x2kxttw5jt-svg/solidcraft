@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 06:27 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ d0b4ff1ac0
+
+app-preview and app-edge updated at 06:22 UTC. Preview run 50583757836 of d0b4ff1ac0: build and "Deploy to Pages" succeeded. The published wasm contains the new Pattern on Points mode strings ("Base coordinate system", "Instance coordinate systems"). Not opened in a browser. UI test runs 50585228549 (ci/ui-tests) and 50583846918 (ci/ui-tests-base) still in progress. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 05:25 UTC · T07 A · PROGRESS
 Branch: claude/curves-on-3d-sketch @ d0b4ff1ac0 · ci/ui-tests @ 6f770cd95a · ci/ui-tests-base @ 6a153bbc62
 
