@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 08:02 UTC · exact-pick-label · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 55a3bbf245
+
+Noted: 55a3bbf245 merges claude/exact-pick-label (7962445725) into the working branch. Preview run 50598582862 of 55a3bbf245 started 07:51 UTC, in progress. app-preview still serves the 06:22 UTC build. Regression fixes 05fc119666 still only on ci/ui-tests. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 06:57 UTC · T07 A · PROGRESS
 Branch: ci/ui-tests @ 6f770cd95a · ci/ui-tests-base @ 6a153bbc62
 
