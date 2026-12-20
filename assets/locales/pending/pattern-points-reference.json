@@ -1,34 +1,42 @@
 {
   "en": {
-    "ui.pattern_points_first_note": "The pattern is measured from the first location: the objects stay there and the copies keep their relation to it. To measure from another point, pick it below.",
-    "ui.pattern_points_reference": "Measure from (optional)"
+    "ui.pattern_points_first_note": "Copies go to each Location, placed as the objects are placed relative to the base point. Left empty, the first Location is the base point.",
+    "ui.pattern_points_from_note": "Copies go to each Location, placed as the objects are placed relative to the base point.",
+    "ui.pattern_points_reference": "Base point (optional)"
   },
   "ar": {
-    "ui.pattern_points_first_note": "يُقاس النمط من الموضع الأول: تبقى الكائنات هناك وتحتفظ النسخ بعلاقتها به. لاستخدام نقطة أخرى، حدّدها أدناه.",
-    "ui.pattern_points_reference": "القياس من (اختياري)"
+    "ui.pattern_points_first_note": "تُوضع نسخة عند كل موضع، بالطريقة نفسها التي توضع بها الكائنات بالنسبة إلى نقطة الأساس. إذا تُركت فارغة، يكون الموضع الأول هو نقطة الأساس.",
+    "ui.pattern_points_from_note": "تُوضع نسخة عند كل موضع، بالطريقة نفسها التي توضع بها الكائنات بالنسبة إلى نقطة الأساس.",
+    "ui.pattern_points_reference": "نقطة الأساس (اختياري)"
   },
   "de": {
-    "ui.pattern_points_first_note": "Das Muster wird vom ersten Ort aus gemessen: Die Objekte bleiben dort und die Kopien behalten ihre Beziehung dazu. Für einen anderen Bezugspunkt wählen Sie ihn unten.",
-    "ui.pattern_points_reference": "Gemessen von (optional)"
+    "ui.pattern_points_first_note": "An jeden Ort kommt eine Kopie, so platziert wie die Objekte relativ zum Basispunkt. Bleibt er leer, ist der erste Ort der Basispunkt.",
+    "ui.pattern_points_from_note": "An jeden Ort kommt eine Kopie, so platziert wie die Objekte relativ zum Basispunkt.",
+    "ui.pattern_points_reference": "Basispunkt (optional)"
   },
   "he": {
-    "ui.pattern_points_first_note": "התבנית נמדדת מהמיקום הראשון: העצמים נשארים שם והעותקים שומרים על היחס אליו. כדי למדוד מנקודה אחרת, בחרו אותה למטה.",
-    "ui.pattern_points_reference": "מדידה מ… (אופציונלי)"
+    "ui.pattern_points_first_note": "בכל מיקום נוצר עותק, הממוקם כפי שהעצמים ממוקמים ביחס לנקודת הבסיס. אם השדה ריק, המיקום הראשון הוא נקודת הבסיס.",
+    "ui.pattern_points_from_note": "בכל מיקום נוצר עותק, הממוקם כפי שהעצמים ממוקמים ביחס לנקודת הבסיס.",
+    "ui.pattern_points_reference": "נקודת בסיס (אופציונלי)"
   },
   "ja": {
-    "ui.pattern_points_first_note": "パターンは最初の位置を基準に測られます。オブジェクトはそこに残り、コピーはその位置との関係を保ちます。別の点を基準にするには、下で選びます。",
+    "ui.pattern_points_first_note": "各位置にコピーを置きます。オブジェクトと基準点の位置関係をそのまま保ちます。空のままにすると、最初の位置が基準点になります。",
+    "ui.pattern_points_from_note": "各位置にコピーを置きます。オブジェクトと基準点の位置関係をそのまま保ちます。",
     "ui.pattern_points_reference": "基準点（省略可）"
   },
   "ko": {
-    "ui.pattern_points_first_note": "패턴은 첫 번째 위치를 기준으로 측정됩니다. 객체는 그 자리에 남고 복사본은 그 위치와의 관계를 유지합니다. 다른 점을 기준으로 하려면 아래에서 선택하세요.",
-    "ui.pattern_points_reference": "기준점 (선택)"
+    "ui.pattern_points_first_note": "각 위치에 복사본이 놓이며, 객체가 기준점에 대해 놓인 방식과 같게 배치됩니다. 비워 두면 첫 번째 위치가 기준점이 됩니다.",
+    "ui.pattern_points_from_note": "각 위치에 복사본이 놓이며, 객체가 기준점에 대해 놓인 방식과 같게 배치됩니다.",
+    "ui.pattern_points_reference": "기준점 (선택 사항)"
   },
   "vi": {
-    "ui.pattern_points_first_note": "Mẫu được đo từ vị trí đầu tiên: các đối tượng ở lại đó và các bản sao giữ quan hệ với nó. Để đo từ điểm khác, hãy chọn điểm đó bên dưới.",
-    "ui.pattern_points_reference": "Đo từ (tùy chọn)"
+    "ui.pattern_points_first_note": "Mỗi vị trí nhận một bản sao, đặt giống như cách các đối tượng được đặt so với điểm gốc. Nếu để trống, vị trí đầu tiên là điểm gốc.",
+    "ui.pattern_points_from_note": "Mỗi vị trí nhận một bản sao, đặt giống như cách các đối tượng được đặt so với điểm gốc.",
+    "ui.pattern_points_reference": "Điểm gốc (tùy chọn)"
   },
   "zh": {
-    "ui.pattern_points_first_note": "阵列以第一个位置为基准：对象留在原处，副本保持与它的相对关系。若要以其他点为基准，请在下方选取。",
-    "ui.pattern_points_reference": "测量基准（可选）"
+    "ui.pattern_points_first_note": "每个位置放置一个副本，其相对位置与对象相对于基准点的位置相同。留空时，第一个位置作为基准点。",
+    "ui.pattern_points_from_note": "每个位置放置一个副本，其相对位置与对象相对于基准点的位置相同。",
+    "ui.pattern_points_reference": "基准点（可选）"
   }
 }

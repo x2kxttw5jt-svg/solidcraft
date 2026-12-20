@@ -870,7 +870,8 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         // The locations, a note on where the pattern is measured from, then the reference to
         // choose instead.
         picks_range(host, d, &app.session, 0..2, PickLayout::Group);
-        render(host, [Field::hint("pattern_points_note", tr("ui.pattern_points_first_note"))]);
+        let note = if d.inputs.get(2).is_none_or(|i| i.items.is_empty()) { "ui.pattern_points_first_note" } else { "ui.pattern_points_from_note" };
+        render(host, [Field::hint("pattern_points_note", tr(note))]);
         picks_range(host, d, &app.session, 2..3, PickLayout::Inline);
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
