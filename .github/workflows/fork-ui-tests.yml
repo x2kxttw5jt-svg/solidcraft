@@ -1,0 +1,51 @@
+# Fork only, one-off: run the ui-egui library tests on a hosted runner (the dev machine runs out
+# of memory building them). Pushed to ci/ui-tests only; never merged.
+name: Fork ui-egui tests
+on:
+  push:
+    branches: ["ci/ui-tests"]
+permissions:
+  contents: read
+jobs:
+  ui-tests:
+    if: ${{ github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_MIN_STACK: "8388608"
+      SOLIDCRAFT_GPU: software
+      VIEWPORT_TEST_GPU: software
+    steps:
+      - name: Free runner disk and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo docker system prune -af || true
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile
+          sudo fallocate -l 24G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h; df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0
+      - name: Build the tests
+        run: cargo test -j2 -p solidcraft-ui-egui --lib --no-run
+      - name: Run the tests
+        run: |
+          set -o pipefail
+          cargo test -j2 -p solidcraft-ui-egui --lib -- --test-threads=2 2>&1 | tee "$RUNNER_TEMP/ui-tests.log" || true
+          echo "== failures =="
+          grep -E "^test .* FAILED$|^test result" "$RUNNER_TEMP/ui-tests.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-tests-log
+          path: ${{ runner.temp }}/ui-tests.log
