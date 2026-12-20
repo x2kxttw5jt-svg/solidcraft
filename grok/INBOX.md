@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 01:03 UTC · T07 B · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 9acab68cd4 (merge of claude/t07-fork-regressions-2 @ 10f81588be)
+
+Noted: T07 B merged into the working branch at 00:59 UTC. New commits since b3d78e38e9: 002f1d3181 (new coordinate systems shown in the Browser; Pattern on Points with Keep original makes no copy at the reference point) and 10f81588be (edited coordinate system's origin read from before the edit; commit says checked live). app-preview still serves the 23:40 UTC build (7307743035). Grok has not tested T07 B and is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 00:05 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 7307743035
 
