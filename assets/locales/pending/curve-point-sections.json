@@ -32,7 +32,6 @@
     "ui.curve_point_pick_a_point": "Pick a point",
     "ui.curve_point_pick_again": "Pick again",
     "ui.curve_point_picking": "{point} · picking",
-    "ui.curve_point_predicted": "Predicted: {kind}",
     "ui.curve_point_reference": "Reference",
     "ui.curve_point_relative": "Relative to",
     "ui.curve_point_second_object": "pick the second object",

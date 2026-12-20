@@ -313,7 +313,15 @@ fn object_name(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, g: &GeoR
             doc.feature(feature.0).map(|f| f.name.clone()).unwrap_or_else(|| feature.0.to_string())
         }
         GeoRef::World { axis } => axis.clone(),
-        GeoRef::Origin | GeoRef::Datum { .. } => tr("ui.curve_point_origin").to_string(),
+        // A coordinate system's own item names the coordinate system ("Side O"), so two origins
+        // in one design read apart; a placement's origin stays "Origin".
+        GeoRef::Datum { datum } => match datum.source {
+            solidcraft_engine::doc::construct::DatumSource::Frame(id) => {
+                format!("{} {}", doc.feature(id).map_or_else(|| id.to_string(), |f| f.name.to_string()), datum.item.name())
+            }
+            solidcraft_engine::doc::construct::DatumSource::Origin => tr("ui.curve_point_origin").to_string(),
+        },
+        GeoRef::Origin => tr("ui.curve_point_origin").to_string(),
         GeoRef::Snap { of, .. } | GeoRef::OnCurve { of, .. } => object_name(app, st, of),
         _ => String::new(),
     }
@@ -360,15 +368,10 @@ pub(crate) fn describe(app: &SolveApp, v: &Value) -> Option<Shown> {
     Some(Shown { kind, objects: objects.into_iter().filter(|o| !o.is_empty()).collect(), at, along })
 }
 
-/// The one-line summary of a set point: its kind (as guessed, under Predicted) and its objects.
-fn summary(mode: usize, shown: &Shown) -> String {
-    let kind = kind_text(mode, shown.kind);
+/// The one-line summary of a set point: its kind and its objects.
+fn summary(shown: &Shown) -> String {
+    let kind = word(shown.kind).to_string();
     if shown.objects.is_empty() { kind } else { format!("{kind} · {}", shown.objects.join(" × ")) }
-}
-
-/// What kind of point it is, as its Reference row says: "Predicted: …" when guessed.
-fn kind_text(mode: usize, kind: &str) -> String {
-    if mode == PREDICTED && kind != "typed" { tr!("ui.curve_point_predicted", kind = word(kind)) } else { word(kind).to_string() }
 }
 
 /// A point's name: its pick's label (Start, End…), or its number in a spline.
@@ -769,8 +772,8 @@ pub(crate) fn rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> 
         };
         let reference_icon = if slot.first.is_some() { "snap_intersection" } else { icon(kind) };
         let kind_row = match (&slot.first, &shown) {
-            (Some(_), _) => kind_text(slot.mode, "intersection"),
-            (None, Some(s)) => kind_text(slot.mode, s.kind),
+            (Some(_), _) => word("intersection").to_string(),
+            (None, Some(s)) => word(s.kind).to_string(),
             (None, None) => String::new(),
         };
         let reference_ids: Vec<String> = (0..=objects.len()).map(|i| format!("curve_point_{k}_reference_{i}")).collect();
@@ -1030,7 +1033,7 @@ pub(crate) fn inspect(d: &Dialog) -> Value {
                     "type": type_key(s.mode),
                     "set": s.reference.is_some(),
                     "kind": s.shown.as_ref().map(|x| x.kind),
-                    "summary": s.shown.as_ref().map(|x| summary(s.mode, x)),
+                    "summary": s.shown.as_ref().map(summary),
                     "objects": s.shown.as_ref().map(|x| x.objects.clone()),
                     "at": s.shown.as_ref().and_then(|x| x.at).map(|p| [p.x, p.y, p.z]),
                     "follows": !s.frozen,
@@ -1075,11 +1078,10 @@ pub(crate) fn track_hover(app: &mut SolveApp, proj: &Proj, pos: Option<Pos2>, hi
     {
         return;
     }
-    let mode = slot.map_or(PREDICTED, |s| s.mode);
     let tag = match sel {
-        Some(sel) => crate::dialogs::construct_ref(app, sel).ok().and_then(|v| point_tag(app, mode, &v)),
+        Some(sel) => crate::dialogs::construct_ref(app, sel).ok().and_then(|v| point_tag(app, &v)),
         None => match crate::model_curve_pick::on_geometry_at(app, d, proj, pos, hits) {
-            Some(crate::model_curve_pick::Found::Point(_, v)) => point_tag(app, mode, &v),
+            Some(crate::model_curve_pick::Found::Point(_, v)) => point_tag(app, &v),
             Some(crate::model_curve_pick::Found::First(object, near)) => {
                 let name = geo_of(app, &object).and_then(|g| app.session.world_state().ok().map(|st| object_name(app, &st, &g)));
                 Some(Tag {
@@ -1096,15 +1098,15 @@ pub(crate) fn track_hover(app: &mut SolveApp, proj: &Proj, pos: Option<Pos2>, hi
     app.viewport.curve_tag_key = Some(key);
 }
 
-fn point_tag(app: &SolveApp, mode: usize, v: &Value) -> Option<Tag> {
+fn point_tag(app: &SolveApp, v: &Value) -> Option<Tag> {
     let shown = describe(app, v)?;
     let at = shown.at?;
-    Some(Tag { at, kind: shown.kind, text: tag_text(app, mode, &shown), coords: Some(at) })
+    Some(Tag { at, kind: shown.kind, text: tag_text(app, &shown), coords: Some(at) })
 }
 
 /// A tag's first line: the summary and, on a curve, how far along it in the way it is measured.
-fn tag_text(app: &SolveApp, mode: usize, shown: &Shown) -> String {
-    let summary = summary(mode, shown);
+fn tag_text(app: &SolveApp, shown: &Shown) -> String {
+    let summary = summary(shown);
     let Some(a) = &shown.along else { return summary };
     let value = match a.length {
         Some(l) => coord(app, l),
@@ -1130,7 +1132,7 @@ pub(crate) fn draw_tags(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
             let t = Tokens::get();
             painter.circle(zero, t.space_4, t.panel, egui::Stroke::new(2.0, t.accent));
         }
-        let tag = Tag { at, kind: shown.kind, text: tag_text(app, slot.mode, shown), coords: Some(at) };
+        let tag = Tag { at, kind: shown.kind, text: tag_text(app, shown), coords: Some(at) };
         paint_tag(app, painter, proj, &tag, false);
     }
     if let Some(tag) = hover {
