@@ -3350,6 +3350,14 @@ impl Dialog {
         if self.active_input().is_some_and(|i| i.rejects(&sel)) {
             return;
         }
+        // Pattern on Points takes points in Point mode and coordinate systems in the other.
+        if let Kind::PointPattern { orientation } = &self.kind
+            && matches!(self.active, 1 | 2)
+            && !point_pattern_takes(s, *orientation, &sel)
+        {
+            self.pick_refused = Some(if *orientation == 1 { "ui.pattern_points_refuse_csys" } else { "ui.pattern_points_refuse_point" });
+            return;
+        }
         if crate::curve_points::take_pick(self, &sel) {
             self.focus = true;
             self.error = None;
@@ -5399,13 +5407,56 @@ fn path_pattern_inputs() -> Vec<SelInput> {
 }
 
 fn point_pattern_inputs() -> Vec<SelInput> {
-    let points = selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES;
-    vec![
-        SelInput::new("Objects", BODIES, true),
-        // The base point: where the objects sit, which the copies are measured from.
-        SelInput::new("ui.pattern_points_reference", points, false),
-        SelInput::new("ui.pattern_points_locations", points, true),
-    ]
+    let mut inputs = vec![SelInput::new("Objects", BODIES, true), SelInput::new("", 0, false), SelInput::new("", 0, true)];
+    set_point_pattern_inputs(&mut inputs, 0);
+    inputs
+}
+
+/// Does a Pattern on Points pick belong to `mode` (0 points, 1 coordinate systems)?
+pub(crate) fn point_pattern_takes(s: &Session, mode: usize, sel: &Sel) -> bool {
+    let csys = match sel {
+        Sel::Plane { name, feature } => match feature {
+            Some(id) => s.doc.feature(*id).is_some_and(|f| matches!(f.kind, FeatureKind::CoordinateSystem { .. })),
+            None => coordinate_system_named(s, name).is_some(),
+        },
+        _ => false,
+    };
+    if mode == 1 { csys } else { !matches!(sel, Sel::Plane { .. }) }
+}
+
+/// The base and instance rows' labels and what they take in `mode`. The base row is where the
+/// objects sit, which the copies are measured from.
+fn set_point_pattern_inputs(inputs: &mut [SelInput], mode: usize) {
+    let (accept, base, instances) = if mode == 1 {
+        (selection::PLANES, "ui.pattern_points_base_csys", "ui.pattern_points_instance_csys")
+    } else {
+        (
+            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS,
+            "ui.pattern_points_reference",
+            "ui.pattern_points_locations",
+        )
+    };
+    for (row, label) in [(1, base), (2, instances)] {
+        if let Some(input) = inputs.get_mut(row) {
+            input.label = label;
+            input.accept = accept;
+        }
+    }
+}
+
+/// Switch Pattern on Points between Point (0) and Coordinate system (1) mode: the rows' labels and
+/// what they take change, and picks the new mode does not take are dropped.
+pub(crate) fn set_point_pattern_mode(d: &mut Dialog, s: &Session, mode: usize) {
+    let Kind::PointPattern { orientation } = &mut d.kind else { return };
+    if *orientation == mode {
+        return;
+    }
+    *orientation = mode;
+    set_point_pattern_inputs(&mut d.inputs, mode);
+    for input in d.inputs.iter_mut().skip(1).take(2) {
+        input.items.retain(|sel| point_pattern_takes(s, mode, sel));
+    }
+    d.pick_refused = None;
 }
 
 /// Keep the feature draft and selection references for each pattern method while sharing its objects.
@@ -15447,6 +15498,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                             PointPatternOrientation::AlignToTargetCsys => 1,
                         },
                     };
+                    set_point_pattern_inputs(&mut d.inputs, usize::from(matches!(orientation, PointPatternOrientation::AlignToTargetCsys)));
                     if let Some(inp) = d.inputs.get_mut(2) {
                         inp.items = locations.iter().filter_map(|g| saved_pick(s, g)).collect();
                     }

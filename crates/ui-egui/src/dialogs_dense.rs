@@ -867,10 +867,25 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             crate::helix_fields::rows(d, host, &app.session);
         }
     } else if matches!(d.kind, Kind::PointPattern { .. }) && d.inputs.len() > 2 {
-        // The objects, the base point they are measured from, a note on how, then the instance points.
+        // The mode, the objects, the base the copies are measured from, a note on how, then the instances.
+        let mode = if let Kind::PointPattern { orientation } = d.kind { usize::from(orientation == 1) } else { 0 };
+        let mut chosen = mode;
+        render(
+            host,
+            [Field::choice(
+                "pattern_points_mode",
+                "ui.pattern_points_mode",
+                &mut chosen,
+                &["ui.pattern_points_mode_point", "ui.pattern_points_mode_csys"],
+            )],
+        );
+        if chosen != mode {
+            crate::dialogs::set_point_pattern_mode(d, &app.session, chosen);
+        }
         picks_range(host, d, &app.session, 0..1, PickLayout::Group);
         picks_range(host, d, &app.session, 1..2, PickLayout::Inline);
-        render(host, [Field::hint("pattern_points_note", tr("ui.pattern_points_from_note"))]);
+        let note = if chosen == 1 { "ui.pattern_points_csys_note" } else { "ui.pattern_points_from_note" };
+        render(host, [Field::hint("pattern_points_note", tr(note))]);
         picks_range(host, d, &app.session, 2..3, PickLayout::Group);
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
@@ -2827,7 +2842,8 @@ mod tests {
         );
         switch_pattern_type(&mut d, &session, 0, 3);
         assert!(matches!(&d.kind, Kind::PointPattern { orientation: 0 }));
-        assert_eq!(d.inputs.len(), 3, "objects, the base point and the locations");
+        assert_eq!(d.inputs.len(), 3, "objects, the base point and the instance points");
+        assert_eq!(d.inputs[1].label, "ui.pattern_points_reference");
         assert_eq!(d.inputs[2].label, "ui.pattern_points_locations");
     }
 

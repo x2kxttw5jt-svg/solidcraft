@@ -1,7 +1,7 @@
 //! Shared controls for editable lists and parameter validation.
-use cad_geom::det::DetMath;
 use super::{Accessory, render};
 use crate::ui_kit as kit;
+use cad_geom::det::DetMath;
 
 /// Supply the transparent model picture and footprint to the kit's standard animated object view.
 pub(crate) fn register_model_preview(ctx: &egui::Context, resource: &str, image: Option<kit::PreviewImage>) {

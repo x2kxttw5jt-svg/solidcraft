@@ -1,42 +1,106 @@
 {
   "en": {
+    "ui.pattern_points_base_csys": "Base coordinate system",
+    "ui.pattern_points_csys_note": "Each copy goes to an instance coordinate system and turns with it, as the objects sit relative to the base coordinate system.",
     "ui.pattern_points_from_note": "Copies go to each instance point, placed as the objects are placed relative to the base point.",
+    "ui.pattern_points_instance_csys": "Instance coordinate systems",
     "ui.pattern_points_locations": "Instance points",
-    "ui.pattern_points_reference": "Base point"
+    "ui.pattern_points_mode": "Mode",
+    "ui.pattern_points_mode_csys": "Coordinate system",
+    "ui.pattern_points_mode_point": "Point",
+    "ui.pattern_points_reference": "Base point",
+    "ui.pattern_points_refuse_csys": "Pick a coordinate system, not a point, in this mode.",
+    "ui.pattern_points_refuse_point": "Pick a point, not a coordinate system, in this mode."
   },
   "ar": {
+    "ui.pattern_points_base_csys": "نظام إحداثيات الأساس",
+    "ui.pattern_points_csys_note": "تنتقل كل نسخة إلى نظام إحداثيات نسخ وتدور معه، كما تقع الكائنات بالنسبة إلى نظام إحداثيات الأساس.",
     "ui.pattern_points_from_note": "تُوضع نسخة عند كل نقطة نسخ، بالطريقة نفسها التي توضع بها الكائنات بالنسبة إلى نقطة الأساس.",
+    "ui.pattern_points_instance_csys": "أنظمة إحداثيات النسخ",
     "ui.pattern_points_locations": "نقاط النسخ",
-    "ui.pattern_points_reference": "نقطة الأساس"
+    "ui.pattern_points_mode": "الوضع",
+    "ui.pattern_points_mode_csys": "نظام إحداثيات",
+    "ui.pattern_points_mode_point": "نقطة",
+    "ui.pattern_points_reference": "نقطة الأساس",
+    "ui.pattern_points_refuse_csys": "اختر نظام إحداثيات لا نقطة في هذا الوضع.",
+    "ui.pattern_points_refuse_point": "اختر نقطة لا نظام إحداثيات في هذا الوضع."
   },
   "de": {
+    "ui.pattern_points_base_csys": "Basis-Koordinatensystem",
+    "ui.pattern_points_csys_note": "Jede Kopie kommt in ein Instanz-Koordinatensystem und dreht sich mit ihm, so wie die Objekte zum Basis-Koordinatensystem liegen.",
     "ui.pattern_points_from_note": "An jeden Instanzpunkt kommt eine Kopie, so platziert wie die Objekte relativ zum Basispunkt.",
+    "ui.pattern_points_instance_csys": "Instanz-Koordinatensysteme",
     "ui.pattern_points_locations": "Instanzpunkte",
-    "ui.pattern_points_reference": "Basispunkt"
+    "ui.pattern_points_mode": "Modus",
+    "ui.pattern_points_mode_csys": "Koordinatensystem",
+    "ui.pattern_points_mode_point": "Punkt",
+    "ui.pattern_points_reference": "Basispunkt",
+    "ui.pattern_points_refuse_csys": "Wählen Sie in diesem Modus ein Koordinatensystem, keinen Punkt.",
+    "ui.pattern_points_refuse_point": "Wählen Sie in diesem Modus einen Punkt, kein Koordinatensystem."
   },
   "he": {
+    "ui.pattern_points_base_csys": "מערכת צירים בסיס",
+    "ui.pattern_points_csys_note": "כל עותק עובר למערכת צירים של מופע ומסתובב איתה, כפי שהעצמים ממוקמים ביחס למערכת צירי הבסיס.",
     "ui.pattern_points_from_note": "בכל נקודת מופע נוצר עותק, הממוקם כפי שהעצמים ממוקמים ביחס לנקודת הבסיס.",
+    "ui.pattern_points_instance_csys": "מערכות צירים של מופעים",
     "ui.pattern_points_locations": "נקודות מופע",
-    "ui.pattern_points_reference": "נקודת בסיס"
+    "ui.pattern_points_mode": "מצב",
+    "ui.pattern_points_mode_csys": "מערכת צירים",
+    "ui.pattern_points_mode_point": "נקודה",
+    "ui.pattern_points_reference": "נקודת בסיס",
+    "ui.pattern_points_refuse_csys": "במצב זה יש לבחור מערכת צירים, לא נקודה.",
+    "ui.pattern_points_refuse_point": "במצב זה יש לבחור נקודה, לא מערכת צירים."
   },
   "ja": {
+    "ui.pattern_points_base_csys": "基準座標系",
+    "ui.pattern_points_csys_note": "各コピーはインスタンス座標系に置かれ、オブジェクトと基準座標系の位置関係のまま一緒に回転します。",
     "ui.pattern_points_from_note": "各インスタンス点にコピーを置きます。オブジェクトと基準点の位置関係をそのまま保ちます。",
+    "ui.pattern_points_instance_csys": "インスタンス座標系",
     "ui.pattern_points_locations": "インスタンス点",
-    "ui.pattern_points_reference": "基準点"
+    "ui.pattern_points_mode": "モード",
+    "ui.pattern_points_mode_csys": "座標系",
+    "ui.pattern_points_mode_point": "点",
+    "ui.pattern_points_reference": "基準点",
+    "ui.pattern_points_refuse_csys": "このモードでは点ではなく座標系を選んでください。",
+    "ui.pattern_points_refuse_point": "このモードでは座標系ではなく点を選んでください。"
   },
   "ko": {
+    "ui.pattern_points_base_csys": "기준 좌표계",
+    "ui.pattern_points_csys_note": "각 복사본은 인스턴스 좌표계로 이동하며, 객체가 기준 좌표계에 대해 놓인 방식대로 함께 회전합니다.",
     "ui.pattern_points_from_note": "각 인스턴스 점에 복사본이 놓이며, 객체가 기준점에 대해 놓인 방식과 같게 배치됩니다.",
+    "ui.pattern_points_instance_csys": "인스턴스 좌표계",
     "ui.pattern_points_locations": "인스턴스 점",
-    "ui.pattern_points_reference": "기준점"
+    "ui.pattern_points_mode": "모드",
+    "ui.pattern_points_mode_csys": "좌표계",
+    "ui.pattern_points_mode_point": "점",
+    "ui.pattern_points_reference": "기준점",
+    "ui.pattern_points_refuse_csys": "이 모드에서는 점이 아니라 좌표계를 선택하세요.",
+    "ui.pattern_points_refuse_point": "이 모드에서는 좌표계가 아니라 점을 선택하세요."
   },
   "vi": {
+    "ui.pattern_points_base_csys": "Hệ toạ độ cơ sở",
+    "ui.pattern_points_csys_note": "Mỗi bản sao đi tới một hệ toạ độ thể hiện và xoay theo nó, như cách các đối tượng nằm so với hệ toạ độ cơ sở.",
     "ui.pattern_points_from_note": "Mỗi điểm bản sao nhận một bản sao, đặt giống như cách các đối tượng được đặt so với điểm gốc.",
+    "ui.pattern_points_instance_csys": "Hệ toạ độ thể hiện",
     "ui.pattern_points_locations": "Điểm bản sao",
-    "ui.pattern_points_reference": "Điểm gốc"
+    "ui.pattern_points_mode": "Chế độ",
+    "ui.pattern_points_mode_csys": "Hệ toạ độ",
+    "ui.pattern_points_mode_point": "Điểm",
+    "ui.pattern_points_reference": "Điểm gốc",
+    "ui.pattern_points_refuse_csys": "Ở chế độ này hãy chọn hệ toạ độ, không phải điểm.",
+    "ui.pattern_points_refuse_point": "Ở chế độ này hãy chọn điểm, không phải hệ toạ độ."
   },
   "zh": {
+    "ui.pattern_points_base_csys": "基准坐标系",
+    "ui.pattern_points_csys_note": "每个副本移到一个实例坐标系并随之旋转，保持对象相对基准坐标系的位置。",
     "ui.pattern_points_from_note": "每个实例点放置一个副本，其相对位置与对象相对于基准点的位置相同。",
+    "ui.pattern_points_instance_csys": "实例坐标系",
     "ui.pattern_points_locations": "实例点",
-    "ui.pattern_points_reference": "基准点"
+    "ui.pattern_points_mode": "模式",
+    "ui.pattern_points_mode_csys": "坐标系",
+    "ui.pattern_points_mode_point": "点",
+    "ui.pattern_points_reference": "基准点",
+    "ui.pattern_points_refuse_csys": "此模式下请选择坐标系，而不是点。",
+    "ui.pattern_points_refuse_point": "此模式下请选择点，而不是坐标系。"
   }
 }

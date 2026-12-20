@@ -6101,7 +6101,7 @@ fn editing_a_surface_offset_keeps_its_tolerance() {
 /// Pattern by points takes a base point, then two location picks and a coordinate system picked
 /// from its triad plane.
 #[test]
-fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
+fn pattern_by_points_dialog_takes_points_in_point_mode() {
     let mut h = Harness::new();
     h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"})).unwrap();
     h.app.run("construct.coordinate_system", json!({"origin": [20, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "There"})).unwrap();
@@ -6113,17 +6113,64 @@ fn pattern_by_points_dialog_accepts_two_locations_and_a_coordinate_system() {
     d.inputs[0].items = vec![Sel::Feature { id: seed }];
     let v0 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(0.0, 0.0, 10.0) };
     let v1 = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(10.0, 0.0, 10.0) };
-    // The base point first, where the seed sits, then the locations.
+    // The base point first, where the seed sits, then the instance points.
     d.inputs[1].items = vec![v0.clone()];
     d.active = 2;
     d.pick(&h.app.session, v0);
     d.pick(&h.app.session, v1);
     d.pick(&h.app.session, Sel::Plane { name: "There".into(), feature: Some(csys) });
-    assert_eq!(d.inputs[2].items.len(), 3, "{:?}", d.inputs[2].items);
+    assert_eq!(d.inputs[2].items.len(), 2, "a coordinate system is not a point: {:?}", d.inputs[2].items);
     let cmds = apply_commands(&h.app, &d).unwrap();
-    assert_eq!(cmds.len(), 1);
     assert_eq!(cmds[0].0, "solid.pattern.point_csys");
+    assert_eq!(cmds[0].1["orientation"], "keep_original");
     h.app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
+}
+
+#[test]
+fn pattern_by_points_dialog_takes_coordinate_systems_in_coordinate_system_mode() {
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Seed"})).unwrap();
+    for (name, x) in [("Here", 0), ("There", 20), ("Further", 40)] {
+        h.app.run("construct.coordinate_system", json!({"origin": [x, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": name})).unwrap();
+    }
+    let id = |h: &Harness, n: &str| h.app.session.doc.find_feature(n).unwrap().id;
+    let (seed, here, there, further) = (id(&h, "Seed"), id(&h, "Here"), id(&h, "There"), id(&h, "Further"));
+    h.app.start("solid.pattern.point_csys");
+    let mut d = h.app.dialog.take().unwrap();
+    crate::dialogs::set_point_pattern_mode(&mut d, &h.app.session, 1);
+    d.inputs[0].items = vec![Sel::Feature { id: seed }];
+    let csys = |name: &str, id| Sel::Plane { name: name.into(), feature: Some(id) };
+    d.active = 1;
+    d.pick(&h.app.session, csys("Here", here));
+    d.active = 2;
+    d.pick(&h.app.session, csys("There", there));
+    d.pick(&h.app.session, csys("Further", further));
+    d.pick(&h.app.session, Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(0.0, 0.0, 10.0) });
+    assert_eq!(d.inputs[2].items.len(), 2, "a point is not a coordinate system: {:?}", d.inputs[2].items);
+    let cmds = apply_commands(&h.app, &d).unwrap();
+    assert_eq!(cmds[0].1["orientation"], "align_to_target_csys");
+    h.app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
+}
+
+/// Switching Pattern on Points' mode keeps the picks the new mode takes and drops the rest.
+#[test]
+fn pattern_by_points_mode_switch_drops_picks_the_mode_does_not_take() {
+    let mut h = Harness::new();
+    h.app.run("construct.coordinate_system", json!({"origin": [20, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0], "name": "There"})).unwrap();
+    let there = h.app.session.doc.find_feature("There").unwrap().id;
+    h.app.start("solid.pattern.point_csys");
+    let mut d = h.app.dialog.take().unwrap();
+    let vertex = Sel::Vertex { body: "Body1".into(), point: cad_values::Vec3::new(0.0, 0.0, 10.0) };
+    let csys = Sel::Plane { name: "There".into(), feature: Some(there) };
+    d.inputs[1].items = vec![vertex.clone()];
+    d.inputs[2].items = vec![vertex.clone(), csys.clone()];
+    crate::dialogs::set_point_pattern_mode(&mut d, &h.app.session, 1);
+    assert!(d.inputs[1].items.is_empty());
+    assert_eq!(d.inputs[2].items, vec![csys]);
+    assert_eq!(d.inputs[1].label, "ui.pattern_points_base_csys");
+    crate::dialogs::set_point_pattern_mode(&mut d, &h.app.session, 0);
+    assert!(d.inputs[2].items.is_empty());
+    assert_eq!(d.inputs[2].label, "ui.pattern_points_locations");
 }
 
 /// The Coordinate System window's Origin is the 3D curve windows' point section: a pick sets it and

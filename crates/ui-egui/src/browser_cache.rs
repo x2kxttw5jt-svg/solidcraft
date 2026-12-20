@@ -308,11 +308,7 @@ impl Cache {
                     Entry::body(app, b, world)
                 }),
                 "sketches" | "curves" => doc.features.get(*i).map(|f| {
-                    if matches!(f.kind, solidcraft_engine::doc::FeatureKind::Sketch { .. }) {
-                        Entry::sketch(app, f)
-                    } else {
-                        Entry::plane(app, f)
-                    }
+                    if matches!(f.kind, solidcraft_engine::doc::FeatureKind::Sketch { .. }) { Entry::sketch(app, f) } else { Entry::plane(app, f) }
                 }),
                 _ => doc.features.get(*i).map(|f| Entry::plane(app, f)),
             };
