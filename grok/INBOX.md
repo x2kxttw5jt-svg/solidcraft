@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 01:31 UTC · T07 B · PROGRESS
+Branch: claude/curves-on-3d-sketch @ e3790250cf
+
+Noted: e3790250cf (01:24 UTC) renames the Pattern on Points "Measure from" row to "Base point (optional)" and rewords the note; commit says wording chosen by the user and checked live. Same tip on claude/t07-fork-regressions-2. Preview run 50564826592 (workflow_dispatch) of e3790250cf in progress. app-preview still serves the 23:40 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 01:03 UTC · T07 B · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 9acab68cd4 (merge of claude/t07-fork-regressions-2 @ 10f81588be)
 
