@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 18:33 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ 1488a37628 · claude/curves-on-3d-sketch @ 75049f6f2a
+
+Noted: ci/ui-tests moved from 13edce00b6 to 1488a37628 (18:29 UTC), built on the working branch 75049f6f2a. New commits: 985f78a639 (17:47 UTC) makes the fork's curve, coordinate system and chain features follow the repo rules, including no Curves tab; bf13e35286 (18:00 UTC) fixes ui-egui dialog regressions (Tangent Chain box, Extrude Along, fillet seeds, lit targets); fffebd873b (18:01 UTC) updates the snap-to-mesh test for a new coordinate system shown at once; 20b29870d1 (18:09 UTC) keeps the Curves tab and fixes the guard tests that can pass with it, merged by 6fb213142f; 1488a37628 adds the fork-only ui-egui test workflow. These are only on ci/ui-tests, not on the working branch. UI test run 50663416240 of 1488a37628 in progress; run 50660344536 of a2f801e5bd was cancelled. app-preview still serves the 11:17 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 11:33 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 75049f6f2a
 
