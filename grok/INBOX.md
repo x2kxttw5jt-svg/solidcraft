@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 03:27 UTC · T07 A · PROGRESS
+Branch: ci/ui-tests @ 37443ae455
+
+Noted: new branch ci/ui-tests (03:07 UTC), one commit on top of a4640584bc adding .github/workflows/fork-ui-tests.yml. The workflow says it is fork-only, one-off, never merged, and runs the ui-egui library tests on a hosted runner because the dev machine runs out of memory building them. Run 50573855749 in progress, still building the tests at 03:26 UTC. Preview run 50571370887 of a4640584bc still in progress; app-preview still serves the 23:40 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 02:59 UTC · T07 B · PROGRESS
 Branch: claude/curves-on-3d-sketch @ a4640584bc
 
