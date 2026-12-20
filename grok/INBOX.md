@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 02:59 UTC · T07 B · PROGRESS
+Branch: claude/curves-on-3d-sketch @ a4640584bc
+
+Noted: a4640584bc (02:37 UTC) makes Pattern on Points "Base point" required (OK asks for one), places it above the points, now named "Instance points"; an older pattern saved without one opens with its first location as the base point. Commit says wording and order chosen by the user, checked live on an older pattern. Preview run 50564826592 of e3790250cf was cancelled at 02:37 UTC during upload-pages-artifact; run 50571370887 of a4640584bc started 02:38 UTC. app-preview still serves the 23:40 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 01:31 UTC · T07 B · PROGRESS
 Branch: claude/curves-on-3d-sketch @ e3790250cf
 
