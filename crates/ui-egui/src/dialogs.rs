@@ -10806,11 +10806,9 @@ fn scale_pick(s: &Session, x: &Sel) -> Option<Value> {
 /// body's edges (`path_body`, `path_edges`), or the curves of one sketch (`path_sketch`, `path`).
 fn put_path(app: &SolveApp, input: &crate::selection::SelInput, p: &mut Value) -> Result<(), String> {
     let chain = input.chain;
-    let picks: Vec<Sel> = if chain == Some(true) && !input.chain_seeds.is_empty() {
-        input.chain_seeds.iter().map(|(s, _)| s.clone()).collect()
-    } else {
-        input.items.clone()
-    };
+    // Every edge the path lists is sent, as saved designs and the edit dialog read them; the rule
+    // walks from each again, which gives the same chain.
+    let picks: Vec<Sel> = input.items.clone();
     let path_rule = app.dialog.as_ref().map(|d| crate::dialogs_sweep::path_chain_rule_key(&d.extra));
     if let Some((body, edges, rule)) = crate::dialogs_sweep::edge_path_with_chain(&picks, chain, path_rule)? {
         p["path_body"] = json!(body);

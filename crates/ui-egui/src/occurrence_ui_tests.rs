@@ -162,7 +162,8 @@ fn a_coordinate_system_lists_its_origin_items_hidden_and_a_sketch_on_its_plane_f
     let folder = solidcraft_engine::origins::frame_folder(&[], id);
     let key = |item: &str| format!("cs:{id}/{item}");
     h.frames(3);
-    h.step(&json!({"click":{"handle":format!("fold:p:{id}")}})).unwrap();
+    // A Browser row's handles are named by its label ("Side"), not its key.
+    h.step(&json!({"click":{"handle":"fold:Side"}})).unwrap();
     h.step(&json!({"click":{"handle":format!("fold:{folder}")}})).unwrap();
     for item in ["O", "X", "Y", "Z", "XY", "XZ", "YZ"] {
         assert!(crate::scenario::handle_at(&format!("row:{}", key(item))).is_some(), "missing coordinate system item {item}");

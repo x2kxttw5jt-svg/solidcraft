@@ -28,6 +28,7 @@
     "Z rotation": "دوران Z",
     "Y direction": "اتجاه Y",
     "cmd.solid.pattern.point_csys": "نمط على النقاط",
+    "ui.ribbon_point_pattern": "نمط النقاط",
     "help.solid.pattern.point_csys": "ينسخ الميزات أو الأجسام إلى نقاط أو أنظمة إحداثيات. تحافظ كل نسخة على موضع الأصل بالنسبة للموقع الأول، ويمكنها الدوران لتطابق كل نظام إحداثيات.",
     "ui.csys_optional_axis_tip": "اختياري: اتركه فارغاً لاستخدام محور المكوّن نفسه."
   },
@@ -60,6 +61,7 @@
     "Z rotation": "Z-Drehung",
     "Y direction": "Y-Richtung",
     "cmd.solid.pattern.point_csys": "Muster an Punkten",
+    "ui.ribbon_point_pattern": "Punktmuster",
     "help.solid.pattern.point_csys": "Kopiert Features oder Körper an Punkte oder Koordinatensysteme. Jede Kopie behält die Lage des Originals zur ersten Position und kann sich nach jedem Koordinatensystem ausrichten.",
     "ui.csys_optional_axis_tip": "Optional: leer lassen, um die eigene Achse der Komponente zu verwenden."
   },
@@ -92,6 +94,7 @@
     "Z rotation": "Z rotation",
     "Y direction": "Y direction",
     "cmd.solid.pattern.point_csys": "Pattern on Points",
+    "ui.ribbon_point_pattern": "Point Pattern",
     "help.solid.pattern.point_csys": "Copies features or bodies to points or coordinate systems. Each copy keeps the original's place relative to the first location, and can turn to match each coordinate system.",
     "ui.csys_optional_axis_tip": "Optional: leave it empty to use the component's own axis."
   },
@@ -124,6 +127,7 @@
     "Z rotation": "Giro en Z",
     "Y direction": "Dirección Y",
     "cmd.solid.pattern.point_csys": "Patrón en puntos",
+    "ui.ribbon_point_pattern": "Patrón puntos",
     "help.solid.pattern.point_csys": "Copia operaciones o cuerpos en puntos o sistemas de coordenadas. Cada copia conserva la posición del original respecto a la primera ubicación y puede girar según cada sistema de coordenadas.",
     "ui.csys_optional_axis_tip": "Opcional: déjelo vacío para usar el eje propio del componente."
   },
@@ -156,6 +160,7 @@
     "Z rotation": "Rotation en Z",
     "Y direction": "Direction Y",
     "cmd.solid.pattern.point_csys": "Répétition sur des points",
+    "ui.ribbon_point_pattern": "Motif points",
     "help.solid.pattern.point_csys": "Copie des fonctions ou des corps sur des points ou des systèmes de coordonnées. Chaque copie garde la position de l'original par rapport au premier emplacement et peut tourner selon chaque système de coordonnées.",
     "ui.csys_optional_axis_tip": "Facultatif : laissez vide pour utiliser l'axe propre du composant."
   },
@@ -188,6 +193,7 @@
     "Z rotation": "סיבוב Z",
     "Y direction": "כיוון Y",
     "cmd.solid.pattern.point_csys": "תבנית על נקודות",
+    "ui.ribbon_point_pattern": "תבנית נקודות",
     "help.solid.pattern.point_csys": "מעתיק תכונות או גופים לנקודות או למערכות צירים. כל עותק שומר על מקומו של המקור ביחס למיקום הראשון, ויכול להסתובב כך שיתאים לכל מערכת צירים.",
     "ui.csys_optional_axis_tip": "אופציונלי: השאירו ריק כדי להשתמש בציר של הרכיב עצמו."
   },
@@ -220,6 +226,7 @@
     "Z rotation": "Z 回転",
     "Y direction": "Y 方向",
     "cmd.solid.pattern.point_csys": "点上のパターン",
+    "ui.ribbon_point_pattern": "点パターン",
     "help.solid.pattern.point_csys": "フィーチャまたはボディを点や座標系へコピーします。各コピーは最初の位置に対する元の配置を保ち、各座標系に合わせて回転できます。",
     "ui.csys_optional_axis_tip": "任意: 空のままにするとコンポーネント自身の軸を使います。"
   },
@@ -252,6 +259,7 @@
     "Z rotation": "Xoay Z",
     "Y direction": "Hướng Y",
     "cmd.solid.pattern.point_csys": "Mẫu lặp trên điểm",
+    "ui.ribbon_point_pattern": "Mẫu điểm",
     "help.solid.pattern.point_csys": "Sao chép tính năng hoặc khối đến các điểm hoặc hệ tọa độ. Mỗi bản sao giữ vị trí của bản gốc so với vị trí đầu tiên và có thể xoay cho khớp với từng hệ tọa độ.",
     "ui.csys_optional_axis_tip": "Tùy chọn: để trống để dùng trục của chính thành phần."
   },
@@ -284,6 +292,7 @@
     "Z rotation": "Z 旋转",
     "Y direction": "Y 方向",
     "cmd.solid.pattern.point_csys": "点上阵列",
+    "ui.ribbon_point_pattern": "点阵列",
     "help.solid.pattern.point_csys": "将特征或实体复制到点或坐标系。每个副本保持原件相对于第一个位置的位置，并可旋转以匹配各坐标系。",
     "ui.csys_optional_axis_tip": "可选：留空则使用组件自身的轴。"
   }

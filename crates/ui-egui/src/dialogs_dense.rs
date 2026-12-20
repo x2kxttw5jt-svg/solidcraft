@@ -959,7 +959,8 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 Field::labeled_action("invert_profiles", tr!("ui.extrude_regions_row"), tr!("dialog.invert_profiles"), true, &mut invert);
             enter |= render(host, [invert_row.target("dialog:invert_profiles")]);
             if invert {
-                enter |= crate::dialogs::invert_extrude_profiles(d, &app.session);
+                // Inverting changes the picks only: it is no Enter.
+                crate::dialogs::invert_extrude_profiles(d, &app.session);
             }
         }
         crate::command_sketch::offer_labeled_row(app, d, host, Some(tr!("ui.extrude_sketch_row")));

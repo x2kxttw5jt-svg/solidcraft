@@ -495,7 +495,7 @@ pub static COMMANDS: &[CommandSpec] = &[
          Outside editing the sketch's finished curves take the colour and its icon is drawn in it; projected, lost, construction, \
          centreline and locked curves keep the theme's colours. Nothing is evaluated again",
     ),
-    CommandSpec::new("sketch.curve_colour", "Curve Colour", crate::checked!("sketch.curve_colour", curve_colour))
+    CommandSpec::new("sketch.curve_colour", "Curve Color", crate::checked!("sketch.curve_colour", curve_colour))
         .in_sketch_part()
         .icon("appearance")
         .contract(&CURVE_COLOUR_CONTRACT)

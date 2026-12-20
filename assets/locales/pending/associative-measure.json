@@ -20,7 +20,7 @@
     "ui.measure_feature.save": "حفظ",
     "ui.measure_feature.parameter_name": "اسم المعامل",
     "ui.measure_feature.along_direction": "على طول الاتجاه",
-    "feature_name.Measure": "قياس"
+    "feature_name.Measure": "قياس {number}"
   },
   "en": {
     "cmd.inspect.measure_feature": "Measure Feature",
@@ -43,7 +43,7 @@
     "ui.measure_feature.save": "Save",
     "ui.measure_feature.parameter_name": "Parameter name",
     "ui.measure_feature.along_direction": "Along direction",
-    "feature_name.Measure": "Measure"
+    "feature_name.Measure": "Measure{number}"
   },
   "he": {
     "cmd.inspect.measure_feature": "תכונת מדידה",
@@ -66,7 +66,7 @@
     "ui.measure_feature.save": "שמירה",
     "ui.measure_feature.parameter_name": "שם הפרמטר",
     "ui.measure_feature.along_direction": "לאורך הכיוון",
-    "feature_name.Measure": "מדידה"
+    "feature_name.Measure": "מדידה{number}"
   },
   "ja": {
     "cmd.inspect.measure_feature": "測定フィーチャ",
@@ -89,7 +89,7 @@
     "ui.measure_feature.save": "保存",
     "ui.measure_feature.parameter_name": "パラメータ名",
     "ui.measure_feature.along_direction": "方向に沿って",
-    "feature_name.Measure": "測定"
+    "feature_name.Measure": "測定{number}"
   },
   "vi": {
     "cmd.inspect.measure_feature": "Tính năng đo",
@@ -112,7 +112,7 @@
     "ui.measure_feature.save": "Lưu",
     "ui.measure_feature.parameter_name": "Tên tham số",
     "ui.measure_feature.along_direction": "Dọc theo hướng",
-    "feature_name.Measure": "Đo"
+    "feature_name.Measure": "Đo{number}"
   },
   "zh": {
     "cmd.inspect.measure_feature": "测量特征",
@@ -135,6 +135,6 @@
     "ui.measure_feature.save": "保存",
     "ui.measure_feature.parameter_name": "参数名称",
     "ui.measure_feature.along_direction": "沿方向",
-    "feature_name.Measure": "测量"
+    "feature_name.Measure": "测量{number}"
   }
 }

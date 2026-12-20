@@ -11,6 +11,10 @@ fn active_caps(d: &crate::dialogs::Dialog) -> Option<ChainRuleCaps> {
     // An Extrude's face rules matter once a face is picked: a sketch's profiles have none, and
     // the bar would stand over the view's top, where the arrows and picks are.
     let faces_only = caps.face && !caps.curve;
+    // Press Pull is about its arrow, which the bar would stand over.
+    if faces_only && matches!(d.kind, Kind::Extrude { .. }) && d.press_pull {
+        return None;
+    }
     if faces_only && matches!(d.kind, Kind::Extrude { .. }) && !input.items.iter().any(|x| matches!(x, solidcraft_engine::Sel::Face { .. })) {
         return None;
     }
