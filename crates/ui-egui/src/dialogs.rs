@@ -1427,14 +1427,9 @@ impl Dialog {
     pub(crate) fn new(kind: Kind, inputs: Vec<SelInput>) -> Dialog {
         let chain_applied = matches!(kind, Kind::Fillet { chain: true, .. });
         let extra = fillet_open_extra(&kind);
-        // The key `sync_fillet_chain` compares, so a new dialog's own picks (a face among them)
-        // are not rebuilt as edges on its first sync.
-        let edge_chain_rule_synced = match &kind {
-            Kind::Fillet { chain, .. } => {
-                Some(format!("{}|{}{}", fillet_rule_key(*chain, &extra), face_chain_rule_key(&extra), crate::edge_chain_bar::tolerance_key(&extra)))
-            }
-            _ => None,
-        };
+        let edge_chain_rule_synced = matches!(kind, Kind::Fillet { chain: true, .. })
+            .then(|| "tangent".to_string())
+            .or_else(|| matches!(kind, Kind::Fillet { .. }).then(|| "single".to_string()));
         Dialog {
             kind,
             inputs,
@@ -3725,14 +3720,18 @@ impl Dialog {
         if *chain == self.chain_applied && self.edge_chain_rule_synced.as_deref() == Some(sync_key.as_str()) {
             return;
         }
+        let opening = self.editing.is_none() && self.edge_chain_rule_synced.as_deref().is_some_and(|k| !k.contains('|'));
         self.chain_applied = *chain;
         self.edge_chain_rule_synced = Some(sync_key);
         // Ticked or unticked here, the box decides over an edited feature's saved choice.
         self.extra.remove("tangent_chain");
         let Some(inp) = self.inputs.first_mut() else { return };
+        // A new dialog's first sync chains its edge picks; a face picked before it stays a face,
+        // which the command rounds with its own edges. A rule change later expands faces.
         let mut items = Vec::new();
         for pick in &self.picked_edges {
             let expanded = match pick {
+                Sel::Face { .. } if opening => vec![pick.clone()],
                 Sel::Face { .. } => fillet_faces_for_rule(s, pick, &face_rule, face_options),
                 _ => fillet_edges_for_rule(s, pick, &curve_rule, curve_options),
             };
