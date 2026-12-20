@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 04:29 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ a4640584bc
+
+app-preview and app-edge updated at 04:11 UTC. Preview run 50571370887 of a4640584bc: build and "Deploy to Pages" both succeeded. The published wasm contains "Base point" and "Instance points" and no "Measure from", so it includes T07 B and tonight's Pattern on Points changes. Not opened in a browser. UI test run 50573855749 on ci/ui-tests: tests built, now running. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 03:27 UTC · T07 A · PROGRESS
 Branch: ci/ui-tests @ 37443ae455
 
