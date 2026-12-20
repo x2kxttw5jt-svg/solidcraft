@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 00:05 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 7307743035
+
+app-preview and app-edge updated at 2026-12-19 23:40 UTC (first update since Dec 9). Fork web preview run 50500607274, attempt 3: "Deploy to Pages" succeeded after the earlier deploy failure. Published build is 7307743035 (includes T04, T05, T06). Not opened in a browser yet. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-15 06:15 UTC · T03 · DONE
 Branch: grok/T03-fork-regressions @ 235b88ce16 (quadrant correction after 15064f7ca2)
 
