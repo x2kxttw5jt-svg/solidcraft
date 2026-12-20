@@ -867,12 +867,11 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             crate::helix_fields::rows(d, host, &app.session);
         }
     } else if matches!(d.kind, Kind::PointPattern { .. }) && d.inputs.len() > 2 {
-        // The locations, a note on where the pattern is measured from, then the reference to
-        // choose instead.
-        picks_range(host, d, &app.session, 0..2, PickLayout::Group);
-        let note = if d.inputs.get(2).is_none_or(|i| i.items.is_empty()) { "ui.pattern_points_first_note" } else { "ui.pattern_points_from_note" };
-        render(host, [Field::hint("pattern_points_note", tr(note))]);
-        picks_range(host, d, &app.session, 2..3, PickLayout::Inline);
+        // The objects, the base point they are measured from, a note on how, then the instance points.
+        picks_range(host, d, &app.session, 0..1, PickLayout::Group);
+        picks_range(host, d, &app.session, 1..2, PickLayout::Inline);
+        render(host, [Field::hint("pattern_points_note", tr("ui.pattern_points_from_note"))]);
+        picks_range(host, d, &app.session, 2..3, PickLayout::Group);
     } else if matches!(d.kind, Kind::Move { .. }) {
         // Object (above), Selection, then the Move Type and its own picks.
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
@@ -2828,8 +2827,8 @@ mod tests {
         );
         switch_pattern_type(&mut d, &session, 0, 3);
         assert!(matches!(&d.kind, Kind::PointPattern { orientation: 0 }));
-        assert_eq!(d.inputs.len(), 3, "objects, locations and the optional reference");
-        assert_eq!(d.inputs[1].label, "Locations");
+        assert_eq!(d.inputs.len(), 3, "objects, the base point and the locations");
+        assert_eq!(d.inputs[2].label, "ui.pattern_points_locations");
     }
 
     /// A Measure dialog showing `result`.

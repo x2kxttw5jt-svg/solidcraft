@@ -5399,19 +5399,12 @@ fn path_pattern_inputs() -> Vec<SelInput> {
 }
 
 fn point_pattern_inputs() -> Vec<SelInput> {
+    let points = selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES;
     vec![
         SelInput::new("Objects", BODIES, true),
-        SelInput::new(
-            "Locations",
-            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES,
-            true,
-        ),
-        // Where the pattern is measured from; left empty, the first location.
-        SelInput::new(
-            "ui.pattern_points_reference",
-            selection::VERTICES | selection::POINTS | selection::CONSTRUCTION_POINTS | selection::SNAP_POINTS | selection::PLANES,
-            false,
-        ),
+        // The base point: where the objects sit, which the copies are measured from.
+        SelInput::new("ui.pattern_points_reference", points, false),
+        SelInput::new("ui.pattern_points_locations", points, true),
     ]
 }
 
@@ -11765,7 +11758,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
         }
         Kind::PointPattern { orientation } => {
             need(0, "objects")?;
-            let locs = sels(d, 1);
+            let locs = sels(d, 2);
             if locs.len() < 2 {
                 return Err("pick at least two points or coordinate systems".into());
             }
@@ -11774,9 +11767,8 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 "locations": Value::Array(locations?),
                 "orientation": if *orientation == 1 { "align_to_target_csys" } else { "keep_original" },
             });
-            if let Some(sel) = sels(d, 2).first() {
-                p["reference"] = construct_ref(app, sel)?;
-            }
+            let base = sels(d, 1).first().ok_or_else(|| "pick a base point first".to_string())?;
+            p["reference"] = construct_ref(app, base)?;
             pattern_objects(s, sels(d, 0), d.editing.is_some(), &mut p);
             ("solid.pattern.point_csys", p)
         }
@@ -15455,11 +15447,13 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                             PointPatternOrientation::AlignToTargetCsys => 1,
                         },
                     };
-                    if let Some(inp) = d.inputs.get_mut(1) {
+                    if let Some(inp) = d.inputs.get_mut(2) {
                         inp.items = locations.iter().filter_map(|g| saved_pick(s, g)).collect();
                     }
-                    if let Some(inp) = d.inputs.get_mut(2) {
-                        inp.items = reference.iter().filter_map(|g| saved_pick(s, g)).collect();
+                    if let Some(inp) = d.inputs.get_mut(1) {
+                        // A pattern saved before the base point was asked for is measured from
+                        // its first location: shown as its base point, it rebuilds the same.
+                        inp.items = reference.as_ref().or(locations.first()).and_then(|g| saved_pick(s, g)).into_iter().collect();
                     }
                     d.pattern_skip_selecting = d.has_pattern_skips();
                     d
