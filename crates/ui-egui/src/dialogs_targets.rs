@@ -328,7 +328,7 @@ pub(crate) fn stop_choosing(d: &mut Dialog) {
 
 /// Where a window's own pick inputs end: at Target Bodies, which stays last, or at the end.
 pub(crate) fn own_inputs_end(inputs: &[SelInput]) -> usize {
-    inputs.iter().position(|i| i.label == TARGETS).unwrap_or(inputs.len())
+    inputs.iter().position(|i| i.label == TARGETS || i.label == crate::dialogs::EXTRUDE_ALONG).unwrap_or(inputs.len())
 }
 
 /// Run `f` on a window's own pick inputs without Target Bodies, then put it back last, the
@@ -340,9 +340,11 @@ pub(crate) fn without_input(d: &mut Dialog, f: impl FnOnce(&mut Dialog)) {
     let was_active = at == Some(d.active);
     f(d);
     if let Some(input) = taken {
-        d.inputs.push(input);
+        // Before an Extrude's optional Along pick, which stays last.
+        let to = d.inputs.iter().position(|i| i.label == crate::dialogs::EXTRUDE_ALONG).unwrap_or(d.inputs.len());
+        d.inputs.insert(to, input);
         if was_active {
-            d.active = d.inputs.len() - 1;
+            d.active = to;
         }
     }
 }
@@ -374,7 +376,12 @@ pub(crate) fn set_input(inputs: &mut Vec<SelInput>, active: &mut usize, extra: &
             if let Some(Value::Array(targets)) = extra.remove("targets") {
                 input.items = targets.iter().filter_map(Value::as_str).map(|name| Sel::Body { name: name.into() }).collect();
             }
-            inputs.push(input);
+            // Before an Extrude's optional Along pick, which stays last.
+            let to = inputs.iter().position(|i| i.label == crate::dialogs::EXTRUDE_ALONG).unwrap_or(inputs.len());
+            inputs.insert(to, input);
+            if *active >= to {
+                *active += 1;
+            }
         }
         (Some(at), Some(tip)) => {
             if let Some(input) = inputs.get_mut(at) {

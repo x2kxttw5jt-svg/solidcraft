@@ -950,14 +950,8 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             crate::command_sketch::offer_row(app, d, host);
         }
     }
-    host.advance_focus(d);
-    d.sync_material(&app.session);
-    // The pick boxes a control shows, each presented right under the field that reveals it.
-    let picks = crate::dialogs::PickSlots::new(d, &app.session, app.preferences.origin_plane_names.facing(&app.cam), host.keyboard_elsewhere());
-    let mut picks = host.hold_picks(picks);
-    // The Hole dialog's dropdowns preview each choice on a copy of the form as it stands.
-    let hole_form = matches!(d.kind, Kind::Hole { .. }).then(|| (d.kind.clone(), to_object_on(&d.inputs)));
-    let project_tool = matches!(d.kind, Kind::SketchProject { .. });
+    // Before the focus moves on: Tab from Profiles goes to the first control after these rows (Name),
+    // not to the buttons beside the picks.
     if matches!(d.kind, Kind::Extrude { .. }) {
         if crate::dialogs::invert_profile_sketch(d, &app.session).is_some() {
             let mut invert = false;
@@ -970,6 +964,14 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         }
         crate::command_sketch::offer_labeled_row(app, d, host, Some(tr!("ui.extrude_sketch_row")));
     }
+    host.advance_focus(d);
+    d.sync_material(&app.session);
+    // The pick boxes a control shows, each presented right under the field that reveals it.
+    let picks = crate::dialogs::PickSlots::new(d, &app.session, app.preferences.origin_plane_names.facing(&app.cam), host.keyboard_elsewhere());
+    let mut picks = host.hold_picks(picks);
+    // The Hole dialog's dropdowns preview each choice on a copy of the form as it stands.
+    let hole_form = matches!(d.kind, Kind::Hole { .. }).then(|| (d.kind.clone(), to_object_on(&d.inputs)));
+    let project_tool = matches!(d.kind, Kind::SketchProject { .. });
     match &mut d.kind {
         Kind::Appearance(k) => enter |= crate::dialogs_appearance::rows(app, host, k, &mut d.inputs, &mut d.mode_drafts),
         Kind::Motion(k) => enter |= crate::dialogs_motion::rows(app, host, k, &mut d.inputs),
@@ -1615,7 +1617,8 @@ fn body_name_row(d: &mut Dialog, host: &mut impl ToolBody) -> bool {
     // `apply_body_name`).
     let Some(new_body) = body_name_slot(&d.kind).map(|new_body| new_body || crate::dialogs::keeps_removed(d)) else { return false };
     let mut name = d.extra.get("body_name").and_then(Value::as_str).unwrap_or_default().to_string();
-    let enter = render(host, [Field::text("body_name", "ui.body_name", &mut name, tr!("ui.body_name_hint")).enabled(new_body)]);
+    let row = Field::text("body_name", "ui.body_name", &mut name, tr!("ui.body_name_hint")).enabled(new_body);
+    let enter = render(host, [row.target("dialog:body_name")]);
     if !new_body {
         return false;
     }
@@ -2010,9 +2013,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             // for the label column.
             enter |= render(host, [Field::positive("thickness", "Thickness", thickness, "")]);
             extra_segments(host, "Direction", &mut d.extra, "direction", &[("Inside", "inside"), ("Outside", "outside"), ("Both", "both")]);
-            if !crate::edge_chain_bar::hides_shell_tangent_chain(d) {
-                extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
-            }
+            extra_options(host, "shell_options", &mut d.extra, &[("Tangent Chain", "tangent_chain")]);
         }
         Kind::Mirror => {
             // Feature replay retains the source operation; Join is for body copies.

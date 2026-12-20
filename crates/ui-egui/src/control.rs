@@ -1533,7 +1533,17 @@ fn ui_selection(app: &SolveApp) -> Outcome {
     ok(json!({
         "selection": app.session.selection,
         "all_bodies": app.session.all_bodies_selected(),
-        "dialog": app.dialog.as_ref().map(|d| d.inputs.iter().map(|i| json!({"label": i.label, "items": i.items})).collect::<Vec<_>>()),
+        "dialog": app.dialog.as_ref().map(|d| {
+            // An Extrude's optional Along pick is listed once it holds a pick or is the one being
+            // filled; empty it is no input the picks wait for.
+            let optional_along = |i: usize| {
+                matches!(d.kind, crate::dialogs::Kind::Extrude { .. })
+                    && d.inputs[i].label == crate::dialogs::EXTRUDE_ALONG
+                    && d.inputs[i].items.is_empty()
+                    && d.active != i
+            };
+            (0..d.inputs.len()).filter(|i| !optional_along(*i)).map(|i| json!({"label": d.inputs[i].label, "items": d.inputs[i].items})).collect::<Vec<_>>()
+        }),
         "hover": app.viewport.hover,
         "dimensions": crate::dim_view::drawn().into_iter().map(|(id, p)| json!({"id": id, "x": p.x, "y": p.y})).collect::<Vec<_>>(),
         "shown_dimensions": crate::dim_view::model_drawn()

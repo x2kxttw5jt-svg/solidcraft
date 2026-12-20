@@ -5,30 +5,16 @@ use serde_json::{Map, Value, json};
 use solidcraft_theme::Tokens;
 use ui_kit::Container;
 
-pub(crate) fn hides_geometry_pick_chain(d: &crate::dialogs::Dialog, input: usize) -> bool {
-    let Some(caps) = d.inputs.get(input).and_then(|i| i.chain_rules) else {
-        return false;
-    };
-    if !caps.curve {
-        return false;
-    }
-    if d.active != input {
-        return false;
-    }
-    if let Some(inp) = d.inputs.get(input)
-        && inp.chain.is_some()
-    {
-        return true;
-    }
-    matches!(d.kind, Kind::Fillet { .. }) && input == 0
-}
-
-pub(crate) fn hides_shell_tangent_chain(d: &crate::dialogs::Dialog) -> bool {
-    active_caps(d).is_some_and(|c| c.face)
-}
-
 fn active_caps(d: &crate::dialogs::Dialog) -> Option<ChainRuleCaps> {
-    d.inputs.get(d.active).and_then(|i| i.chain_rules).filter(|c| c.active())
+    let input = d.inputs.get(d.active)?;
+    let caps = input.chain_rules.filter(|c| c.active())?;
+    // An Extrude's face rules matter once a face is picked: a sketch's profiles have none, and
+    // the bar would stand over the view's top, where the arrows and picks are.
+    let faces_only = caps.face && !caps.curve;
+    if faces_only && matches!(d.kind, Kind::Extrude { .. }) && !input.items.iter().any(|x| matches!(x, solidcraft_engine::Sel::Face { .. })) {
+        return None;
+    }
+    Some(caps)
 }
 
 fn bar_caps(app: &SolveApp) -> Option<ChainRuleCaps> {

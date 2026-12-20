@@ -6070,7 +6070,11 @@ type ShownModelCurve = (
 /// point's eye hides it.
 fn model_curve_polylines(app: &SolveApp) -> Vec<ShownModelCurve> {
     let scratch = interaction_session(app);
-    let session = scratch.as_ref().unwrap_or(&app.session);
+    model_curve_polylines_of(app, scratch.as_ref().unwrap_or(&app.session))
+}
+
+/// [`model_curve_polylines`] read from `session`, the shown session a pick or highlight already holds.
+fn model_curve_polylines_of(app: &SolveApp, session: &solidcraft_engine::Session) -> Vec<ShownModelCurve> {
     solidcraft_engine::view::model_curves(session)
         .into_iter()
         .filter(|(_, name, _, _, _, _)| app.session.construction_visible(name))
@@ -7198,7 +7202,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
             }
         }
     }
-    for (_, name, samples, ..) in model_curve_polylines(app) {
+    for (_, name, samples, ..) in model_curve_polylines_of(app, shown_session.get()) {
         let mut dd = f32::INFINITY;
         for span in samples.windows(2) {
             let (Some(a), Some(b)) = (proj.to_screen(span[0]), proj.to_screen(span[1])) else { continue };
@@ -10590,7 +10594,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             }
         }
         let (unit, _) = grid_step(app.cam.half_height());
-        for (id, name, samples, override_color, line_style, stroke_weight, marks) in model_curve_polylines(app) {
+        for (id, name, samples, override_color, line_style, stroke_weight, marks) in model_curve_polylines_of(app, shown_session.get()) {
             let on = sel.iter().any(|x| matches!(x, Sel::ModelCurve { name: n } if *n == name))
                 || matches!(hover, Some(Hit::ModelCurve { name: n }) if *n == name)
                 || app.viewport.hover_feature.is_some_and(|id| app.session.doc.features.iter().any(|f| f.id == id && f.name == *name));
