@@ -4545,7 +4545,7 @@ fn entry_row(
         Some(Sel::Feature { id }) => crate::sketch_state::row_ink(app, *id, sketch_state, &Tokens::get()),
         // A standalone curve listed in the Curves folder shows its colour as its Features row does.
         Some(Sel::ModelCurve { name }) => {
-            app.session.doc.find_feature(name).and_then(|f| app.session.doc.curve_color(f.id)).map(|[r, g, b]| Color32::from_rgb(r, g, b))
+            app.session.doc.find_feature(name).and_then(|f| app.session.doc.curve_color(f.id)).map(crate::theme::model_color)
         }
         _ => sketch_state.and_then(|state| state.ink(&Tokens::get())),
     };

@@ -825,9 +825,9 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
-    Section { tab: "CURVES", panel: "CREATE", promoted: 5, ids: &["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"] },
+    Section { tab: "CURVES", panel: "CREATE", promoted: 4, ids: &["curve.line", "curve.arc", "curve.spline", "curve.intersection", "curve.helix"] },
     Section { tab: "CURVES", panel: "EDIT", promoted: 1, ids: &["curve.set_color"] },
-    Section { tab: "CURVES", panel: "ANALYZE", promoted: 2, ids: &["inspect.measure", "inspect.measure_feature"] },
+    Section { tab: "CURVES", panel: "ANALYZE", promoted: 1, ids: &["inspect.measure", "inspect.measure_feature"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
     // the right as FINISH SKETCH is. The next group comes after it when both show.
     Section { tab: "MODEL", panel: "ACTIVE COMPONENT", promoted: 1, ids: &["component.activate.parent"] },
@@ -1192,6 +1192,7 @@ const LEGACY_RENDER_SECTIONS: &[Section] = &[
 /// Compact source labels for painted big buttons only. Menus, search and tooltips
 /// retain the engine label. Route these through `tr_label`, like other UI labels.
 pub const RIBBON_LABELS: &[(&str, &str)] = &[
+    ("curve.intersection", "Intersection"),
     ("render.batch", "All Shots"),
     ("render.cancel", "Cancel"),
     ("render.export", "Export Image"),

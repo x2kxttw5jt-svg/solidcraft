@@ -38,9 +38,9 @@ fn circle_on_xy(s: &mut Session) {
 }
 
 #[test]
-fn the_commands_are_on_the_construct_panel() {
+fn the_commands_are_on_the_create_panel() {
     for spec in COMMANDS {
-        assert_eq!((spec.tab, spec.panel), ("SOLID", "CONSTRUCT"), "{}", spec.id);
+        assert_eq!((spec.tab, spec.panel), ("SOLID", "CREATE"), "{}", spec.id);
         assert!(spec.contract.is_some(), "{}", spec.id);
     }
 }

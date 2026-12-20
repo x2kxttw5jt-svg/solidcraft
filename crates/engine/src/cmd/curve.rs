@@ -1,4 +1,4 @@
-//! SOLID ▸ CONSTRUCT: lines, fit splines and circular arcs that belong to the model, not to a
+//! SOLID ▸ CREATE: lines, fit splines and circular arcs that belong to the model, not to a
 //! sketch. A sweep or a loft can follow one as a path, a guide rail or a centerline.
 //!
 //! A point is given as `{point: [x, y, z]}`, `{vertex: [x, y, z]}`, `{construct_point: name}`,
@@ -31,28 +31,28 @@ const POINT: &str = "vertex, construction point, sketch point or {point: [x, y, 
 pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("curve.line", "3D Line", crate::checked!("curve.line", line))
         .begins_edit()
-        .at("SOLID", "CONSTRUCT")
+        .at("SOLID", "CREATE")
         .icon("line")
         .contract(&LINE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("start, end: point refs (a vertex, a construction point, a sketch point, or {point: [x, y, z]} in mm); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to use the default model-curve colour; name? A straight line in the model, not inside a sketch. A sweep or loft can follow it."),
     CommandSpec::new("curve.spline", "3D Spline", crate::checked!("curve.spline", spline))
         .begins_edit()
-        .at("SOLID", "CONSTRUCT")
+        .at("SOLID", "CREATE")
         .icon("spline")
         .contract(&SPLINE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("points: 3…64 point refs, in order (each a vertex, a construction point, a sketch point, or {point: [x, y, z]} in mm); color?: as for curve.line; name? The centripetal Catmull–Rom spline through them, in the model, not inside a sketch. It may leave any one plane. A sweep or loft can follow it."),
     CommandSpec::new("curve.arc", "3D Arc", crate::checked!("curve.arc", arc))
         .begins_edit()
-        .at("SOLID", "CONSTRUCT")
+        .at("SOLID", "CREATE")
         .icon("arc3")
         .contract(&ARC_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("start, through, end: point refs (a vertex, a construction point, a sketch point, or {point: [x, y, z]} in mm); color?: as for curve.line; name? The circular arc from start through `through` to end, in the model, not inside a sketch. A sweep or loft can follow it."),
     CommandSpec::new("curve.helix", "3D Helix", crate::checked!("curve.helix", helix))
         .begins_edit()
-        .at("SOLID", "CONSTRUCT")
+        .at("SOLID", "CREATE")
         .icon("coil")
         .contract(&HELIX_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
@@ -61,13 +61,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         ),
     CommandSpec::new("curve.intersection", "Intersection Curve", crate::checked!("curve.intersection", intersection))
         .begins_edit()
-        .at("SOLID", "CONSTRUCT")
+        .at("SOLID", "CREATE")
         .icon("intersection_curve")
         .contract(&INTERSECTION_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("entities?: [face, plane, sketch curve or edge refs]; entity_bodies?: [body names]; tools?, tool_bodies?: the same, what the entities are crossed with; separate?: keep each piece its own curve (default false: pieces that meet are joined); appearance fields as for curve.line. Faces, bodies and planes meet in curves; a curve or edge meets a face, body or plane in points. Two planes or two curves are refused."),
     CommandSpec::new("curve.set_color", "Curve Color", crate::checked!("curve.set_color", set_color))
-        .at("SOLID", "CONSTRUCT")
+        .at("SOLID", "CREATE")
         .icon("construction")
         .contract(&SET_COLOR_CONTRACT)
         .output(output_schema_for::<CurveColorResult>)

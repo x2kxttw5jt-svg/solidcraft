@@ -361,7 +361,7 @@ pub(crate) fn segments_panel(ui: &mut egui::Ui, d: &mut Dialog, s: &Session, cap
         }
         ui.horizontal(|ui| {
             ui.label(line);
-            if ui.small_button(solidcraft_ui_text::tr("ui.chain_between_segment_remove")).clicked() {
+            if crate::ui_kit::text_button(ui, solidcraft_ui_text::tr("ui.chain_between_segment_remove"), true).clicked() {
                 removed = Some(i);
             }
         });

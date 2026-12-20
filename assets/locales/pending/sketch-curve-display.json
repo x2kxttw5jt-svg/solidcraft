@@ -7,6 +7,11 @@
   },
   "en": {
     "ui.sketch_curve_display": "Curve display",
+    "ui.sketch_curve_display_status": "Status colors",
+    "ui.sketch_curve_display_custom": "Custom colors",
+    "cmd.sketch.curve_colour": "Curve Color"
+  },
+  "en-GB": {
     "ui.sketch_curve_display_status": "Status colours",
     "ui.sketch_curve_display_custom": "Custom colours",
     "cmd.sketch.curve_colour": "Curve Colour"

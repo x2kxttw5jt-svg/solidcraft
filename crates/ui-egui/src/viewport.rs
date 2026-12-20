@@ -5609,8 +5609,7 @@ pub(crate) fn dashes(pts: &[Vec3], pattern: &[f64], phase: f64) -> Vec<(Vec3, Ve
 
 fn look_color32(look: &Look) -> Color32 {
     let opacity = if look.opacity.is_finite() { look.opacity.clamp(0.0, 1.0) } else { 1.0 };
-    let a = (opacity * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(look.color[0], look.color[1], look.color[2], a)
+    crate::theme::model_color(look.color).gamma_multiply(opacity as f32)
 }
 
 /// Colour as straight (unpremultiplied) sRGBA bytes for the GPU.

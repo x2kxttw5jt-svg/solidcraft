@@ -78,6 +78,7 @@ pub const DOCUMENTED: &[&str] = &[
     "curve.helix",
     "curve.intersection",
     "curve.line",
+    "curve.set_color",
     "curve.spline",
     "document.inspect",
     "document.units",

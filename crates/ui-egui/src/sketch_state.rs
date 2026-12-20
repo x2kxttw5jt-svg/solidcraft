@@ -100,7 +100,7 @@ pub(crate) fn icon_ink(app: &SolveApp, id: u64, state: Option<SketchState>, t: &
 /// colour, else [`icon_ink`].
 pub(crate) fn row_ink(app: &SolveApp, id: u64, state: Option<SketchState>, t: &Tokens) -> Option<Color32> {
     match app.session.doc.curve_color(id) {
-        Some([r, g, b]) => Some(Color32::from_rgb(r, g, b)),
+        Some(rgb) => Some(crate::theme::model_color(rgb)),
         None => icon_ink(app, id, state, t),
     }
 }
