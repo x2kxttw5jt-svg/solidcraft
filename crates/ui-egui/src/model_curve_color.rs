@@ -72,8 +72,7 @@ pub fn display_rgb(app: &SolveApp, override_color: Option<[u8; 3]>) -> [u8; 3] {
 }
 
 pub fn color32(app: &SolveApp, override_color: Option<[u8; 3]>) -> Color32 {
-    let [r, g, b] = display_rgb(app, override_color);
-    Color32::from_rgb(r, g, b)
+    crate::theme::model_color(display_rgb(app, override_color))
 }
 
 pub(crate) fn appearance_settings(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {

@@ -1244,10 +1244,10 @@ fn a_3d_line_and_an_axis_selected_for_tangent_start_the_tool() {
     assert!(state.sketch(sketch).unwrap().sketch.wire_constraints.is_empty());
 }
 
-/// The Curves tab's 3D Line opens the standalone 3D Line dialog, not a sketch: two vertices and
+/// The 3D Line button opens the standalone 3D Line dialog, not a sketch: two vertices and
 /// OK make a standalone curve, listed in the Curves folder, with one OK and no Sketch tab.
 #[test]
-fn curves_tab_line_opens_the_standalone_dialog_and_makes_a_curve() {
+fn model_curve_line_opens_the_standalone_dialog_and_makes_a_curve() {
     let mut h = crate::scenario::Harness::new();
     h.app.run("solid.box", json!({"corner":[10,0,5],"length":10,"width":10,"height":5,"body_name":"Snap"})).unwrap();
     h.app.session.visibility.origin_hidden = Some(true);
@@ -1271,9 +1271,9 @@ fn curves_tab_line_opens_the_standalone_dialog_and_makes_a_curve() {
     assert!(matches!(f.kind, solidcraft_engine::doc::FeatureKind::ModelCurve { .. }), "{:?}", f.kind);
 }
 
-/// Cancel on the Curves tab's 3D Spline dialog leaves nothing behind.
+/// Cancel on the 3D Spline dialog leaves nothing behind.
 #[test]
-fn curves_tab_spline_cancelled_leaves_no_curve() {
+fn model_curve_spline_cancelled_leaves_no_curve() {
     let mut h = crate::scenario::Harness::new();
     h.frames(2);
     let features = h.app.session.doc.features.len();

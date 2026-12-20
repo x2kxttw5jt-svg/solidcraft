@@ -414,9 +414,7 @@ fn curve_sample(ui: &mut egui::Ui, height: f32, look: CurveSample<'_>) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect(rect, f32::from(t.radius_sm), t.field, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let [r, g, b] = look.rgb;
-    let colour = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
+    let colour = crate::theme::model_color(look.rgb).gamma_multiply(look.opacity.clamp(0.0, 1.0));
     let width = look.width.clamp(0.5, 8.0);
     let inset = t.space_12.max(width * 3.0);
     let (left, right) = (rect.left() + inset, rect.right() - inset);

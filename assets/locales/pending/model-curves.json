@@ -34,12 +34,18 @@
     "help.curve.spline": "Places a curve through points in the model, free to leave any one plane. Use it as a sweep path, a loft rail or a guide without starting a sketch.",
     "help.curve.helix": "Places a helical curve about an axis in the model. Use it as a sweep path or guide. STEP export writes a B-spline fitted within the design's helix fit tolerance.",
     "dialog.model_curve_point_tip": "A point that fills X, Y and Z: click in empty space on the work plane, type coordinates here, or click a vertex, edge or face of the model, a sketch point, or the origin.",
+    "cmd.curve.set_color": "Curve Color",
+    "help.curve.set_color": "Sets the display color of one or more model curves. Omit the color or set it to null to use the default from Preferences.",
+    "prefs.model_curve_colour": "Model curve color",
+    "prefs.model_curve_colour_note": "New model curves and curves without their own color use this color, or the theme's construction color when Theme is selected.",
+    "prefs.model_curve_colour_theme": "Theme",
+    "prefs.model_curve_colour_custom": "Custom"
+  },
+  "en-GB": {
     "cmd.curve.set_color": "Curve Colour",
     "help.curve.set_color": "Sets the display colour of one or more model curves. Omit the colour or set it to null to use the default from Preferences.",
     "prefs.model_curve_colour": "Model curve colour",
-    "prefs.model_curve_colour_note": "New model curves and curves without their own colour use this colour, or the theme's construction colour when Theme is selected.",
-    "prefs.model_curve_colour_theme": "Theme",
-    "prefs.model_curve_colour_custom": "Custom"
+    "prefs.model_curve_colour_note": "New model curves and curves without their own colour use this colour, or the theme's construction colour when Theme is selected."
   },
   "he": {
     "cmd.curve.arc": "קשת תלת־ממדית",

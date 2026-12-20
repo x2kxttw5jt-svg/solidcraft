@@ -6373,7 +6373,7 @@ define_default_feature_kinds!(
     SplitFace => ("SplitFace", "feature_name.SplitFace", Some("cmd.solid_split_face")),
     Axis => ("Axis", "feature_name.Axis", Some("ui.axis")),
     Point => ("Point", "feature_name.Point", Some("ui.point")),
-    CoordinateSystem => ("Coordinate System", "feature_name.CoordinateSystem", Some("cmd.construct.coordinate_system")),
+    CoordinateSystem => ("Coordinate System", "feature_name.Coordinate System", Some("cmd.construct.coordinate_system")),
     Line => ("Line", "feature_name.Line", Some("cmd.curve.line")),
     Spline => ("Spline", "feature_name.Spline", Some("cmd.curve.spline")),
     Arc => ("Arc", "feature_name.Arc", Some("cmd.curve.arc")),

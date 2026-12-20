@@ -11,8 +11,11 @@
   },
   "en": {
     "ui.curve_arc_pick_end": "Click the end of a curve to continue it",
-    "ui.curve_colour": "Curve Colour",
+    "ui.curve_colour": "Curve Color",
     "ui.edit_curve": "Edit Curve"
+  },
+  "en-GB": {
+    "ui.curve_colour": "Curve Colour"
   },
   "es": {
     "ui.curve_arc_pick_end": "Haga clic en el extremo de una curva para continuarla",
