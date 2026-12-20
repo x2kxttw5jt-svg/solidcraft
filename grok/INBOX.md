@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 10:02 UTC · T07 A · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 75049f6f2a · ci/ui-tests @ 13edce00b6
+
+Noted: 56017e94bb (regression fixes) and 75049f6f2a (fillet first-sync change) landed on the working branch at 09:49 UTC. UI test run 50599636758 on ci/ui-tests finished 09:48 UTC, marked success; log: 10910 passed, 48 failed. Previous fork run 53 failed. The 5 tests that newly failed in that run now pass; no new failures. 43 of the 48 fail on the fork only (base run had 5 failures). Preview run 50610410230 of 75049f6f2a in progress; app-preview still serves the 09:16 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 09:25 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 55a3bbf245
 
