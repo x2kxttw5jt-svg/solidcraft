@@ -1013,7 +1013,8 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         v.push(cmd(app, "named_selection.save", solidcraft_ui_text::tr("cmd.named_selection_save")).with(json!({})));
     }
     each_item(&mut v, &mut |item: &mut Item| {
-        if item.id != "ui.appearance" {
+        // A sketch row's Appearance is the curves' look (its own window), not a body's.
+        if item.id != "ui.appearance" || matches!(target, Target::Sketch { .. }) {
             return;
         }
         // A selected browser body keeps the selection for the editor and its quick choices.
@@ -1365,6 +1366,13 @@ fn viewport_items(app: &SolveApp) -> Vec<Item> {
     }
     if let Some(sketch) = sketch.filter(|_| !solid) {
         v.extend(sketch_items(app, sketch, true));
+        // The row's Add to New Group, which follows the sketch's items there.
+        if let Some(p) = crate::browser::add_to_new_group(app, &Target::Sketch { id: sketch }) {
+            if v.last().is_none_or(|item| !item.is_sep()) {
+                v.push(Item::sep());
+            }
+            v.push(act("ui.addToNewGroup", "Add to New Group", "folder").with(p));
+        }
     } else if has(|s| matches!(s, Sel::Face { .. })) {
         let face = sel.iter().find_map(|s| if let Sel::Face { body, .. } = s { Some(body.clone()) } else { None }).unwrap_or_default();
         let (feature, sketch) = feature_and_sketch(app, picked_face_feature(app));
@@ -1737,6 +1745,12 @@ fn curve_appearance_item(app: &SolveApp, in_viewport: bool, sets: &[u64]) -> Opt
     (!sets.is_empty()).then(|| act("ui.appearance", "Appearance", "appearance").key("A").with(json!({ "features": sets })))
 }
 
+/// Whether curves are picked and every one of them is a curve of sketch `id`.
+fn picked_curves_are_of(app: &SolveApp, id: u64) -> bool {
+    let picked = crate::curve_appearance::targets(&app.session.selection, &app.session);
+    !picked.is_empty() && picked.iter().all(|t| matches!(t, crate::curve_appearance::Target::Curve { sketch, .. } if *sketch == id))
+}
+
 fn sketch_items(app: &SolveApp, id: u64, in_viewport: bool) -> Vec<Item> {
     let visible = crate::browser::sketch_visible(app, id);
     let profiles = !app.session.visibility.hidden_profiles.contains(&id);
@@ -1843,8 +1857,12 @@ fn sketch_items(app: &SolveApp, id: u64, in_viewport: bool) -> Vec<Item> {
             let at = items.iter().position(|i| i.id == "ui.editSketch").map_or(0, |i| i + 1);
             items.insert(at, item);
         }
-    } else if in_viewport && let Some(item) = curve_appearance_item(app, true, &[]) {
-        // A sketch's curves, or the 3D curves it holds, picked in the view.
+    } else if (in_viewport || picked_curves_are_of(app, id))
+        && let Some(item) = curve_appearance_item(app, true, &[])
+    {
+        // A sketch's curves, or the 3D curves it holds, picked in the view. The sketch's row
+        // offers it too while its own curves are the ones picked, so the row and the viewport
+        // menu of a picked curve list the same items.
         let at = items.iter().position(|i| i.id == "ui.editSketch").map_or(0, |i| i + 1);
         items.insert(at, item);
     }

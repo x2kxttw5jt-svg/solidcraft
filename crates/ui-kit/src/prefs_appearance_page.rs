@@ -110,6 +110,13 @@ pub trait AppearanceHost {
     fn has_view_rows(&self) -> bool {
         false
     }
+    /// Whether the host has [`Self::curve_rows`]: the page then ends with a Curves section, after
+    /// the colour vision figures, so rows above the interface font keep their places.
+    fn has_curve_rows(&self) -> bool {
+        false
+    }
+    /// The host's own rows about curves, in the Curves section at the end of the page.
+    fn curve_rows(&mut self, _ui: &mut Ui) {}
     /// Rows under the view rows: a theme file the host follows, say.
     fn theme_file_rows(&mut self, _ui: &mut Ui) {}
     /// The live preview beside the interface scale, at the scale being chosen: by default the
@@ -156,6 +163,7 @@ pub fn appearance_page<H: AppearanceHost>(ui: &mut Ui, host: &mut H) {
         view(host, ui, &t);
         scale(&mut s, host, ui);
         colour_vision(&mut s, host, ui, &t);
+        curves(host, ui, &t);
     });
     if s != before {
         let mut now = host.appearance();
@@ -190,6 +198,16 @@ fn view(host: &mut impl AppearanceHost, ui: &mut Ui, t: &Tokens) {
             host.view_rows(ui);
             host.theme_file_rows(ui);
         });
+    });
+}
+
+/// The Curves section: the host's rows about curves, last on the page.
+fn curves(host: &mut impl AppearanceHost, ui: &mut Ui, t: &Tokens) {
+    if !host.has_curve_rows() {
+        return;
+    }
+    crate::settings_section(ui, "curves", solidcraft_ui_text::tr_by_id("ui.curves"), |ui| {
+        crate::settings_form(ui, t.space_24 * 6.0 + t.space_6, |ui| host.curve_rows(ui));
     });
 }
 

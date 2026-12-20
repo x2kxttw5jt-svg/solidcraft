@@ -1426,10 +1426,15 @@ impl Dialog {
     /// taken yet beyond the inputs' own, no error, and not standing in for Plane, Axis or Point.
     pub(crate) fn new(kind: Kind, inputs: Vec<SelInput>) -> Dialog {
         let chain_applied = matches!(kind, Kind::Fillet { chain: true, .. });
-        let edge_chain_rule_synced = matches!(kind, Kind::Fillet { chain: true, .. })
-            .then(|| "tangent".to_string())
-            .or_else(|| matches!(kind, Kind::Fillet { .. }).then(|| "single".to_string()));
         let extra = fillet_open_extra(&kind);
+        // The key `sync_fillet_chain` compares, so a new dialog's own picks (a face among them)
+        // are not rebuilt as edges on its first sync.
+        let edge_chain_rule_synced = match &kind {
+            Kind::Fillet { chain, .. } => {
+                Some(format!("{}|{}{}", fillet_rule_key(*chain, &extra), face_chain_rule_key(&extra), crate::edge_chain_bar::tolerance_key(&extra)))
+            }
+            _ => None,
+        };
         Dialog {
             kind,
             inputs,

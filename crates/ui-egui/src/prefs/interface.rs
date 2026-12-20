@@ -102,6 +102,14 @@ impl AppearanceHost for SolveApp {
     fn has_view_rows(&self) -> bool {
         true
     }
+    fn has_curve_rows(&self) -> bool {
+        true
+    }
+    fn curve_rows(&mut self, ui: &mut egui::Ui) {
+        let t = Tokens::get();
+        let label_width = (t.space_24 * 6.0 + t.space_6).min(ui.available_width() * 0.6);
+        crate::model_curve_color::appearance_settings(self, ui, label_width);
+    }
     /// A theme file another tool writes, reloaded when it changes (#7573); or the organization's
     /// (the `ThemeFile` policy), which the person cannot change. A locked `Theme` locks it too, so a
     /// file cannot override the organization's theme.
@@ -213,7 +221,6 @@ fn viewport_rows(app: &mut SolveApp, ui: &mut egui::Ui) {
             })
         });
     }
-    crate::model_curve_color::appearance_settings(app, ui, label_width);
     let label = tr!(app, "prefs.appearance.viewport_colours");
     ui_kit::row(ui, label, |ui| {
         let views = crate::theme::ViewportTheme::ALL;
