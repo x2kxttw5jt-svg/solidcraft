@@ -18049,8 +18049,8 @@ mod tests {
         let frames = solidcraft_engine::view::construction_frames(&app.session);
         let (_, _, o, x, _, z) = frames.first().unwrap();
         assert!(o.dist(corner) < 1e-6 && x.dist(Vec3::X) < 1e-9 && z.dist(Vec3::Z) < 1e-9, "{frames:?}");
-        // Hidden until shown, as an Origin folder's items are.
-        assert!(construction_frames(&app).is_empty());
+        // Shown at once, as other construction items are (its Origin folder's items stay hidden).
+        assert_eq!(construction_frames(&app).len(), 1);
     }
 
     #[test]
