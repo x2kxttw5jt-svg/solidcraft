@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-20 05:25 UTC · T07 A · PROGRESS
+Branch: claude/curves-on-3d-sketch @ d0b4ff1ac0 · ci/ui-tests @ 6f770cd95a · ci/ui-tests-base @ 6a153bbc62
+
+Noted: d0b4ff1ac0 (04:04 UTC) adds a Pattern on Points Mode row, Point or Coordinate system. New ci/ui-tests-base runs the ui-egui tests on upstream base 7303a6e46d (run 50583846918 in progress). ci/ui-tests now carries 05fc119666 "Fix fork regressions: fillet face picks, curve menu parity, Appearance page order", not on the working branch; rerun 50585228549 in progress. Preview run 50583757836 of d0b4ff1ac0 in progress; app-preview still serves the 04:11 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 04:56 UTC · T07 A · PROGRESS
 Branch: ci/ui-tests @ 37443ae455
 
