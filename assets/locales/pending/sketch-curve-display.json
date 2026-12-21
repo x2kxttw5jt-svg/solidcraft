@@ -3,41 +3,41 @@
     "ui.sketch_curve_display": "عرض المنحنيات",
     "ui.sketch_curve_display_status": "ألوان الحالة",
     "ui.sketch_curve_display_custom": "ألوان مخصصة",
-    "cmd.sketch.curve_colour": "لون المنحنى"
+    "cmd.sketch.curve_color": "لون المنحنى"
   },
   "en": {
     "ui.sketch_curve_display": "Curve display",
     "ui.sketch_curve_display_status": "Status colors",
     "ui.sketch_curve_display_custom": "Custom colors",
-    "cmd.sketch.curve_colour": "Curve Color"
+    "cmd.sketch.curve_color": "Curve Color"
   },
   "en-GB": {
     "ui.sketch_curve_display_status": "Status colours",
     "ui.sketch_curve_display_custom": "Custom colours",
-    "cmd.sketch.curve_colour": "Curve Colour"
+    "cmd.sketch.curve_color": "Curve Colour"
   },
   "he": {
     "ui.sketch_curve_display": "תצוגת עקומות",
     "ui.sketch_curve_display_status": "צבעי מצב",
     "ui.sketch_curve_display_custom": "צבעים מותאמים",
-    "cmd.sketch.curve_colour": "צבע עקומה"
+    "cmd.sketch.curve_color": "צבע עקומה"
   },
   "ja": {
     "ui.sketch_curve_display": "曲線の表示",
     "ui.sketch_curve_display_status": "状態の色",
     "ui.sketch_curve_display_custom": "カスタムの色",
-    "cmd.sketch.curve_colour": "曲線の色"
+    "cmd.sketch.curve_color": "曲線の色"
   },
   "vi": {
     "ui.sketch_curve_display": "Hiển thị đường cong",
     "ui.sketch_curve_display_status": "Màu trạng thái",
     "ui.sketch_curve_display_custom": "Màu tùy chỉnh",
-    "cmd.sketch.curve_colour": "Màu đường cong"
+    "cmd.sketch.curve_color": "Màu đường cong"
   },
   "zh": {
     "ui.sketch_curve_display": "曲线显示",
     "ui.sketch_curve_display_status": "状态颜色",
     "ui.sketch_curve_display_custom": "自定义颜色",
-    "cmd.sketch.curve_colour": "曲线颜色"
+    "cmd.sketch.curve_color": "曲线颜色"
   }
 }

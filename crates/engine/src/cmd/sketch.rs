@@ -26,9 +26,9 @@ use crate::schema::sketch_dimension::{
 use crate::schema::sketch_dimensioned::{DrawDimensionedParams, DrawDimensionedResult};
 use crate::schema::sketch_session::{
     Activated, Attachment, BrokenLink, CONSTRUCTION_IDS_FORM, ChainParams, ChainResult, ConstructionParams, ConstructionResult, CreateParams,
-    CreateResult, CurveColourParams, CurveColourResult, CurveGroupKind, DeleteParams, DeleteResult, DetachPointParams, DetachPointResult,
-    DimensionTextParams, DimensionTextResult, DragEndParams, DragEndResult, DragParams, DragResult, Frame, MovePointParams, MovePointResult,
-    MovePointsParams, MovePointsResult, MovedPoint, OptionsParams, OptionsReply, OptionsResult, SetColorParams, SetColorResult, SketchOptions,
+    CreateResult, CurveGroupKind, DeleteParams, DeleteResult, DetachPointParams, DetachPointResult, DimensionTextParams, DimensionTextResult,
+    DragEndParams, DragEndResult, DragParams, DragResult, Frame, MovePointParams, MovePointResult, MovePointsParams, MovePointsResult, MovedPoint,
+    OptionsParams, OptionsReply, OptionsResult, SetColorParams, SetColorResult, SketchCurveColorParams, SketchCurveColorResult, SketchOptions,
     SolveParams, SolveResult, UnlinkCurveGroupParams, UnlinkCurveGroupResult,
 };
 use crate::schema::sketch_shapes::{
@@ -75,7 +75,7 @@ macro_rules! redundant_doc {
 
 const CREATE_CONTRACT: TypedContract<CreateParams> = TypedContract::new();
 const CONSTRUCTION_CONTRACT: TypedContract<ConstructionParams> = TypedContract::new();
-const CURVE_COLOUR_CONTRACT: TypedContract<CurveColourParams> = TypedContract::new();
+const SKETCH_CURVE_COLOR_CONTRACT: TypedContract<SketchCurveColorParams> = TypedContract::new();
 const DELETE_CONTRACT: TypedContract<DeleteParams> = TypedContract::new();
 const DETACH_POINT_CONTRACT: TypedContract<DetachPointParams> = TypedContract::new();
 const UNLINK_CURVE_GROUP_CONTRACT: TypedContract<UnlinkCurveGroupParams> = TypedContract::new();
@@ -492,7 +492,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&OPTIONS_CONTRACT)
         .output(output_schema_for::<OptionsResult>)
         .params(
-        "sketch?: id|name (default active); any of show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons, grid, snap, slice, sketch_3d, custom_curve_colours: bool. Returns them all",
+        "sketch?: id|name (default active); any of show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons, grid, snap, slice, sketch_3d, custom_curve_colors: bool. Returns them all",
     ),
     CommandSpec::new("sketch.set_color", "Sketch Color", crate::checked!("sketch.set_color", set_color))
         .icon("sketch")
@@ -504,12 +504,12 @@ pub static COMMANDS: &[CommandSpec] = &[
          Outside editing the sketch's finished curves take the colour and its icon is drawn in it; projected, lost, construction, \
          centreline and locked curves keep the theme's colours. Nothing is evaluated again",
     ),
-    CommandSpec::new("sketch.curve_colour", "Curve Color", crate::checked!("sketch.curve_colour", curve_colour))
+    CommandSpec::new("sketch.curve_color", "Curve Color", crate::checked!("sketch.curve_color", sketch_curve_color))
         .in_sketch_part()
         .icon("appearance")
-        .contract(&CURVE_COLOUR_CONTRACT)
-        .output(output_schema_for::<CurveColourResult>)
-        .params(concat!("curves: [ids] (sketch curves and 3D curves); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to clear; line_style?: solid|dashed|dotted|center|phantom|hidden, or null to clear; stroke_weight?: thin|normal|thick or a pixel width from 0.5 to 8, or null to clear; weight?: 0.25…4 line-width multiple (the stroke weight it stands for), or null to clear. curve.set_color changes curves of several sketches and standalone curves together.", sketch_target_doc!())),
+        .contract(&SKETCH_CURVE_COLOR_CONTRACT)
+        .output(output_schema_for::<SketchCurveColorResult>)
+        .params(concat!("curves: [ids] (sketch curves and 3D curves); color?: \"#rrggbb\" or [r, g, b] with values 0–255, or null to clear; line_style?: solid|dashed|dotted|center|phantom|hidden, or null to clear; stroke_weight?: thin|normal|thick or a pixel width from 0.5 to 8, or null to clear; weight?: 0.25…4 line-width multiple (the stroke weight it stands for), or null to clear. curve.set_color changes curves of several sketches and model curves together.", sketch_target_doc!())),
     CommandSpec::new("sketch.chain", "Chain", crate::checked!("sketch.chain", chain_cmd)).in_sketch_part().icon("chain")
         .enabled(in_sketch)
         .noundo().read_only()
@@ -6492,8 +6492,8 @@ fn line_ends(sk: &Sketch, l: usize) -> (usize, usize) {
 // ---------------------------------------------------------------------------------------------
 // Editing
 
-fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
-    let cmd = "sketch.curve_colour";
+fn sketch_curve_color(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "sketch.curve_color";
     let ids = string_list(cmd, p, "curves")?;
     if ids.is_empty() {
         return Err(bad(cmd, "`curves` must list curve ids"));
@@ -6581,7 +6581,7 @@ fn curve_colour(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(n)
     })?;
-    reply(cmd, CurveColourResult { curves: ids, color, weight, line_style, changed, sketch: info, param_warnings: Vec::new() })
+    reply(cmd, SketchCurveColorResult { curves: ids, color, weight, line_style, changed, sketch: info, param_warnings: Vec::new() })
 }
 
 fn construction(s: &mut Session, p: &Value) -> Result<Value> {
@@ -7412,12 +7412,25 @@ fn options_of(v: &solidcraft_sketch::SketchView) -> SketchOptions {
         snap: !v.no_snap,
         slice: v.slice,
         sketch_3d: v.three_d,
-        custom_curve_colours: v.custom_curve_colours,
+        custom_curve_colors: v.custom_curve_colors,
     }
 }
 
 fn sketch_options(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "sketch.options";
+    // `custom_curve_colours`, the key's earlier spelling, still reads as `custom_curve_colors`.
+    let renamed;
+    let p = match p.as_object() {
+        Some(o) if o.contains_key("custom_curve_colours") && !o.contains_key("custom_curve_colors") => {
+            let mut o = o.clone();
+            if let Some(v) = o.remove("custom_curve_colours") {
+                o.insert("custom_curve_colors".into(), v);
+            }
+            renamed = Value::Object(o);
+            &renamed
+        }
+        _ => p,
+    };
     let keys = [
         "show_profile",
         "show_points",
@@ -7430,7 +7443,7 @@ fn sketch_options(s: &mut Session, p: &Value) -> Result<Value> {
         "snap",
         "slice",
         "sketch_3d",
-        "custom_curve_colours",
+        "custom_curve_colors",
     ];
     if let Some(o) = p.as_object()
         && let Some(k) = o.keys().find(|k| *k != "sketch" && !keys.contains(&k.as_str()))
@@ -7464,7 +7477,7 @@ fn sketch_options(s: &mut Session, p: &Value) -> Result<Value> {
         put("snap", &mut v.no_snap, true);
         put("slice", &mut v.slice, false);
         put("sketch_3d", &mut v.three_d, false);
-        put("custom_curve_colours", &mut v.custom_curve_colours, false);
+        put("custom_curve_colors", &mut v.custom_curve_colors, false);
         Ok(options_of(v))
     })?;
     reply(cmd, OptionsResult { options: OptionsReply::Changed { options: v, sketch: info }, param_warnings: Vec::new() })

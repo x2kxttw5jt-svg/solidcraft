@@ -2068,7 +2068,7 @@ fn sketch_items(app: &SolveApp, id: u64, in_viewport: bool) -> Vec<Item> {
                     item.label = tr!(app, "ui.edit_curve").into();
                     item.icon = "spline".into();
                 }
-                "sketch.set_color" if !item.children.is_empty() => item.label = tr!(app, "ui.curve_colour").into(),
+                "sketch.set_color" if !item.children.is_empty() => item.label = tr!(app, "ui.curve_color").into(),
                 _ => {}
             }
         }
@@ -2158,7 +2158,7 @@ fn plane_items(app: &SolveApp, id: u64) -> Vec<Item> {
         items.push(Item::sep());
     }
     items.push(act("ui.editFeature", "Edit Feature", crate::timeline::icon_of(&f.kind)).with(json!({ "feature": id })));
-    // A standalone curve's row (curves are listed with the construction items): its look, for
+    // A model curve's row (curves are listed with the construction items): its look, for
     // every selected curve when this one is among them.
     if matches!(f.kind, solidcraft_engine::doc::FeatureKind::ModelCurve { .. }) {
         let curves: Vec<u64> = targets
@@ -6763,10 +6763,10 @@ mod workspace_menu_tests {
         let item = appearance(&h, &Target::Viewport).expect("a 3D curve picked in the view");
         assert!(item.params.is_none(), "it acts on the picked curve, not the whole set");
         h.app.session.selection.clear();
-        // A standalone curve's Browser row (curves are listed with the construction items).
+        // A model curve's Browser row (curves are listed with the construction items).
         h.app.run("curve.line", json!({"name": "Path", "start": {"point": [0.0, 0.0, 0.0]}, "end": {"point": [10.0, 0.0, 0.0]}})).unwrap();
         let path = h.app.session.doc.find_feature("Path").unwrap().id;
-        let line = appearance(&h, &Target::Plane { id: path }).expect("a standalone curve's row");
+        let line = appearance(&h, &Target::Plane { id: path }).expect("a model curve's row");
         assert_eq!(line.params, Some(json!({ "features": [path] })));
         run_item(&mut h.app, &row, egui::pos2(0.0, 0.0));
         let d = h.app.dialog.as_ref().expect("the row opens the window on its curves");

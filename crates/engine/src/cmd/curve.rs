@@ -71,7 +71,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("construction")
         .contract(&SET_COLOR_CONTRACT)
         .output(output_schema_for::<CurveColorResult>)
-        .params("feature?: name or id; features?: [names or ids] (standalone curves); curves?: [{sketch: id or name, curve: id}] (sketch curves and 3D sketch curves); sketches?: [ids or names] (every curve of each); at least one target. Each key given changes every target, a key left out keeps what each has, null resets it: color?: \"#rrggbb\" or [r, g, b] with values 0–255; line_style?: solid|dashed|dotted|center|phantom|hidden; stroke_weight?: thin|normal|thick or a pixel width from 0.5 to 8; opacity?: above 0 and up to 1; ends?: none|dot|arrow|both (a dot at the start, an arrow at the end); end_points?, fit_points?, in_front?: true or false. One undo step."),
+        .params("feature?: name or id; features?: [names or ids] (model curves); curves?: [{sketch: id or name, curve: id}] (sketch curves and 3D sketch curves); sketches?: [ids or names] (every curve of each); at least one target. Each key given changes every target, a key left out keeps what each has, null resets it: color?: \"#rrggbb\" or [r, g, b] with values 0–255; line_style?: solid|dashed|dotted|center|phantom|hidden; stroke_weight?: thin|normal|thick or a pixel width from 0.5 to 8; opacity?: above 0 and up to 1; ends?: none|dot|arrow|both (a dot at the start, an arrow at the end); end_points?, fit_points?, in_front?: true or false. One undo step."),
 ];
 
 fn line_style_param(v: &Value, cmd: &str) -> crate::Result<solidcraft_sketch::CurveLineStyle> {
@@ -475,7 +475,7 @@ fn set_color(s: &mut Session, p: &Value) -> Result<Value> {
         // A colour shows on the sketch while it is edited too, in place of the colours that tell
         // what is still free: in this same step, so one undo takes both back.
         if matches!(look.color, Some(Some(_))) && !named.is_empty() {
-            sk.view.custom_curve_colours = true;
+            sk.view.custom_curve_colors = true;
         }
         super::sketch_store::write(&mut doc, *sketch, sk)?;
     }

@@ -1,50 +1,50 @@
 {
   "ar": {
     "ui.curve_arc_pick_end": "انقر طرف منحنى لمتابعته",
-    "ui.curve_colour": "لون المنحنى",
+    "ui.curve_color": "لون المنحنى",
     "ui.edit_curve": "تحرير المنحنى"
   },
   "de": {
     "ui.curve_arc_pick_end": "Klicken Sie auf das Ende einer Kurve, um sie fortzusetzen",
-    "ui.curve_colour": "Kurvenfarbe",
+    "ui.curve_color": "Kurvenfarbe",
     "ui.edit_curve": "Kurve bearbeiten"
   },
   "en": {
     "ui.curve_arc_pick_end": "Click the end of a curve to continue it",
-    "ui.curve_colour": "Curve Color",
+    "ui.curve_color": "Curve Color",
     "ui.edit_curve": "Edit Curve"
   },
   "en-GB": {
-    "ui.curve_colour": "Curve Colour"
+    "ui.curve_color": "Curve Colour"
   },
   "es": {
     "ui.curve_arc_pick_end": "Haga clic en el extremo de una curva para continuarla",
-    "ui.curve_colour": "Color de la curva",
+    "ui.curve_color": "Color de la curva",
     "ui.edit_curve": "Editar curva"
   },
   "fr": {
     "ui.curve_arc_pick_end": "Cliquez sur l’extrémité d’une courbe pour la prolonger",
-    "ui.curve_colour": "Couleur de la courbe",
+    "ui.curve_color": "Couleur de la courbe",
     "ui.edit_curve": "Modifier la courbe"
   },
   "he": {
     "ui.curve_arc_pick_end": "לחצו על קצה של עקומה כדי להמשיך אותה",
-    "ui.curve_colour": "צבע עקומה",
+    "ui.curve_color": "צבע עקומה",
     "ui.edit_curve": "עריכת עקומה"
   },
   "ja": {
     "ui.curve_arc_pick_end": "曲線の端をクリックして続けます",
-    "ui.curve_colour": "曲線の色",
+    "ui.curve_color": "曲線の色",
     "ui.edit_curve": "曲線を編集"
   },
   "vi": {
     "ui.curve_arc_pick_end": "Nhấp vào đầu mút của một đường cong để nối tiếp nó",
-    "ui.curve_colour": "Màu đường cong",
+    "ui.curve_color": "Màu đường cong",
     "ui.edit_curve": "Sửa đường cong"
   },
   "zh": {
     "ui.curve_arc_pick_end": "单击曲线的端点以继续绘制",
-    "ui.curve_colour": "曲线颜色",
+    "ui.curve_color": "曲线颜色",
     "ui.edit_curve": "编辑曲线"
   }
 }

@@ -638,7 +638,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut chosen_open_view = None;
     let mut linetype = None;
     let mut construction = false;
-    let custom_curve_colours = opts.custom_curve_colours;
+    let custom_curve_colors = opts.custom_curve_colors;
     let mut curve_display_custom = None;
     let mut look = false;
     let mut finish = false;
@@ -827,7 +827,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::ui_kit::caption(ui, "Line Type", &names.join(", "));
         crate::ui_kit::row(ui, tr!(app, "ui.sketch_curve_display"), |ui| {
             let labels = [tr!(app, "ui.sketch_curve_display_status"), tr!(app, "ui.sketch_curve_display_custom")];
-            let mut selected = usize::from(custom_curve_colours);
+            let mut selected = usize::from(custom_curve_colors);
             if crate::ui_kit::segmented(ui, &mut selected, &labels, crate::ui_kit::Segments::default()) {
                 curve_display_custom = Some(selected == 1);
             }
@@ -982,8 +982,8 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
             Err(error) => app.set_status(error, true),
         }
     }
-    if let Some(custom) = curve_display_custom.filter(|&custom| custom != custom_curve_colours)
-        && let Err(error) = app.run("sketch.options", json!({"custom_curve_colours": custom}))
+    if let Some(custom) = curve_display_custom.filter(|&custom| custom != custom_curve_colors)
+        && let Err(error) = app.run("sketch.options", json!({"custom_curve_colors": custom}))
     {
         app.set_status(error, true);
     }

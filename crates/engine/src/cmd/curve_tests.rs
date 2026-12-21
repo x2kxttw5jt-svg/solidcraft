@@ -405,7 +405,7 @@ fn an_edge_crosses_a_body_in_points() {
 }
 
 #[test]
-fn standalone_curves_cross_bodies_and_planes_in_points() {
+fn model_curves_cross_bodies_and_planes_in_points() {
     let mut s = Session::default();
     block_and_bar(&mut s);
     // A 3D line straight down through the block, and a spline across it at mid height.
@@ -529,10 +529,10 @@ fn a_point_along_a_curve_keeps_its_arc_length_or_its_fraction_from_either_end() 
 /// What a curve is shown with, as the design holds it: colour, line type, weight and marks.
 type Look = (Option<[u8; 3]>, Option<solidcraft_sketch::CurveLineStyle>, Option<solidcraft_sketch::CurveStrokeWeight>, solidcraft_sketch::CurveMarks);
 
-/// The curves of every kind this test makes: standalone ones by name, curves of the 2D sketch
+/// The curves of every kind this test makes: model ones by name, curves of the 2D sketch
 /// `sketch` and 3D curves of the curve set `set`, by id.
 struct Curves {
-    standalone: Vec<&'static str>,
+    model: Vec<&'static str>,
     sketch: u64,
     sketch_curves: Vec<String>,
     set: u64,
@@ -542,7 +542,7 @@ struct Curves {
 impl Curves {
     fn looks(&self, s: &Session) -> Vec<Look> {
         let mut out = Vec::new();
-        for name in &self.standalone {
+        for name in &self.model {
             match &s.doc.find_feature(name).unwrap().kind {
                 FeatureKind::ModelCurve { color, line_style, stroke_weight, marks, .. } => out.push((*color, *line_style, *stroke_weight, *marks)),
                 other => panic!("{name}: {other:?}"),
@@ -564,7 +564,7 @@ impl Curves {
     /// A call of `curve.set_color` that names every one of them.
     fn call(&self, look: Value) -> Value {
         let mut p = look;
-        p["features"] = json!(self.standalone);
+        p["features"] = json!(self.model);
         p["curves"] = json!(
             self.sketch_curves
                 .iter()
@@ -576,7 +576,7 @@ impl Curves {
     }
 }
 
-/// One of every kind of curve: a standalone line, arc, spline, helix and intersection curve, a
+/// One of every kind of curve: a model line, arc, spline, helix and intersection curve, a
 /// line, arc, circle and spline of a 2D sketch, and a 3D curve of a curve set.
 fn every_kind_of_curve(s: &mut Session) -> Curves {
     block_and_bar(s);
@@ -609,7 +609,7 @@ fn every_kind_of_curve(s: &mut Session) -> Curves {
     let set = s.active_sketch.unwrap();
     let wire = run(s, "sketch.line3d", json!({"points": [[0, 80, 0], [20, 80, 15]]}))["curves"][0].as_str().unwrap().to_string();
     run(s, "sketch.finish", json!({}));
-    Curves { standalone: vec!["Line1", "Arc1", "Spline1", "Helix1", "Meet1"], sketch, sketch_curves, set, wires: vec![wire] }
+    Curves { model: vec!["Line1", "Arc1", "Spline1", "Helix1", "Meet1"], sketch, sketch_curves, set, wires: vec![wire] }
 }
 
 /// One call gives curves of every kind the same look. It is saved and read back, taken back and
@@ -637,9 +637,9 @@ fn every_kind_of_curve_takes_one_look_and_keeps_it() {
     // Saved and read back.
     let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
     assert_eq!(all.looks(&reopened), styled);
-    // The Browser's rows show the colour: a standalone curve's, and the one a curve set shares.
+    // The Browser's rows show the colour: a model curve's, and the one a curve set shares.
     let row_colour = |s: &Session, name: &str| s.doc.curve_color(s.doc.find_feature(name).unwrap().id);
-    for name in &all.standalone {
+    for name in &all.model {
         assert_eq!(row_colour(&s, name), want.0, "{name}");
     }
     assert_eq!(s.doc.curve_color(all.set), want.0);
@@ -651,7 +651,7 @@ fn every_kind_of_curve_takes_one_look_and_keeps_it() {
     assert_eq!(s.doc.curve_color(all.set), None);
     run(&mut s, "edit.redo", json!({}));
     assert_eq!(all.looks(&s), styled);
-    // Editing a standalone curve's points keeps how it is shown.
+    // Editing a model curve's points keeps how it is shown.
     let id = s.doc.find_feature("Line1").unwrap().id;
     run(
         &mut s,
@@ -666,7 +666,7 @@ fn every_kind_of_curve_takes_one_look_and_keeps_it() {
         after.iter().all(|l| l.0 == want.0 && l.1.is_none() && l.2 == want.2 && l.3.ends == CurveEnds::None && l.3.opacity == Some(0.5)),
         "{after:?}"
     );
-    // The viewport reads the look of the standalone ones from the design.
+    // The viewport reads the look of the model ones from the design.
     for (_, name, _, color, style, weight) in crate::view::model_curves(&s) {
         assert_eq!((color, style, weight), (want.0, None, want.2), "{name}");
     }

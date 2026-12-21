@@ -205,7 +205,7 @@ pub struct Ap {
     pub faces: bool,
     /// Apply to construction planes, axes, points and coordinate systems.
     pub reference: bool,
-    /// Apply to curves (standalone curves, 3D curves, sketch curves and Curves-folder sets)
+    /// Apply to curves (model curves, 3D curves, sketch curves and Curves-folder sets)
     /// instead of bodies or faces.
     pub curves: bool,
     /// The curve section's look, when [`Ap::curves`].
@@ -316,7 +316,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     })
 }
 
-/// What the Curves mode picks: sketch curves and 3D curves, standalone curves, and curve sets
+/// What the Curves mode picks: sketch curves and 3D curves, model curves, and curve sets
 /// from a component's Curves folder.
 const CURVES_ACCEPT: Accept = selection::SKETCH_LINES | MODEL_CURVES | selection::FEATURES;
 
@@ -778,11 +778,11 @@ fn curve_rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: 
     let (mut end_points, mut fit_points, mut in_front) =
         (now.end_points.unwrap_or(false), now.fit_points.unwrap_or(false), now.in_front.unwrap_or(false));
     let fit_help = solidcraft_ui_text::tr_label("Only splines have fit or control points");
-    let front_help = solidcraft_ui_text::tr_label("Standalone curves are always drawn in front of bodies");
+    let front_help = solidcraft_ui_text::tr_label("Model curves are always drawn in front of bodies");
     host.show([
         Field::toggle("curve_end_points", "End points", &mut end_points),
         Field::toggle("curve_fit_points", "Fit or control points", &mut fit_points).enabled(k.curve.any_spline).with_help(fit_help),
-        Field::toggle("curve_in_front", "Draw in front of bodies", &mut in_front).enabled(!k.curve.all_standalone).with_help(front_help),
+        Field::toggle("curve_in_front", "Draw in front of bodies", &mut in_front).enabled(!k.curve.all_model_curves).with_help(front_help),
     ]);
     // A Mixed switch shows off; turning it on or off sets it on every picked curve.
     if end_points != now.end_points.unwrap_or(false) {
@@ -1332,7 +1332,7 @@ mod tests {
         assert_eq!(sketch_curve(&h, sketch, "a"), stored);
     }
 
-    /// A standalone curve, a sketch curve and a curve set from the Curves folder (with its 3D
+    /// A model curve, a sketch curve and a curve set from the Curves folder (with its 3D
     /// curve) are styled together by one command, which one undo takes back.
     #[test]
     fn every_kind_of_curve_is_styled_in_one_step() {

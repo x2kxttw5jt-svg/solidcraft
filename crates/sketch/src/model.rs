@@ -1114,8 +1114,8 @@ pub struct SketchView {
     pub curve: bool,
     /// Curves are drawn in their own colours while this sketch is being edited, instead of
     /// constraint-status colours. Finished sketches always use their own colours.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub custom_curve_colours: bool,
+    #[serde(default, alias = "custom_curve_colours", skip_serializing_if = "std::ops::Not::not")]
+    pub custom_curve_colors: bool,
     /// The sketch's own colour, as red, green and blue (#18115). While the sketch is not being
     /// edited, its finished curves take it in the view and its icon is drawn in it; projected,
     /// lost, construction, centreline and locked curves keep their theme colours. None: the

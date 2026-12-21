@@ -1000,7 +1000,7 @@ fn sketch_lines_owned(
     mut sampler: impl FnMut(&Sketch, usize, &Plane) -> Vec<Vec<Vec3>>,
     p: &Palette,
 ) -> Vec<(Vec<Vec3>, Rgb, bool, LineOf)> {
-    let status_colours = active && !sk.view.custom_curve_colours;
+    let status_colours = active && !sk.view.custom_curve_colors;
     let done = match own {
         Some([r, g, b]) if !active => Rgb(r, g, b),
         _ => p.sketch_done,
@@ -1086,7 +1086,7 @@ fn sketch_lines_owned(
 
 /// Curve colour when the sketch uses custom colours (or is not being edited): per-curve
 /// [`solidcraft_sketch::Curve::color`] overrides replace the stroke colour here. While the sketch
-/// is edited with status colours (`custom_curve_colours` off), constraint status colours still
+/// is edited with status colours (`custom_curve_colors` off), constraint status colours still
 /// win on the canvas so under-defined and fully-defined curves stay readable; overrides are stored
 /// in the document and shown after switching the sketch to custom colours, when finishing the
 /// sketch, or when applying colour from Appearance (which turns custom colours on for that sketch).
@@ -2361,7 +2361,7 @@ pub fn model_curves(
         .collect()
 }
 
-/// How standalone curve `feature` is shown beyond its colour, line type and weight
+/// How model curve `feature` is shown beyond its colour, line type and weight
 /// ([`solidcraft_sketch::CurveMarks`]): nothing set for anything else.
 pub fn model_curve_marks(s: &Session, feature: u64) -> solidcraft_sketch::CurveMarks {
     match s.doc.feature(feature).map(|f| &f.kind) {

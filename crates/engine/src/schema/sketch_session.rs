@@ -227,7 +227,7 @@ option_flags!(
     snap,
     slice,
     sketch_3d,
-    custom_curve_colours
+    custom_curve_colors
 );
 
 // ---------------------------------------------------------------------------------------------
@@ -568,7 +568,7 @@ pub struct ConstructionParams {
 /// Set per-curve colour and line weight while a sketch uses custom curve colours.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = curves_only)]
-pub struct CurveColourParams {
+pub struct SketchCurveColorParams {
     /// The curves, by id: sketch curves and 3D curves.
     #[serde(default, deserialize_with = "curves", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<EntityIds>")]
@@ -594,9 +594,9 @@ fn curves_only(schema: &mut Schema) {
     require(schema, "curves");
 }
 
-/// What `sketch.curve_colour` returns.
+/// What `sketch.curve_color` returns.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct CurveColourResult {
+pub struct SketchCurveColorResult {
     /// The curves that were changed, by id.
     pub curves: Vec<String>,
     /// The colour applied when `color` was given; omitted when `color` was not in the call.
@@ -1208,9 +1208,9 @@ pub struct OptionsParams {
     #[schemars(with = "Option<bool>")]
     pub sketch_3d: Option<bool>,
     /// Draw curves in their own colours while editing, instead of constraint-status colours.
-    #[serde(default, deserialize_with = "custom_curve_colours", skip_serializing_if = "Option::is_none")]
+    #[serde(default, alias = "custom_curve_colours", deserialize_with = "custom_curve_colors", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<bool>")]
-    pub custom_curve_colours: Option<bool>,
+    pub custom_curve_colors: Option<bool>,
     /// The sketch. Default: the one being edited.
     #[serde(default)]
     pub sketch: Option<SketchTarget>,
@@ -1242,7 +1242,7 @@ pub struct SketchOptions {
     /// It is a 3D sketch: drawing may leave the sketch plane.
     pub sketch_3d: bool,
     /// Curves use their own colours while editing, not constraint-status colours.
-    pub custom_curve_colours: bool,
+    pub custom_curve_colors: bool,
 }
 
 /// What `sketch.options` returns.
