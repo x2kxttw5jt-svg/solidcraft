@@ -30,6 +30,7 @@ const ON_THE_WINDOW: &[(&str, &str)] = &[
     ("inspect.draft", "turns a surface analysis on in the view"),
     ("inspect.environment_map", "turns a surface analysis on in the view"),
     ("inspect.isocurve", "shows isocurves in the view"),
+    ("inspect.measure_feature", "saves the measurement as a read-only parameter of the design, which a copy would keep for nobody"),
     ("inspect.overhang", "turns a surface analysis on in the view"),
     ("inspect.section", "cuts the view with a section"),
     ("inspect.section.delete", "deletes a saved section view"),

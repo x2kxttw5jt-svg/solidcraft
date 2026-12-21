@@ -75,11 +75,11 @@ pub fn color32(app: &SolveApp, override_color: Option<[u8; 3]>) -> Color32 {
     crate::theme::model_color(display_rgb(app, override_color))
 }
 
-pub(crate) fn appearance_settings(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
+pub(crate) fn appearance_settings(app: &mut SolveApp, ui: &mut egui::Ui, _label_width: f32) {
     let theme = Tokens::get().construction_geom;
     let theme_rgb = [theme.r(), theme.g(), theme.b()];
     let colour_label = tr!(app, "prefs.model_curve_colour").to_string();
-    ui_kit::settings_block_hint(ui, &colour_label, tr!(app, "prefs.model_curve_colour_note"), label_width, |ui| {
+    ui_kit::settings_row_help(ui, &colour_label, tr!(app, "prefs.model_curve_colour_tip"), |ui| {
         let labels = [tr!(app, "prefs.model_curve_colour_theme"), tr!(app, "prefs.model_curve_colour_custom")];
         let mut selected = usize::from(app.preferences.model_curve_colour.is_some());
         if ui_kit::settings_segments(ui, &colour_label, &mut selected, &labels) {

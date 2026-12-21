@@ -14658,6 +14658,8 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
         }
         Sel::Vertex { body, point } if body.is_empty() => match crate::snap_wake::snapped(app, *point) {
             Some((item @ Sel::ModelCurve { .. }, snap)) => snap_ref(app, item, snap)?,
+            // The model origin, picked with nothing woken there, is the origin (#31991).
+            None if *point == Vec3::ZERO => json!({"type": "origin"}),
             _ => json!({"point": pt(*point)}),
         },
         Sel::Vertex { body, point } if is_mesh_body(&app.session, body) => json!({"point": pt(*point)}),

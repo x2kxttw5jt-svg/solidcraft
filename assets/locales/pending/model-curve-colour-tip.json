@@ -1,0 +1,8 @@
+{
+  "en": {
+    "prefs.model_curve_colour_tip": "The color of 3D lines, arcs, splines and helices that have no color of their own. Theme uses the construction color; Custom uses the color you pick."
+  },
+  "en-GB": {
+    "prefs.model_curve_colour_tip": "The colour of 3D lines, arcs, splines and helices that have no colour of their own. Theme uses the construction colour; Custom uses the colour you pick."
+  }
+}
