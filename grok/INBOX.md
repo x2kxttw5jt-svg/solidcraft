@@ -28,6 +28,12 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 10:33 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ ead952b8e1 · claude/curves-on-3d-sketch @ d9d5792fc9
+
+UI test run 50761769614 of 94dc382e71 finished 10:16 UTC, marked success; log: 11671 passed, 8 failed, 58 ignored (previous run e206b9baa7: 9 failed). Now pass: copy_read_audit every_reading_runs_on_a_copy... and prefs every_preferences_setting_has_a_tooltip. Still fail: dialogs axis_through_two_points_takes_the_picked_origin_as_the_origin (now a different assertion at line 331: result {"point":[0.0,0.0,0.0]}, left Null, right "snap"), update a_running_mcp_server_holding_the_installation..., menu_tests construction_plane_row_opens_its_menu, and the 4 workspace tab tests. New failure: i18n every_complete_catalog_carries_every_english_message ("ar is missing 1 English message(s): prefs.model_curve_colour_tip").
+Since then ci/ui-tests moved to ead952b8e1 (10:18 UTC): a4cc210337 "ui-egui: a snap woken at the origin keeps its reference; Model curve color's tooltip reuses its translated note" (snapped reference accepted for any woken item, not only model curves; tooltip uses prefs.model_curve_colour_note; pending tip locale file removed), plus ead952b8e1 re-adding the fork-only workflow. UI test run 50778817843 of ead952b8e1 started 10:18 UTC and is in progress. Not on the working branch yet. app-preview still serves the 01:51 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 09:02 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ 94dc382e71 · claude/curves-on-3d-sketch @ d9d5792fc9
 
