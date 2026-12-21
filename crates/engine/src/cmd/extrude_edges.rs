@@ -132,7 +132,7 @@ pub(super) fn edge_profile_extrude(s: &mut Session, p: &Value, cmd: &str) -> Res
 }
 
 fn edge_faces(body: &solidcraft_kernel::Body, edge: usize) -> Vec<usize> {
-    body.record().edges.get(edge).map_or(Vec::new(), |e| e.uses.iter().map(|u| u.face as usize).collect())
+    body.try_record().ok().and_then(|r| r.edges.get(edge)).map_or(Vec::new(), |e| e.uses.iter().map(|u| u.face as usize).collect())
 }
 
 fn edge_indices(chain: &[(usize, bool)]) -> Vec<usize> {

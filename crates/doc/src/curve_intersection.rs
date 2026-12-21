@@ -196,7 +196,7 @@ fn edges_in_plane(
     if body.body.is_mesh() {
         return Vec::new();
     }
-    let record = body.body.record();
+    let Ok(record) = body.body.try_record() else { return Vec::new() };
     let mut cands: Vec<usize> = match faces {
         Some(fs) => fs.iter().flat_map(|&f| crate::kernel::face_edge_indices(&body.body, f)).collect(),
         None => (0..record.edges.len()).collect(),

@@ -1756,7 +1756,7 @@ fn curve_length(ctx: &Ctx, g: &GeoRef) -> Result<f64> {
             }
         }
         PathRun::Edges { b, pieces } => {
-            let record = b.body.record();
+            let record = b.body.try_record().map_err(|e| bad(e.to_string()))?;
             for piece in &pieces {
                 let e = record.edges.get(piece.edge).ok_or_else(|| bad("the edge is gone"))?;
                 total += measure(e.parameters(), e.interval)?;

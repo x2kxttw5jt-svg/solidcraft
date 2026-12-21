@@ -10,9 +10,10 @@ use crate::kernel;
 use crate::lineage::Traced;
 
 fn planar_chain(body: &solidcraft_kernel::Body, chain: &[(usize, bool)]) -> bool {
+    let Ok(record) = body.try_record() else { return false };
     let mut face_votes: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
     for (e, _) in chain {
-        if let Some(edge) = body.record().edges.get(*e) {
+        if let Some(edge) = record.edges.get(*e) {
             for u in &edge.uses {
                 *face_votes.entry(u.face as usize).or_default() += 1;
             }
@@ -74,7 +75,10 @@ pub(super) fn try_nonplanar_edge_extrude(
         return Err(DocError::Invalid("not supported yet: a thin wall from edges that do not lie in one plane".into()));
     }
     let region = if closed {
-        Some(kernel::region_faces(mb.body.record(), &chain, profile_region_flip).map_err(|e| DocError::Invalid(e.to_string()))?)
+        Some(
+            kernel::region_faces(mb.body.try_record().map_err(|e| DocError::Invalid(e.to_string()))?, &chain, profile_region_flip)
+                .map_err(|e| DocError::Invalid(e.to_string()))?,
+        )
     } else {
         None
     };

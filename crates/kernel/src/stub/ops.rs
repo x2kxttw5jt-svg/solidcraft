@@ -2334,3 +2334,172 @@ pub fn sewn_seams(_sewn: &Body) -> Result<Vec<Vec<usize>>> {
 pub fn sewn_seam_changing_chamfer_side(_sewn: &Body, _seams: &[Vec<Vec3>], _flip: bool) -> Result<Option<usize>> {
     refused("chamfer sides")
 }
+
+/// How near a chain walk counts as running on: `angle` (radians) a joint may turn and still run
+/// straight ahead, and `gap` (mm) two edge ends may lie apart and still meet. The solidcore
+/// build's value of the same name and fields.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChainTolerance {
+    pub angle: f64,
+    pub gap: Option<f64>,
+}
+
+impl Default for ChainTolerance {
+    fn default() -> Self {
+        // Two degrees, solidcraft-geom's `TANGENT_CHAIN` (a kernel-side crate the stub build leaves out).
+        Self { angle: 2.0 * std::f64::consts::PI / 180.0, gap: None }
+    }
+}
+
+/// A circle's or arc's quadrant points: those of the circle about `centre` with `normal` and
+/// `radius`, along `axes`, only the ones inside the arc `arc` (start, end, a point between) if it
+/// is given.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn circle_quadrants(
+    _centre: [f64; 3],
+    _normal: [f64; 3],
+    _radius: f64,
+    _axes: &[[f64; 3]],
+    _arc: Option<[[f64; 3]; 3]>,
+) -> Result<Vec<[f64; 3]>> {
+    refused("circle quadrants")
+}
+
+/// Where the curve `curve` over `interval` meets the faces `faces` (every face if `None`) of `body`.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn curve_face_points(
+    _body: &Body,
+    _faces: Option<&[usize]>,
+    _curve: &solidcraft_kernel_api::record::brep::Curve,
+    _interval: [f64; 2],
+) -> Result<Vec<Vec3>> {
+    refused("a curve meeting a face")
+}
+
+/// Edge index nearest `pick` on `body`.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn edge_at_pick(_body: &Body, _pick: Vec3) -> Result<usize> {
+    refused("an edge pick")
+}
+
+/// Middle point on each edge index, on the edge's own curve.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn edge_middles(_body: &Body, _edges: &[usize]) -> Result<Vec<Vec3>> {
+    refused("edge middles")
+}
+
+/// Every seed edge plus each edge that shares a vertex with any seed (one ring).
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn adjacent_edge_ring(_body: &Body, _seeds: &[usize]) -> Result<Vec<usize>> {
+    refused("an edge ring")
+}
+
+/// Every edge of the face loop that contains a seed edge.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn face_loop_edges(_body: &Body, _seeds: &[usize]) -> Result<Vec<usize>> {
+    refused("a face edge loop")
+}
+
+/// The edges from `start_e` to `end_e` round the face loop they lie on (`alt_longer` flips
+/// between two routes of equal length).
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn face_loop_chain_between(_body: &Body, _start_e: usize, _end_e: usize, _alt_longer: bool) -> Result<Vec<usize>> {
+    refused("a face loop chain")
+}
+
+/// The edges from `start` to `end` along the body's edge graph, within `allowed` if given.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn chain_between_edges(_body: &Body, _start: usize, _end: usize, _allowed: Option<&[usize]>, _alt: bool) -> Result<Vec<usize>> {
+    refused("a chain between edges")
+}
+
+/// Faces joined across manifold edges (each pair counted once): none, unanswered in the stub build.
+#[must_use]
+pub fn face_adjacency(_body: &Body) -> Vec<Vec<usize>> {
+    unanswered("face_adjacency", Vec::new())
+}
+
+/// Shortest walk between edge indices on an adjacency graph (`alt` tries a second route).
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn shortest_edge_path(_adj: &[Vec<usize>], _start: usize, _end: usize, _alt: bool) -> Result<Vec<usize>> {
+    refused("a shortest edge path")
+}
+
+/// The chain of edges joined to `seeds` end to end, running on within `tol`.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn connected_chain_of_edges_within(_body: &Body, _seeds: &[usize], _tol: ChainTolerance) -> Result<Vec<usize>> {
+    refused("an edge chain")
+}
+
+/// [`tangent_chain_edges`](crate::tangent_chain_edges) continuing through joints within `angle` radians.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn tangent_chain_edges_at(_body: &Body, _picks: &[Vec3], _angle: f64) -> Result<Vec<usize>> {
+    refused("a tangent chain")
+}
+
+/// [`tangent_chain`](crate::tangent_chain) continuing through joints within `angle` radians.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn tangent_chain_at(_body: &Body, _picks: &[Vec3], _angle: f64) -> Result<Vec<Vec3>> {
+    refused("a tangent chain")
+}
+
+/// `chain`, its gaps within `tol` bridged: the walk `walk` runs on from each end that carries on.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn bridge_chain_gaps(
+    _body: &Body,
+    _chain: Vec<usize>,
+    _tol: ChainTolerance,
+    _walk: impl Fn(&[usize]) -> Result<Vec<usize>>,
+) -> Result<Vec<usize>> {
+    refused("bridging a chain's gaps")
+}
+
+/// The faces a closed chain of edges encloses on the record `r`.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn region_faces(_r: &solidcraft_kernel_api::record::brep::Brep, _chain: &[(usize, bool)], _region_flip: bool) -> Result<Vec<usize>> {
+    refused("the faces of an edge region")
+}
+
+/// Extrudes an open or region-less chain as a sheet body.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extrude_edge_chain_sheet(_at: &[Vec3], _source: &Body, _direction: Vec3, _distance: f64) -> Result<Body> {
+    refused("an edge chain sheet extrude")
+}
+
+/// Extrudes a closed chain of edges as a solid, with its enclosed faces.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extrude_edge_region_solid(_source: &Body, _chain: &[(usize, bool)], _direction: Vec3, _distance: f64, _region_flip: bool) -> Result<Body> {
+    refused("an edge region extrude")
+}

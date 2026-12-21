@@ -88,6 +88,8 @@ pub use stub::edge_turn::{angle_between_deg, coaxial_overlap, cone_radius, dista
 #[cfg(not(feature = "solidcore"))]
 pub use stub::eval_geometry::{CurveGeometry, FaceGeometry, edge_geometry, face_geometry};
 #[cfg(not(feature = "solidcore"))]
+pub use stub::wire::{ExportWireCurve, ImportedWireCurve, StepCurveFont, WireCurvePresentation, WireShape, helix_wire_shape, spline_wire_shape};
+#[cfg(not(feature = "solidcore"))]
 pub use stub::export::{
     ExportBody, ExportProduct, iges_export_bodies, iges_to_step_bytes, like_features, step_export, step_export_bodies, step_export_bodies_with_pmi,
     step_export_products, step_export_with_face_ids,
@@ -259,10 +261,10 @@ pub type ImportReport = solidcraft_kernel_api::import::ImportReport<ImportChecks
 /// What a STEP import read, over this build's body and check of the parts.
 #[cfg(feature = "solidcore")]
 pub type StepImport = solidcraft_kernel_api::import::StepImport<Body, ImportChecks, solidcraft_kernel_solidcore::ImportedWireCurve>;
-/// What a STEP import read, over this build's body and check of the parts (the stub reads no
-/// wireframe curves).
+/// What a STEP import read, over this build's body and check of the parts (the stub's wireframe
+/// curves are never made: it reads no file).
 #[cfg(not(feature = "solidcore"))]
-pub type StepImport = solidcraft_kernel_api::import::StepImport<Body, ImportChecks>;
+pub type StepImport = solidcraft_kernel_api::import::StepImport<Body, ImportChecks, ImportedWireCurve>;
 /// A body read from a STEP file, over this build's body.
 pub type ImportedBody = solidcraft_kernel_api::import::ImportedBody<Body>;
 

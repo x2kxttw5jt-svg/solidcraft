@@ -12,7 +12,7 @@ use crate::{Body, KernelError, Result};
 /// A named, optionally coloured body to export, over the stub's body.
 pub type ExportBody<'a> = solidcraft_kernel_api::step_export::ExportBody<'a, Body>;
 /// A part or assembly to export, over the stub's body.
-pub type ExportProduct<'a> = solidcraft_kernel_api::step_export::ExportProduct<'a, Body>;
+pub type ExportProduct<'a> = solidcraft_kernel_api::step_export::ExportProduct<'a, Body, super::wire::ExportWireCurve>;
 
 fn refused<T>(what: &str) -> Result<T> {
     Err(KernelError::Failed(format!("{what}: {NO_KERNEL}")))
