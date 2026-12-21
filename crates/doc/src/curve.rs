@@ -5,7 +5,7 @@
 use solidcraft_geom::prelude::*;
 
 use crate::walk::Vec3;
-use solidcraft_kernel::{self as kernel, PathPiece};
+use solidcraft_kernel::{self as kernel, PointPiece};
 
 use crate::construct::{Ctx, GeoRef};
 use crate::curve_helix::HelixGeometry;
@@ -232,13 +232,13 @@ impl CurveShape {
     /// The curve as one centerline path piece: a line or an exact arc. A loft's centerline
     /// takes lines and arcs, not splines ([`kernel::loft_along_centerline`]), so a spline is
     /// refused here.
-    pub fn to_centerline_piece(&self) -> Result<PathPiece> {
+    pub fn to_centerline_piece(&self) -> Result<PointPiece> {
         match self {
-            CurveShape::Line { a, b } => Ok(PathPiece::Segs(vec![kernel::PathSeg::Line { a: *a, b: *b }])),
+            CurveShape::Line { a, b } => Ok(PointPiece::Spans(vec![kernel::PathSeg::Line { a: *a, b: *b }])),
             CurveShape::Arc { a, b, c } => {
                 let arc = solidcraft_sketch::arc_from_3_points(*a, *b, *c)
                     .ok_or_else(|| DocError::Invalid("the three points of an arc must differ and not be collinear".into()))?;
-                Ok(PathPiece::Segs(vec![kernel::PathSeg::Arc {
+                Ok(PointPiece::Spans(vec![kernel::PathSeg::Arc {
                     a: arc.start,
                     center: arc.center,
                     axis: arc.normal,
@@ -248,7 +248,7 @@ impl CurveShape {
             CurveShape::Exact { pieces } => {
                 let segs = exact_segs(pieces)?;
                 if segs.iter().all(|s| matches!(s, kernel::PathSeg::Line { .. } | kernel::PathSeg::Arc { .. })) {
-                    Ok(PathPiece::Segs(segs))
+                    Ok(PointPiece::Spans(segs))
                 } else {
                     Err(DocError::Invalid("not supported yet: a curved intersection in a loft's centerline (it takes lines and arcs)".into()))
                 }
@@ -275,8 +275,7 @@ impl CurveShape {
             CurveShape::Spline { fit } => match fit.as_slice() {
                 [a, b] => Ok(line(*a, *b)),
                 _ => {
-                    let spans = PathPiece::Spline { fit: fit.clone(), reversed: false }
-                        .spans()?
+                    let spans = kernel::piece_spans(&PointPiece::Spline { fit: fit.clone(), reversed: false })?
                         .ok_or_else(|| DocError::Invalid("the spline has no length".into()))?;
                     Ok(kernel::datum::record_curves(&spans)?.into_iter().map(wire).collect())
                 }
@@ -288,18 +287,18 @@ impl CurveShape {
 
     /// The curve as one sweep path piece. A line is straight, a spline is the kernel's fit
     /// spline, and an arc is the circle through its three points from the start to the end.
-    pub fn to_piece(&self) -> Result<PathPiece> {
+    pub fn to_piece(&self) -> Result<PointPiece> {
         match self {
-            CurveShape::Line { a, b } => Ok(PathPiece::Polyline(vec![*a, *b])),
-            CurveShape::Spline { fit } => Ok(PathPiece::Spline { fit: fit.clone(), reversed: false }),
+            CurveShape::Line { a, b } => Ok(PointPiece::Polyline(vec![*a, *b])),
+            CurveShape::Spline { fit } => Ok(PointPiece::Spline { fit: fit.clone(), reversed: false }),
             CurveShape::Arc { a, b, c } => {
                 let xyz = |p: Vec3| [p.x, p.y, p.z];
                 let curve = kernel::curves::arc_through([xyz(*a), xyz(*b), xyz(*c)]).map_err(|e| DocError::Invalid(format!("the arc: {e}")))?;
                 // The arc is the rational quadratic on [0, 1], from the start at 0 to the end at 1.
-                Ok(PathPiece::Segs(kernel::curve_path(&curve, [0.0, 1.0])?))
+                Ok(PointPiece::Spans(kernel::curve_path(&curve, [0.0, 1.0])?))
             }
-            CurveShape::Helix { geom } => Ok(PathPiece::Polyline(geom.samples())),
-            CurveShape::Exact { pieces } => Ok(PathPiece::Segs(exact_segs(pieces)?)),
+            CurveShape::Helix { geom } => Ok(PointPiece::Polyline(geom.samples())),
+            CurveShape::Exact { pieces } => Ok(PointPiece::Spans(exact_segs(pieces)?)),
         }
     }
 }

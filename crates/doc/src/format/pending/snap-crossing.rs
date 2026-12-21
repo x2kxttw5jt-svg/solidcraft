@@ -22,7 +22,7 @@ mod tests {
             "at": [1.0, 2.0, 3.0]
         });
         let g: GeoRef = serde_json::from_value(saved.clone()).unwrap();
-        let face = GeoRef::Face { at: Vec3::new(1.0, 2.0, 3.0), name: None };
+        let face = GeoRef::Face { at: Vec3::new(1.0, 2.0, 3.0), name: None, body: None };
         assert_eq!(g, GeoRef::Crossing { a: Box::new(GeoRef::ModelCurve { feature: 4 }), b: Box::new(face), at: Vec3::new(1.0, 2.0, 3.0) });
         assert_eq!(serde_json::to_value(&g).unwrap(), saved);
     }

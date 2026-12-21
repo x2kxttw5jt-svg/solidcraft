@@ -30,7 +30,10 @@ mod tests {
         assert_eq!(*axes, CsysAxes::ZX);
         assert_eq!(
             **first,
-            VectorDef { method: VectorMethod::Normal { face: GeoRef::Face { at: Vec3::new(35.0, 15.0, 15.0), name: None } }, reverse: true }
+            VectorDef {
+                method: VectorMethod::Normal { face: GeoRef::Face { at: Vec3::new(35.0, 15.0, 15.0), name: None, body: None } },
+                reverse: true,
+            }
         );
         assert!(matches!(second.method, VectorMethod::Along { .. }) && !second.reverse);
         assert_eq!(serde_json::to_value(&m).unwrap(), saved);

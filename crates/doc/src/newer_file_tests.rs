@@ -29,6 +29,7 @@ fn extrude(sketch: u64) -> FeatureKind {
         profile_edges: vec![],
         surface: false,
         profile_region_flip: false,
+        target_features: Vec::new(),
     }
 }
 

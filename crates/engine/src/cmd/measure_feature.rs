@@ -132,7 +132,7 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(bad(CMD, "a measurement direction needs exactly two items"));
     }
     let preview = super::measure_items(s, &json!(preview_measure_items(s, &p.items)?))?;
-    let editing = s.pattern_edit;
+    let editing = s.redefining;
     let kept_param = editing.and_then(|id| s.doc.feature(id)).and_then(|f| f.param_names.first().cloned());
     let doc = s.doc_mut();
     let param = match p.param.as_deref().map(str::trim).filter(|n| !n.is_empty()) {

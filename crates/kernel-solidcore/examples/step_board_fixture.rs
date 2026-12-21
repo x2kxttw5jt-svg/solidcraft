@@ -60,6 +60,8 @@ mod run {
             .iter()
             .enumerate()
             .map(|(c, bodies)| ExportProduct {
+                part_number: String::new(),
+                revision: String::new(),
                 name: format!("U{c}"),
                 bodies: bodies
                     .iter()
@@ -77,7 +79,14 @@ mod run {
                 (c, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, 1.6, 1.0]], format!("U{c}"))
             })
             .collect();
-        products.push(ExportProduct { name: "Board".into(), bodies: Vec::new(), children, wire_curves: Vec::new() });
+        products.push(ExportProduct {
+            part_number: String::new(),
+            revision: String::new(),
+            name: "Board".into(),
+            bodies: Vec::new(),
+            wire_curves: Vec::new(),
+            children,
+        });
         let root = products.len() - 1;
         let header = StepHeader { file_name: "board.step".into(), ..Default::default() };
         let text = step_export_products(&products, root, &header).map_err(|e| e.to_string())?;

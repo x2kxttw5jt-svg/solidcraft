@@ -178,6 +178,7 @@ pub use grid::GridColumn;
 pub use grid::GridOutput;
 pub use grid::GridSource;
 pub use grid::RowRef;
+pub use grid::grid_has_keyboard;
 pub use grid_tsv::read_tsv;
 pub use grid_tsv::write_tsv;
 pub use history::*;
@@ -306,7 +307,7 @@ pub use toast::measure_inline_notice;
 pub use tree::*;
 pub use value_focus::*;
 pub use viewport_status::*;
-pub use wheel::panel_scroll_offset;
+pub use wheel::{panel_scroll_offset, plain_wheel_sideways};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod blur_plan_tests;

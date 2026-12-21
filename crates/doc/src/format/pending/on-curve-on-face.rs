@@ -22,7 +22,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&g).unwrap(), on_curve);
         let on_face = serde_json::json!({"type": "snap", "of": {"type": "face", "at": [1.0, 2.0, 3.0]}, "kind": "on_face", "at": [1.0, 2.0, 3.5]});
         let g: GeoRef = serde_json::from_value(on_face.clone()).unwrap();
-        let face = GeoRef::Face { at: Vec3::new(1.0, 2.0, 3.0), name: None };
+        let face = GeoRef::Face { at: Vec3::new(1.0, 2.0, 3.0), name: None, body: None };
         assert_eq!(g, GeoRef::Snap { of: Box::new(face), kind: SnapAt::OnFace, at: Vec3::new(1.0, 2.0, 3.5), end: None });
         assert_eq!(serde_json::to_value(&g).unwrap(), on_face);
     }

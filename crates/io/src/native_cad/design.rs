@@ -431,6 +431,7 @@ impl Builder {
         let kind = FeatureKind::Extrude {
             sketch: SketchId(sketch),
             profiles,
+            target_features: Vec::new(),
             extent: Extent {
                 distance: mm(first.unwrap_or(10.0)),
                 convention,
@@ -656,6 +657,7 @@ impl Builder {
                     placements: Vec::new(),
                     components: Vec::new(),
                     occurrences: Vec::new(),
+                    seeds: Vec::new(),
                     join: false,
                     // made now, so nothing saved before picks its faces: the copies' blends go together (#27889)
                     blend_copies_together: true,
@@ -708,6 +710,7 @@ impl Builder {
                     placements: Vec::new(),
                     components: Vec::new(),
                     occurrences: Vec::new(),
+                    seeds: Vec::new(),
                     join: false,
                     // made now, so nothing saved before picks its faces: the copies' blends go together (#27889)
                     blend_copies_together: true,
@@ -757,6 +760,7 @@ impl Builder {
             angle: deg(first),
             operation,
             targets,
+            target_features: Vec::new(),
             angle2: second.map(deg),
             symmetric,
             convention: RevolveConvention::SketchNormal,
@@ -839,6 +843,7 @@ impl Builder {
                     edge_chain_rule: None,
                     edge_chain_options: Default::default(),
                     edge_chain_between: Vec::new(),
+                    measure: solidcraft_doc::ChamferMeasure::NEW,
                 }
             };
             let label = if groups.len() > 1 { format!("{name} {}", i + 1) } else { name.to_string() };

@@ -152,6 +152,8 @@ pub(crate) struct Shape<'a> {
     pub(crate) sides: Sides,
     /// How a face on a plane is meshed ([`crate::PlanarFaces`]).
     pub(crate) planar: Planar,
+    /// How a curved face is meshed ([`crate::CurvedFaces`]).
+    pub(crate) curved: crate::CurvedFaces,
 }
 
 /// How the mesh path meshes a face that lies on a plane.
@@ -916,9 +918,9 @@ pub(crate) fn prepare(
     let stand_in = || {
         (
             EvalSurface::Plane {
-                origin: Vec3::ZERO,
-                du: Vec3::X,
-                dv: Vec3::Y,
+                origin: Vec3::ZERO.into(),
+                du: Vec3::X.into(),
+                dv: Vec3::Y.into(),
             },
             surface::Params::Same,
         )
@@ -1219,8 +1221,9 @@ fn boundary(
         segments: Vec::with_capacity(face.loops.len()),
         reach,
     };
-    // Each vertex's parameters, from the first edge use of the face to start there.
-    let mut at_vertex: HashMap<u32, [f64; 2]> = HashMap::new();
+    // Each vertex's parameters, from the first edge use of the face to start there, then any
+    // other place of the face a later use puts it (the other side of a seam through it).
+    let mut at_vertex: HashMap<u32, Vec<[f64; 2]>> = HashMap::new();
     // The face's vertices placed so far, by cell of a grid as fine as the chord tolerance: the
     // nearness below is never farther than that, so the vertex's own cell and its neighbours hold
     // every candidate (a face of 100,000 vertices is not searched once per vertex).
@@ -1306,7 +1309,7 @@ fn boundary(
                     .and_then(|pc| pc.eval(t.clamp(p0, p1)))
                     .ok_or_else(|| fail(oe.edge, format!("its pcurve does not evaluate at t = {t}")))?;
                 let q = map.to_eval(q);
-                let on = s.derivs(q[0], q[1]).map(|d| d.0).ok_or_else(|| {
+                let on = s.derivs(q[0], q[1]).map(crate::vec::k3).map(|d| d.0).ok_or_else(|| {
                     fail(
                         oe.edge,
                         format!("node {k}: the surface does not evaluate at {q:?}"),
@@ -1345,14 +1348,19 @@ fn boundary(
             if let (Some(&v), Some(q)) =
                 (edge.vertices.get(usize::from(!oe.forward)), eq.first_mut())
             {
-                match at_vertex.get(&v) {
-                    Some(first) => {
-                        if first
-                            .iter()
-                            .zip(q.iter())
-                            .all(|(f, x)| (f - x).abs() <= 1e-9 * f.abs().max(x.abs()).max(1.0))
-                        {
-                            *q = *first;
+                match at_vertex.get_mut(&v) {
+                    // Agreeing with any earlier pass, not only the first: a vertex on a seam is
+                    // first met on one side of it, and two later passes on the other side
+                    // (a hole's loop touching the seam there) are one point too.
+                    Some(passes) => {
+                        let agrees = |f: &[f64; 2]| {
+                            f.iter()
+                                .zip(q.iter())
+                                .all(|(f, x)| (f - x).abs() <= 1e-9 * f.abs().max(x.abs()).max(1.0))
+                        };
+                        match passes.iter().find(|f| agrees(f)) {
+                            Some(f) => *q = *f,
+                            None => passes.push(*q),
                         }
                     }
                     None => {
@@ -1377,7 +1385,7 @@ fn boundary(
                                     (d <= tv.max(tw).min(rules.tol)).then_some((d, *w))
                                 })
                                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-                                .and_then(|(_, w)| at_vertex.get(&w).copied())
+                                .and_then(|(_, w)| at_vertex.get(&w).and_then(|passes| passes.first()).copied())
                         });
                         if let Some(mut w) =
                             same.filter(|w| !(0..2).any(|d| pole_along(*w, d) || pole_along(*q, d)))
@@ -1389,7 +1397,7 @@ fn boundary(
                             }
                             *q = w;
                         }
-                        at_vertex.insert(v, *q);
+                        at_vertex.insert(v, vec![*q]);
                         if let Some((p, _)) = vertex_point(v) {
                             placed.entry(key(p)).or_default().push(v);
                         }
@@ -1624,7 +1632,7 @@ fn same_retrace_corner(
         return false;
     }
     let limit = vertex.tolerance.min(chord_tol);
-    let at = |[u, v]: [f64; 2]| surface.derivs(u, v).map(|d| d.0);
+    let at = |[u, v]: [f64; 2]| surface.derivs(u, v).map(crate::vec::k3).map(|d| d.0);
     uv.into_iter().all(|q| at(q).is_some_and(|p| p.dist(point) <= limit))
 }
 
@@ -2808,6 +2816,32 @@ fn turning_poles(s: &poles::Face, reach: f64, per: f64, uv: &[[f64; 2]]) -> Vec<
         .collect()
 }
 
+/// A loop that starts at a pole, started instead at the first node past the pole
+/// (tangency-labs/solidcraft#31117). A node at a pole carries the free parameter of the edge
+/// that leaves it, so where the loop goes from one side of a seam to the other across the
+/// pole, the parameter jumps on the step into the pole. Whether a loop winds round a closed
+/// direction ([`seam::drift`]) counts each step as it is but the closing one, which it takes
+/// to the nearest copy: a loop that started at such a pole lost the jump into it, and a
+/// whole sphere bounded by its seam, split where it touched another face, was refused as
+/// winding round. The step out of a pole runs along one edge, so it closes the loop with no
+/// jump to lose. A loop with every node at a pole, or on a surface closed in neither direction
+/// (which no loop winds round), is kept as it is.
+fn start_after_pole(s: &poles::Face, dom: &uv::Domain, reach: f64, l: &mut seam::Loop) {
+    let n = l.uv.len();
+    if n < 2 || l.pts.len() != n || dom.period.iter().all(Option::is_none) {
+        return;
+    }
+    let at_pole = |k: usize| l.uv.get(k).is_some_and(|q| (0..2).any(|d| s.pole(*q, d, reach)));
+    if !at_pole(0) {
+        return;
+    }
+    let Some(start) = (1..n).find(|&k| !at_pole(k)) else {
+        return;
+    };
+    l.uv.rotate_left(start);
+    l.pts.rotate_left(start);
+}
+
 /// A loop with one pole, where it turns straight back along a seam, that winds once around the
 /// periodic direction as projected: a half sphere's rim, then its seam down to the pole and up
 /// again. Unwrapped along the loop, both runs of the seam lie on one parameter line, and the
@@ -3051,6 +3085,7 @@ pub(crate) fn polygons(
     // A loop that runs up a seam from a pole and straight back down it (a half sphere bounded
     // by its rim and its seam used both ways) winds once as projected: it is opened at the pole.
     for l in projected.iter_mut() {
+        start_after_pole(s, &dom, reach, l);
         open_at_pole(s, &dom, reach, l);
     }
     let wound: Vec<usize> = (0..2)
@@ -3127,7 +3162,46 @@ pub(crate) fn polygons(
                     let mut qa = *q;
                     let mut qb = *q;
                     let exact = s.pole(*q, d, 0.0);
-                    let free = |n: &[f64; 2]| !exact && s.pole(*n, d, 0.0);
+                    let other = 1 - d;
+                    let same_pole_side = |n: &[f64; 2]| {
+                        let cq = comp(q, other);
+                        let cn = comp(n, other);
+                        if !(cq.is_finite() && cn.is_finite()) {
+                            return false;
+                        }
+                        let period = dom
+                            .period
+                            .get(other)
+                            .copied()
+                            .flatten()
+                            .filter(|p| p.is_finite() && *p > 0.0);
+                        let diff = match period {
+                            Some(per) => {
+                                let delta = (cq.rem_euclid(per) - cn.rem_euclid(per)).abs();
+                                delta.min(per - delta)
+                            }
+                            None => (cq - cn).abs(),
+                        };
+                        let span = dom
+                            .range
+                            .get(other)
+                            .copied()
+                            .flatten()
+                            .map(|(lo, hi)| (hi - lo).abs())
+                            .filter(|w| w.is_finite() && *w > 0.0);
+                        let limit = match (span, period) {
+                            (Some(w), Some(per)) => 0.25 * w.min(per),
+                            (Some(w), None) => 0.25 * w,
+                            (None, Some(per)) => 0.25 * per,
+                            (None, None) => return diff == 0.0,
+                        };
+                        diff.is_finite() && diff < limit
+                    };
+                    let free = |n: &[f64; 2]| {
+                        (!exact && s.pole(*n, d, 0.0))
+                            || (!exact && s.pole(*n, d, reach) && same_pole_side(n))
+                            || (exact && s.pole(*n, d, 0.0) && same_pole_side(n))
+                    };
                     if let Some(x) = qa.get_mut(d).filter(|_| !free(&a)) {
                         *x = comp(&a, d);
                     }
@@ -3338,7 +3412,7 @@ fn ring_turn(
     };
     let point = |t: f64| {
         let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        s.derivs(q[0], q[1])
+        s.derivs(q[0], q[1]).map(crate::vec::k3)
             .map(|d| d.0)
             .ok_or_else(|| format!("the surface does not evaluate on a pole's ring at {q:?}"))
     };
@@ -3529,7 +3603,7 @@ fn cap_ring(
     let at = |t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     let point = |t: f64| {
         let q = at(t);
-        s.derivs(q[0], q[1])
+        s.derivs(q[0], q[1]).map(crate::vec::k3)
             .map(|d| d.0)
             .ok_or_else(|| format!("the surface does not evaluate on a pole's ring at {q:?}"))
     };
@@ -3637,9 +3711,11 @@ fn cap_ring(
 /// (u, v)), and the last copy to the last segment. A run at several points (a stretch of the
 /// boundary within the reach of a collapsed side) is fanned the same way from each point in
 /// turn, each to an even share of the ring's inner nodes, the step from one point to the next
-/// a triangle on the inner node where they meet. `None` where a triangle has no area in (u, v)
-/// or turns against the cap's polygon (the fan would overlap itself), or a run at several points
-/// has a ring with no inner node.
+/// a triangle on the inner node where they meet. `None` where a triangle other than a step between two
+/// copies of one point has no area in (u, v) or turns against the cap's polygon (the fan would
+/// overlap itself), or a run at several points has a ring with no inner node. A step between two
+/// copies of one point (a node within the reach of the pole has two, a step apart in (u, v)) has
+/// no area in 3D and is left out of the plan: its turn in (u, v) is not asked.
 fn cap_fan(
     copies: &[usize],
     ring: &[usize],
@@ -3665,31 +3741,34 @@ fn cap_fan(
             ((g + 1) * inner_last / p).max(1)
         }
     };
-    let mut tris: Vec<[usize; 3]> = Vec::new();
+    // Each triangle, and whether it is the step between two copies of one point (no area in 3D).
+    let mut tris: Vec<([usize; 3], bool)> = Vec::new();
     let mut from = 0;
     for (g, run) in groups.iter().enumerate() {
         let (&first, &last_copy) = (run.first()?, run.last()?);
         let to = end(g);
         for k in from..to {
-            tris.push([first, *ring.get(k)?, *ring.get(k + 1)?]);
+            tris.push(([first, *ring.get(k)?, *ring.get(k + 1)?], false));
         }
         let at = *ring.get(to)?;
         for w in run.windows(2) {
             let (&a, &b) = (w.first()?, w.get(1)?);
-            tris.push([b, a, at]);
+            tris.push(([b, a, at], true));
         }
         if let Some(next) = groups.get(g + 1) {
-            tris.push([*next.first()?, last_copy, at]);
+            tris.push(([*next.first()?, last_copy, at], false));
         }
         from = to;
     }
     let last = *ring.get(inner_last)?;
-    tris.push([cm, last, *ring.get(m)?]);
+    tris.push(([cm, last, *ring.get(m)?], false));
     // Every triangle above runs the way the cap's polygon does (the ring from its start to its
-    // end, then the run back). The cap's polygon is simple, so triangles that all turn its way
-    // and share their sides as a fan does cover it exactly once: a triangle turning the other way
-    // (a run bending toward the ring past what its share of the ring can see) means an overlap,
-    // and the cap is not fanned.
+    // end, then the run back), but the steps between two copies of one point. The cap's polygon
+    // is simple, so triangles that all turn its way and share their sides as a fan does cover it
+    // exactly once: a triangle turning the other way (a run bending toward the ring past what its
+    // share of the ring can see) means an overlap, and the cap is not fanned. A step between two
+    // copies has no area in 3D and is left out of the plan, so where one turns the other way the
+    // overlap is limited to that step, within the reach of the pole.
     let polygon: Vec<usize> = ring
         .iter()
         .copied()
@@ -3707,10 +3786,15 @@ fn cap_fan(
         return None;
     }
     tris.into_iter()
-        .map(|[a, b, c]| {
+        .map(|([a, b, c], step)| {
             let (qa, qb, qc) = (*uv.get(a)?, *uv.get(b)?, *uv.get(c)?);
             let area = (qb[0] - qa[0]) * (qc[1] - qa[1]) - (qb[1] - qa[1]) * (qc[0] - qa[0]);
-            if !(area * whole > 0.0) {
+            // The step between two copies of one point has no area in 3D and is left out of the
+            // plan ([`plan_face`] drops a triangle on two boundary nodes at one point): which way
+            // it turns in (u, v) says nothing of the cap (the two copies of a node within the
+            // reach of the pole are a step apart along the collapsed direction, and may lie
+            // against the ring's side).
+            if !step && !(area * whole > 0.0) {
                 return None;
             }
             Some(if area > 0.0 {
@@ -3733,7 +3817,7 @@ fn fastest(s: &EvalSurface, bbox: [(f64, f64); 2], mean: [f64; 2]) -> [f64; 2] {
         for j in 0..SAMPLES {
             let u = u0 + (u1 - u0) * (i as f64 + 0.5) / SAMPLES as f64;
             let v = v0 + (v1 - v0) * (j as f64 + 0.5) / SAMPLES as f64;
-            if let Some((_, su, sv)) = s.derivs(u, v) {
+            if let Some((_, su, sv)) = s.derivs(u, v).map(crate::vec::k3) {
                 fast = [fast[0].max(su.len()), fast[1].max(sv.len())];
             }
         }
@@ -3774,7 +3858,7 @@ fn mesh_seeds(
     }
     let mut seeds = Vec::new();
     for q in lattice {
-        let Some((p, _, _)) = s.derivs(q[0], q[1]) else {
+        let Some((p, _, _)) = s.derivs(q[0], q[1]).map(crate::vec::k3) else {
             continue;
         };
         let gap = SEED_GAP * size::local(h, size_at, p);
@@ -3877,7 +3961,7 @@ fn plan_face(
             cdt::lattice(bbox, step, &polys, speed)
         };
         let eval = |u: f64, v: f64| {
-            s.derivs(u, v)
+            s.derivs(u, v).map(crate::vec::k3)
                 .map(|(p, su, sv)| (p, su.cross(sv).normalized()))
         };
         let sag = cdt::Sag {
@@ -3925,6 +4009,14 @@ fn plan_face(
         // A ring through boundary nodes farther from the pole than a ring may lie would have
         // chords off the surface by more than the tolerance at the fan's angle: the edges take
         // nodes at the ring's reach first, and the face is planned again ([`plan_at`]).
+        // A pole's ring takes its segments from the angle asked; a curved face meshed to the
+        // chord alone (#25950) asks for none, so its ring takes the fewest segments a ring
+        // has (a quarter turn each), its reach still bounded by the chord and the side asked.
+        let ring_angle = if shape.curved == crate::CurvedFaces::Chord {
+            std::f64::consts::FRAC_PI_2
+        } else {
+            shape.min_angle.to_radians()
+        };
         if shape.sides == Sides::Split {
             let far: Vec<SplitSide> = caps
                 .iter()
@@ -3934,7 +4026,7 @@ fn plan_face(
                         tol,
                         size::local(h, shape.size_at, pole),
                         turn,
-                        ring_segments(turn, shape.min_angle.to_radians()),
+                        ring_segments(turn, ring_angle),
                     );
                     let far = ring_too_far(cap, &fixed, reach);
                     Ok(if far.is_empty() {
@@ -3965,7 +4057,7 @@ fn plan_face(
         // replaced by the cap's ring.
         let mut runs: Vec<Vec<usize>> = ranges.iter().map(|r| r.clone().collect()).collect();
         for cap in &caps {
-            let ring = cap_ring(s, cap, &uvs, &fixed, tol, shape.min_angle.to_radians())
+            let ring = cap_ring(s, cap, &uvs, &fixed, tol, ring_angle)
                 .map_err(|why| fail(&why))?;
             let first = nodes.len();
             for (q, p) in &ring {
@@ -4021,7 +4113,7 @@ fn plan_face(
         let mpolys: Vec<&[[f64; 2]]> = mranges.iter().filter_map(|r| muv.get(r.clone())).collect();
         let (seeds, whole) = mesh_seeds(s, bbox, h, &mpolys, fast, &pos, shape.size_at);
         let eval = |u: f64, v: f64| {
-            s.derivs(u, v)
+            s.derivs(u, v).map(crate::vec::k3)
                 .map(|(p, su, sv)| (p, su.cross(sv).normalized()))
         };
         let sag = cdt::Sag {
@@ -4075,17 +4167,17 @@ fn plan_face(
         for q in &meshed.extra {
             nodes.push(*q);
             pos.push(
-                s.derivs(q[0], q[1])
+                s.derivs(q[0], q[1]).map(crate::vec::k3)
                     .map(|d| d.0)
                     .ok_or_else(|| fail(&format!("the surface does not evaluate at {q:?}")))?,
             );
         }
-        let point = |q: [f64; 2]| s.derivs(q[0], q[1]).map(|d| d.0);
+        let point = |q: [f64; 2]| s.derivs(q[0], q[1]).map(crate::vec::k3).map(|d| d.0);
         // A 3D point's parameters on the surface, by the kernel's closest point, unwrapped to
         // the parameters it is looked for from.
         let dom = uv::domain(s);
         let project = |p: Vec3, from: [f64; 2], accept: f64| -> Option<[f64; 2]> {
-            let q = solidcore::eval::plan::uv::project(s, &dom, p, Some(from), accept)?;
+            let q = solidcore::eval::plan::uv::project(s, &dom, p.into(), Some(from), accept)?;
             Some([
                 uv::unwrap(q[0], from[0], dom.period[0]),
                 uv::unwrap(q[1], from[1], dom.period[1]),
@@ -4097,8 +4189,11 @@ fn plan_face(
             Sides::Exhausted => Some(crate::ShapeLimit::Rounds),
             Sides::EdgeNodes => Some(crate::ShapeLimit::EdgeNodes),
         };
+        // A curved face refined to the chord alone (#25950): no angle to reach, so no triangle
+        // is split for being sharp and no side for being encroached on.
+        let chord_only = !planar && shape.curved == crate::CurvedFaces::Chord;
         let shaping = shape::Rules {
-            min_angle: shape.min_angle.to_radians(),
+            min_angle: if chord_only { 0.0 } else { shape.min_angle.to_radians() },
             tol,
             h,
             size_at: shape.size_at,
@@ -4352,7 +4447,7 @@ fn plan_face(
         let at = |i: u32| {
             fixed.get(i as usize).copied().or_else(|| {
                 all.get(i as usize)
-                    .and_then(|q| s.derivs(q[0], q[1]))
+                    .and_then(|q| s.derivs(q[0], q[1]).map(crate::vec::k3))
                     .map(|d| d.0)
             })
         };
@@ -4361,7 +4456,10 @@ fn plan_face(
             .filter_map(|t| Some(shape::smallest([at(t[0])?, at(t[1])?, at(t[2])?])))
             .fold(f64::INFINITY, f64::min)
             .to_degrees();
-        if !limits.is_empty() || smallest < shape.min_angle {
+        // A curved face meshed to the chord alone asks for no angle (#25950): only a limit it
+        // met is reported for it.
+        let wanted = if !planar && shape.curved == crate::CurvedFaces::Chord { 0.0 } else { shape.min_angle };
+        if !limits.is_empty() || smallest < wanted {
             stats.unshaped.push(crate::Unshaped {
                 face: fi,
                 smallest_angle: smallest,
@@ -4439,7 +4537,7 @@ fn plan_pieces(f: &Region) -> Option<(Vec<[f64; 2]>, Vec<[u32; 3]>)> {
     uv_all.extend_from_slice(&cut_uv);
     let mut pos: Vec<Vec3> = f.fixed.to_vec();
     for q in &cut_uv {
-        pos.push(s.derivs(q[0], q[1])?.0);
+        pos.push(s.derivs(q[0], q[1]).map(crate::vec::k3)?.0);
     }
     let mut extra: Vec<[f64; 2]> = cut_uv;
     let mut tris: Vec<[u32; 3]> = Vec::new();
@@ -4575,7 +4673,7 @@ fn plan_pieces(f: &Region) -> Option<(Vec<[f64; 2]>, Vec<[u32; 3]>)> {
                 let seeds =
                     cdt::lattice(bbox, [f.h / f.speed[0], f.h / f.speed[1]], &polys, f.speed);
                 let eval = |u: f64, v: f64| {
-                    s.derivs(u, v)
+                    s.derivs(u, v).map(crate::vec::k3)
                         .map(|(p, su, sv)| (p, su.cross(sv).normalized()))
                 };
                 let sag = cdt::Sag {
