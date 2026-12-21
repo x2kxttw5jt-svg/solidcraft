@@ -9720,7 +9720,7 @@ fn a_rib_reads_its_chain_however_its_curves_were_drawn_and_listed() {
     }
 }
 
-/// A draft's pull along a standalone 3D line follows the line. Drafting the y = 0 side of a
+/// A draft's pull along a model 3D line follows the line. Drafting the y = 0 side of a
 /// 20 x 20 x 10 box by a about its base, the side leans in by 10 tan a at the top when the pull
 /// runs up (the wedge 20 * 10^2 tan a / 2 = 1000 tan a goes) and out when it runs down (the
 /// wedge is added). Reverse turns the pull round; redrawing the line downward does the same.

@@ -1,5 +1,5 @@
 //! Curves kept as 3D sketches that stand for their curves (`SketchView::curve`). The Curves tab's
-//! 3D Line, 3D Arc and 3D Spline open the standalone curve dialogs; only in an open 3D sketch (a
+//! 3D Line, 3D Arc and 3D Spline open the model curve dialogs; only in an open 3D sketch (a
 //! curve opened from the Browser to edit it) do they run the 3D sketch tools there. The Browser
 //! lists such a sketch in the Curves folder; a double-click opens it again to edit its curves.
 

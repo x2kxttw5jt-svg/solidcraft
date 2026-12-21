@@ -1221,10 +1221,10 @@ fn curve_sketches_are_listed_in_the_curves_folder_not_sketches() {
     assert!(construction.iter().all(|e| e.label != "Curve1"), "not in Construction");
 }
 
-/// A standalone curve (a 3D line, spline, arc, helix or intersection feature) is listed in the
+/// A model curve (a 3D line, spline, arc, helix or intersection feature) is listed in the
 /// Curves folder with its own eye, not in Construction; a plane stays in Construction.
 #[test]
-fn standalone_curves_are_listed_in_the_curves_folder_not_construction() {
+fn model_curves_are_listed_in_the_curves_folder_not_construction() {
     let mut h = Harness::new();
     h.app.run("curve.line", json!({"start": {"point": [0, 0, 0]}, "end": {"point": [0, 0, 20]}, "name": "Up"})).unwrap();
     h.app.run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "Raised"})).unwrap();

@@ -92,7 +92,7 @@ fn usable(app: &SolveApp) -> bool {
 }
 
 /// Whether a woken snap point may be shown and picked: quadrant and control points only in a
-/// standalone curve window with that kind turned on in the snap filter (#5912).
+/// model curve window with that kind turned on in the snap filter (#5912).
 pub(crate) fn pickable(app: &SolveApp, kind: SnapKind) -> bool {
     let key = crate::snap_filter::key_of(kind);
     match kind {
@@ -110,7 +110,7 @@ fn item_of(app: &SolveApp, h: &Hit) -> Option<Sel> {
         Hit::Edge { body, index, mid, .. } => Some(Sel::Edge { body: body.clone(), index: *index, point: *mid }),
         Hit::Face { body, index, point } => Some(Sel::Face { body: body.clone(), index: *index, point: *point }),
         Hit::SketchCurve { sketch, id, .. } => Some(Sel::ExternalSketchCurve { sketch: *sketch, id: id.clone() }),
-        // A standalone curve offers its ends, middle and centre to the standalone curve windows.
+        // A model curve offers its ends, middle and centre to the model curve windows.
         Hit::ModelCurve { name } if crate::snap_filter::active(app) => Some(Sel::ModelCurve { name: name.clone() }),
         _ => None,
     }
@@ -190,7 +190,7 @@ pub fn update(app: &mut SolveApp, hits: &[Hit], keep: bool, near: Option<(&Proj,
         None => None,
     };
     // A curve under the pointer wakes its points though the input does not take the curve itself:
-    // another sketch's curve, or a standalone curve in a standalone curve window.
+    // another sketch's curve, or a model curve in a model curve window.
     let curve = hits.iter().find_map(|h| item_of(app, h)).filter(|i| matches!(i, Sel::ExternalSketchCurve { .. } | Sel::ModelCurve { .. }));
     let Some(item) = curve.or(hovered) else { return };
     if app.viewport.woken.has(&item) || app.viewport.woken.kept_over.as_ref().is_some_and(|k| same_item(k, &item)) {

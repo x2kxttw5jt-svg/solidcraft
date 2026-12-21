@@ -1291,7 +1291,7 @@ fn visibility(s: &mut Session, p: &Value) -> Result<Value> {
             .iter()
             .filter(|x| s.doc.feature(x.feature).and_then(|f| f.kind.sketch_folder()) == Some(folder))
             .map(|x| Shown::Sketch(x.feature))
-            // Standalone curves are in Curves too, shown like construction geometry.
+            // Model curves are in Curves too, shown like construction geometry.
             .chain(
                 s.doc
                     .features

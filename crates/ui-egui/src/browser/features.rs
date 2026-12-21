@@ -840,7 +840,7 @@ fn feature_row(
         .flatten();
     // A body transfer says what it moves and from where to where (#26732).
     let state_tip = sketch_state.map(crate::sketch_state::SketchState::text).or(transfer_tip);
-    // A curve shows its own colour the same way (a standalone curve is no sketch).
+    // A curve shows its own colour the same way (a model curve is no sketch).
     let ink = (is_sketch || is_model_curve).then(|| crate::sketch_state::row_ink(app, id, sketch_state, &Tokens::get())).flatten();
     // With marks on (Preferences › Sketch), a sketch's name follows its state's mark: (-) or (+).
     // Scripts and the rename box keep the name alone.

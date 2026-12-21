@@ -1,12 +1,12 @@
 //! Curve appearance: one look for every kind of curve.
 //!
 //! - A 3D curve (a sketch's `wires` entry) gains `color` (`[r, g, b]`), `line_style`
-//!   and `stroke_weight`, as sketch curves and standalone curves already have.
+//!   and `stroke_weight`, as sketch curves and model curves already have.
 //! - Sketch curves gain `stroke_weight` ("thin", "normal", "thick" or a number of pixels), the
-//!   scale standalone curves use. The older `weight` (a multiple of the normal width, 0.25 to 4)
+//!   scale model curves use. The older `weight` (a multiple of the normal width, 0.25 to 4)
 //!   is still written beside it for older releases; a file that has only `weight` reads it as the
 //!   same width: 0.7 is thin, 1 normal, 2.5 thick, any other multiple that many times 2 pixels.
-//! - Sketch curves, 3D curves and standalone curves (`ModelCurve` features) gain `marks`:
+//! - Sketch curves, 3D curves and model curves (`ModelCurve` features) gain `marks`:
 //!   `opacity` (above 0, up to 1), `ends` ("none", "dot", "arrow" or "both": marks at the curve's
 //!   own start and end, the arrow pointing along it), `end_points`, `fit_points` (splines) and
 //!   `in_front` (drawn over bodies), each a boolean.
@@ -78,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn a_standalone_curve_keeps_its_marks() {
+    fn a_model_curve_keeps_its_marks() {
         let marks = CurveMarks { opacity: None, ends: CurveEnds::Both, end_points: false, fit_points: true, in_front: false };
         let v = serde_json::to_value(marks).unwrap();
         assert_eq!(v, serde_json::json!({"ends": "both", "fit_points": true}));

@@ -6217,7 +6217,7 @@ impl FeatureKind {
     }
 
     /// The Browser folder a feature is listed in: a sketch's ([`FeatureKind::sketch_folder`]),
-    /// Curves for a standalone curve (a 3D line, arc, spline, helix or intersection), Construction
+    /// Curves for a model curve (a 3D line, arc, spline, helix or intersection), Construction
     /// for other construction geometry. `None` for a feature listed in no folder.
     pub fn browser_folder(&self) -> Option<&'static str> {
         match self {
@@ -10876,7 +10876,7 @@ impl Document {
         self.sketch(id).ok().and_then(|sketch| sketch.view.color)
     }
 
-    /// The colour feature `id`, a curve, is given: a standalone curve's own colour, or the colour
+    /// The colour feature `id`, a curve, is given: a model curve's own colour, or the colour
     /// every 3D curve of a curve set shares. `None` for a curve left on the default colour, for
     /// a set whose curves differ (the row has no one colour to show) and for any other feature.
     pub fn curve_color(&self, id: u64) -> Option<[u8; 3]> {

@@ -14,7 +14,7 @@ use crate::write::{GeomWriter, Writer};
 const MAX_SET_CURVES: usize = 10_000;
 const MAX_POLYLINE_POINTS: usize = 65_536;
 
-/// Geometry of one standalone curve.
+/// Geometry of one model curve.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WireShape {
     Line {

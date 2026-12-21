@@ -965,7 +965,7 @@ fn plate_with_a_rim() -> Harness {
     h
 }
 
-/// On a full circle edge, quadrant points wake only while a standalone curve window has the snap
+/// On a full circle edge, quadrant points wake only while a model curve window has the snap
 /// filter up and Quadrant turned on.
 #[test]
 fn a_body_circle_edge_offers_quadrants_under_the_snap_filter() {

@@ -119,7 +119,7 @@ pub struct ArcParams {
 #[schemars(deny_unknown_fields)]
 pub struct IntersectionParams {
     /// Faces, planes, curves and edges to intersect, each `{"face": [x, y, z]}`,
-    /// `{"edge": [x, y, z]}`, a plane name, `{"sketch", "curve"}`, a standalone curve
+    /// `{"edge": [x, y, z]}`, a plane name, `{"sketch", "curve"}`, a model curve
     /// `{"model_curve": name}` or another reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 64))]
@@ -152,15 +152,15 @@ pub struct IntersectionParams {
     pub common: ConstructionCommon,
 }
 
-/// Set or clear how curves are shown: standalone curves, sketch curves and 3D sketch curves, in
+/// Set or clear how curves are shown: model curves, sketch curves and 3D sketch curves, in
 /// one undo step. A key left out keeps what each curve has; `null` resets it.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct CurveColorParams {
-    /// One standalone curve, by name or id.
+    /// One model curve, by name or id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<serde_json::Value>,
-    /// Several standalone curves, by name or id.
+    /// Several model curves, by name or id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 10000))]
     pub features: Option<Vec<serde_json::Value>>,
@@ -220,7 +220,7 @@ pub struct SketchCurveTarget {
 /// reset).
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CurveColorResult {
-    /// The standalone curves that were changed, by feature id.
+    /// The model curves that were changed, by feature id.
     pub features: Vec<u64>,
     /// The sketch curves and 3D sketch curves that were changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

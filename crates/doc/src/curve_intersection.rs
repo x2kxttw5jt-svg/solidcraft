@@ -47,7 +47,7 @@ pub(crate) struct Picks<'s> {
 }
 
 /// `picks` as inputs: picked faces grouped by their body, so the faces of one body are crossed
-/// as one patch and their curves run on across the faces' shared edges. A standalone curve is
+/// as one patch and their curves run on across the faces' shared edges. A model curve is
 /// crossed as its exact pieces, in the intersection's frame; each curve of an intersection
 /// feature is one input.
 fn inputs<'a>(ctx: &Ctx<'a>, picks: Picks<'_>, what: &str) -> Result<Vec<Input<'a>>> {

@@ -11,7 +11,7 @@ mod tests {
     use crate::{VectorDef, VectorMethod};
 
     #[test]
-    fn a_draft_pull_along_a_standalone_curve_round_trips() {
+    fn a_draft_pull_along_a_model_curve_round_trips() {
         let saved = serde_json::json!({"method": "along", "of": {"type": "model_curve", "feature": 4}, "reverse": true});
         let v: VectorDef = serde_json::from_value(saved.clone()).unwrap();
         assert_eq!(v, VectorDef { method: VectorMethod::Along { of: GeoRef::ModelCurve { feature: 4 } }, reverse: true });

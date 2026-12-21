@@ -1,4 +1,4 @@
-//! The points of the standalone curve windows (3D Line, 3D Arc, 3D Spline, 3D Helix): one
+//! The points of the model curve windows (3D Line, 3D Arc, 3D Spline, 3D Helix): one
 //! section per point, and the tags the view shows beside each set point and beside the point
 //! under the pointer.
 //!

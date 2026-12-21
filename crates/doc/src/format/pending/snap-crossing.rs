@@ -1,6 +1,6 @@
 //! A point reference for a point picked where two curves cross, or where a curve meets a face:
 //! `{"type": "crossing", "a": {curve}, "b": {curve or face}, "at": …}`. Curve `a` is an edge,
-//! sketch curve or standalone curve; `b` is one of those or a face. Of the points where they
+//! sketch curve or model curve; `b` is one of those or a face. Of the points where they
 //! meet, found again from the exact geometry as it is now, it is the one nearest `at`, so it
 //! follows both.
 //!

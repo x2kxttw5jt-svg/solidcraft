@@ -1,6 +1,6 @@
 //! Two point references for a point picked on a curve or a face, away from its snap points:
 //! - `{"type": "on_curve", "of": …, "t": 0.37}`: the point the fraction `t` (0…1) of the way
-//!   along an edge, sketch curve or standalone curve by length, found again on the curve as it
+//!   along an edge, sketch curve or model curve by length, found again on the curve as it
 //!   is now, so it keeps its place along the curve.
 //! - `{"type": "snap", "of": {face}, "kind": "on_face", "at": …}`: the face's point nearest
 //!   `at`, as the face is now.

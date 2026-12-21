@@ -6203,7 +6203,7 @@ fn json_construction_ids(v: &serde_json::Value, out: &mut std::collections::BTre
     }
 }
 
-/// The standalone curves `v` references (`{"type": "model_curve", "feature": id}`): by id only,
+/// The model curves `v` references (`{"type": "model_curve", "feature": id}`): by id only,
 /// so the name scan above does not find them.
 fn json_model_curves(v: &serde_json::Value, out: &mut std::collections::BTreeSet<u64>) {
     match v {

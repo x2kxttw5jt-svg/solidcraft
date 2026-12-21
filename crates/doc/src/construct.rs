@@ -76,7 +76,7 @@ pub enum GeoRef {
     SketchPoint { sketch: u64, point: String },
     /// A sketch curve (by sketch feature id and curve id).
     SketchCurve { sketch: u64, curve: String },
-    /// A standalone curve (a 3D line, arc, spline, helix or intersection curve), by its feature's
+    /// A model curve (a 3D line, arc, spline, helix or intersection curve), by its feature's
     /// id: every curve the feature makes, found again on each evaluation.
     ModelCurve { feature: u64 },
     /// The plane a sketch lies on (by sketch feature id), found again on each evaluation, so what
@@ -93,7 +93,7 @@ pub enum GeoRef {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<usize>,
     },
-    /// A point on an edge, sketch curve or standalone curve: the fraction `t` (0…1) of the way
+    /// A point on an edge, sketch curve or model curve: the fraction `t` (0…1) of the way
     /// along it by length, found again on the curve as it is now, so it keeps its place along
     /// the curve when the curve changes. With `length` (mm), the point that far along the curve
     /// by exact arc length instead, so it keeps its distance when the curve changes length (past
@@ -107,7 +107,7 @@ pub enum GeoRef {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         from_end: bool,
     },
-    /// Where curve `a` (an edge, sketch curve or standalone curve) crosses curve or face `b`:
+    /// Where curve `a` (an edge, sketch curve or model curve) crosses curve or face `b`:
     /// of the points where they meet, found again from the exact geometry as it is now, the one
     /// nearest `at`, so it follows both when either changes.
     Crossing { a: Box<GeoRef>, b: Box<GeoRef>, at: Vec3 },
@@ -121,7 +121,7 @@ pub enum SnapAt {
     Centre,
     /// The middle of an edge or sketch curve, along its length.
     Middle,
-    /// One end of an edge, sketch curve or standalone curve: `end` 0 its start, 1 its end (else
+    /// One end of an edge, sketch curve or model curve: `end` 0 its start, 1 its end (else
     /// the end nearest `at`), found again along the curve as it is now.
     End,
     /// A quadrant of a circle or arc (where it crosses the world X direction, or Y for a circle
@@ -130,7 +130,7 @@ pub enum SnapAt {
     Quadrant,
     /// A point on a face: the face's point nearest `at`, as the face is now.
     OnFace,
-    /// A control point: a standalone curve's defining point (a spline's through-point; an arc's
+    /// A control point: a model curve's defining point (a spline's through-point; an arc's
     /// start, through-point and end; a line's ends), or a spline edge's or sketch curve's control
     /// point. `end` is which one, counted from the start, else the one nearest `at`.
     Control,
@@ -931,7 +931,7 @@ fn sketch_line(st: &ModelState, sketch: u64, curve: &str) -> Result<(Vec3, Vec3)
     }
 }
 
-/// The exact record curves of standalone curve `feature`, each with its interval, in order along
+/// The exact record curves of model curve `feature`, each with its interval, in order along
 /// it, in the frame of the component `ctx` builds in. An intersection's several curves are its
 /// pieces one after another.
 fn model_curve_records(ctx: &Ctx, feature: u64) -> Result<Vec<(Curve, [f64; 2])>> {
@@ -951,7 +951,7 @@ pub(crate) fn model_curve_pieces(ctx: &Ctx, feature: u64) -> Result<Vec<solidcra
     Ok(pieces)
 }
 
-/// A standalone arc's circle, from the three points it is drawn through, in the frame asked
+/// A model arc's circle, from the three points it is drawn through, in the frame asked
 /// for; `None` for any other curve.
 fn model_curve_arc(ctx: &Ctx, feature: u64) -> Option<solidcraft_sketch::WireArc> {
     let mut solved = ctx.st.model_curves.iter().filter(|c| c.feature == feature);
@@ -962,7 +962,7 @@ fn model_curve_arc(ctx: &Ctx, feature: u64) -> Option<solidcraft_sketch::WireArc
     }
 }
 
-/// A standalone curve that is a straight line: (a point on it, unit direction).
+/// A model curve that is a straight line: (a point on it, unit direction).
 fn model_curve_line(ctx: &Ctx, feature: u64) -> Result<(Vec3, Vec3)> {
     match model_curve_records(ctx, feature)?.as_slice() {
         [(Curve::Line { start, end }, _)] => kernel::datum::line_through_points((*start).into(), (*end).into()).map_err(|e| match e {
@@ -1482,7 +1482,7 @@ pub fn model_axis_in(doc: Option<&Document>, st: &ModelState, g: &GeoRef, compon
         GeoRef::SketchCurve { sketch, curve } => sketch_line(st, *sketch, curve).map(|(o, d)| (o, canonical_dir(d))),
         GeoRef::ModelCurve { feature } => {
             let vals = BTreeMap::new();
-            let Some(doc) = doc else { return Err(bad("a standalone curve needs the design to be found")) };
+            let Some(doc) = doc else { return Err(bad("a model curve needs the design to be found")) };
             let ctx = Ctx { doc, vals: &vals, st, depth: 0, component };
             model_curve_line(&ctx, *feature).map(|(o, d)| (o, canonical_dir(d)))
         }
@@ -1659,7 +1659,7 @@ pub fn object_at_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelSt
 }
 
 /// The centre of a round edge, sketch circle, sphere or torus.
-/// The circle a picked edge, sketch curve or standalone curve lies on, as (centre, unit axis,
+/// The circle a picked edge, sketch curve or model curve lies on, as (centre, unit axis,
 /// radius), from its exact curve.
 fn circle_of(ctx: &Ctx, g: &GeoRef) -> Result<(Vec3, Vec3, f64)> {
     match g {
@@ -1681,7 +1681,7 @@ fn circle_of(ctx: &Ctx, g: &GeoRef) -> Result<(Vec3, Vec3, f64)> {
             // The pieces of one sketch curve lie on one circle: the first piece's centre.
             circles.first().copied().ok_or_else(|| bad(format!("sketch curve `{curve}` has no length")))
         }
-        // A standalone arc is the exact rational arc through its three points: their circle.
+        // A model arc is the exact rational arc through its three points: their circle.
         GeoRef::ModelCurve { feature } if let Some(arc) = model_curve_arc(ctx, *feature) => Ok((arc.center, arc.normal, arc.radius)),
         GeoRef::ModelCurve { feature } => match model_curve_records(ctx, *feature)?.as_slice() {
             [(c, _)] => kernel::datum::curve_circle(c).map_err(|e| match e {
@@ -1736,7 +1736,7 @@ fn on_curve_fraction(ctx: &Ctx, of: &GeoRef, t: f64, length: Option<f64>, from_e
     Ok(if from_end { 1.0 - t } else { t })
 }
 
-/// The exact length of the edge, sketch curve or standalone curve `g`: by angle on a standalone
+/// The exact length of the edge, sketch curve or model curve `g`: by angle on a model
 /// arc, else the kernel's exact arc length of each piece (an intersection edge, which has no
 /// exact curve, along its drawn points).
 fn curve_length(ctx: &Ctx, g: &GeoRef) -> Result<f64> {
@@ -1781,10 +1781,10 @@ pub fn curve_length_now(doc: &Document, st: &ModelState, of: &GeoRef) -> Result<
     curve_length(&ctx, of)
 }
 
-/// Where curve `g` (a standalone curve, a sketch curve or a 3D sketch curve) starts and ends in
+/// Where curve `g` (a model curve, a sketch curve or a 3D sketch curve) starts and ends in
 /// the model `st`, each with the unit direction the curve runs there: read on the exact curve,
 /// not on its drawn points, so an end mark sits on the curve's own end and points along it.
-/// A standalone curve's ends are in the frame of `component` (its own component's, as its drawn
+/// A model curve's ends are in the frame of `component` (its own component's, as its drawn
 /// points are).
 pub fn curve_ends_now(doc: &Document, st: &ModelState, g: &GeoRef, component: u64) -> Result<[(Vec3, Vec3); 2]> {
     let vals = BTreeMap::new();
@@ -1797,7 +1797,7 @@ pub fn curve_ends_now(doc: &Document, st: &ModelState, g: &GeoRef, component: u6
     Ok([along(&ctx, g, 0.0, false)?, along(&ctx, g, 1.0, false)?])
 }
 
-/// A standalone helix's ends and the way it runs there, on the analytic helix (it has no record
+/// A model helix's ends and the way it runs there, on the analytic helix (it has no record
 /// curve to walk); `None` for any other curve.
 fn model_curve_helix_ends(ctx: &Ctx, feature: u64) -> Option<Result<[(Vec3, Vec3); 2]>> {
     let mut solved = ctx.st.model_curves.iter().filter(|c| c.feature == feature);
@@ -1819,7 +1819,7 @@ fn model_curve_helix_ends(ctx: &Ctx, feature: u64) -> Option<Result<[(Vec3, Vec3
     Some(at(0.0).and_then(|start| Ok([start, at(1.0)?])))
 }
 
-/// The point `t` (0…1) of the way along a standalone arc and its unit tangent. On a circle a
+/// The point `t` (0…1) of the way along a model arc and its unit tangent. On a circle a
 /// fraction of the length is the same fraction of the sweep, so the point is exact by angle,
 /// with no search for the length as a spline needs.
 fn arc_at(arc: &solidcraft_sketch::WireArc, t: f64) -> Result<(Vec3, Vec3)> {
@@ -1834,7 +1834,7 @@ fn arc_at(arc: &solidcraft_sketch::WireArc, t: f64) -> Result<(Vec3, Vec3)> {
     Ok((p, d))
 }
 
-/// The point of the edge, sketch curve or standalone curve `of` under a pick at `near`, and how
+/// The point of the edge, sketch curve or model curve `of` under a pick at `near`, and how
 /// far along the curve it is (0…1, by length): the fraction is where `near` lies along `drawn`,
 /// the curve's drawn line (as a drawing leader on an edge keeps it, #22195), and the point is the
 /// exact curve's at that fraction.
@@ -1853,7 +1853,7 @@ pub fn control_points_now(doc: &Document, st: &ModelState, g: &GeoRef) -> Result
     control_points_of(&ctx, g)
 }
 
-/// A standalone curve's defining points as it is solved now, or the control points of the
+/// A model curve's defining points as it is solved now, or the control points of the
 /// spline pieces of an edge or sketch curve.
 fn control_points_of(ctx: &Ctx, g: &GeoRef) -> Result<Vec<Vec3>> {
     if let GeoRef::ModelCurve { feature } = g {
@@ -1949,7 +1949,7 @@ pub fn face_nearest(doc: &Document, st: &ModelState, face: &GeoRef, near: Vec3) 
     snap_point_ctx(&ctx, face, SnapAt::OnFace, near, None)
 }
 
-/// Every quadrant point of the circle or arc `g` (an edge, sketch curve or standalone curve) in
+/// Every quadrant point of the circle or arc `g` (an edge, sketch curve or model curve) in
 /// the model `st`, from its exact curve: the points a pointer snaps to as quadrants.
 pub fn quadrants_now(doc: &Document, st: &ModelState, g: &GeoRef) -> Result<Vec<Vec3>> {
     let vals = BTreeMap::new();
@@ -2535,7 +2535,7 @@ pub(crate) fn resolve_point(ctx: &Ctx, d: &PointDef) -> Result<Vec3> {
     }
 }
 
-/// The exact curves of a picked sketch curve, model edge or standalone curve, each over its
+/// The exact curves of a picked sketch curve, model edge or model curve, each over its
 /// interval; none for a sketch curve held only as points or as a 3D sketch arc or fit-point
 /// spline without them.
 pub(crate) fn curve_pieces(ctx: &Ctx, g: &GeoRef) -> Result<Vec<solidcraft_sketch::WireCurve>> {

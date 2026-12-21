@@ -8,7 +8,7 @@ use crate::{KernelError, Result};
 
 use super::NO_KERNEL;
 
-/// Geometry of one standalone curve.
+/// Geometry of one model curve.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WireShape {
     Line { start: [f64; 3], end: [f64; 3] },

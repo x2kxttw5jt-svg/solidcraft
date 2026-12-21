@@ -38,7 +38,7 @@ pub enum SnapKind {
     /// Where a circle or arc crosses the work frame's X or Y direction (taken into its plane):
     /// 0, 90, 180 and 270 degrees round it.
     Quadrant,
-    /// A curve's control point: a standalone curve's defining point, or a spline edge's or
+    /// A curve's control point: a model curve's defining point, or a spline edge's or
     /// sketch curve's control point ([`solidcraft_doc::construct::SnapAt::Control`]).
     Control,
 }
@@ -119,7 +119,7 @@ pub fn snap_points_from(s: &Session, sel: &Sel) -> Vec<(SnapPoint, SnapSource)> 
     merged(found, &body)
 }
 
-/// A standalone curve's points: its two ends, its middle along its length and, for an arc or a
+/// A model curve's points: its two ends, its middle along its length and, for an arc or a
 /// circle, its centre and quadrants. Each is found by resolving the reference a pick of it saves
 /// ([`model_curve_snap`]), so the point shown is the point saved.
 fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
@@ -135,7 +135,7 @@ fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
             v.push((at, kind));
         }
     }
-    // A standalone arc's or circle's quadrants (none for any other curve).
+    // A model arc's or circle's quadrants (none for any other curve).
     let quads = solidcraft_doc::construct::quadrants_now(&s.doc, &st, &solidcraft_doc::construct::GeoRef::ModelCurve { feature });
     v.extend(quads.unwrap_or_default().into_iter().map(|p| (p, SnapKind::Quadrant)));
     with_controls(v, control_points(s, &solidcraft_doc::construct::GeoRef::ModelCurve { feature }))
@@ -158,7 +158,7 @@ fn with_controls(mut v: Vec<(Vec3, SnapKind)>, controls: Vec<Vec3>) -> Vec<(Vec3
     v
 }
 
-/// The reference a pick of a standalone curve's snap point saves: `{type: snap}` on the curve,
+/// The reference a pick of a model curve's snap point saves: `{type: snap}` on the curve,
 /// an end with which end it is. `None` for a kind a curve does not keep by reference.
 pub fn model_curve_snap(feature: u64, kind: SnapKind, at: Vec3, end: Option<usize>) -> Option<solidcraft_doc::construct::GeoRef> {
     use solidcraft_doc::construct::{GeoRef, SnapAt};

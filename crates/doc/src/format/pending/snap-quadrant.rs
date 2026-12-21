@@ -1,5 +1,5 @@
 //! A point reference may save a snap point of kind `quadrant` (`{"type": "snap", "of": …, "kind":
-//! "quadrant", "at": …}`): a quadrant of a round body edge, sketch curve or standalone arc or
+//! "quadrant", "at": …}`): a quadrant of a round body edge, sketch curve or model arc or
 //! circle (where it crosses the world X direction, or Y for a circle square to X, and each quarter
 //! turn on), the one nearest `at` as the curve is on each rebuild, so a point picked there follows
 //! the curve. Earlier, a picked quadrant was saved as a fixed point. An older design has no such

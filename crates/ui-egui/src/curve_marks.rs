@@ -33,8 +33,8 @@ pub(crate) fn wanted(marks: &CurveMarks) -> bool {
     !marks.ends.is_none() || marks.end_points || marks.fit_points
 }
 
-/// The marks of curve `curve` (a standalone curve, a sketch curve or a 3D sketch curve) in the
-/// model `st`; `fit` is its fit or control points, drawn when asked for. A standalone curve's
+/// The marks of curve `curve` (a model curve, a sketch curve or a 3D sketch curve) in the
+/// model `st`; `fit` is its fit or control points, drawn when asked for. A model curve's
 /// marks are in its `component`'s frame. A curve whose ends can't be read gets no end marks.
 pub(crate) fn geometry(doc: &Document, st: &ModelState, curve: &GeoRef, component: u64, marks: &CurveMarks, fit: &[Vec3]) -> MarkGeometry {
     let mut out = MarkGeometry::default();

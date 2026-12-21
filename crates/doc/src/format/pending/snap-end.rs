@@ -1,5 +1,5 @@
 //! A point reference may save a snap point of kind `end` (`{"type": "snap", "of": …, "kind":
-//! "end", "at": …, "end": 0|1}`): one end of a body edge, a sketch curve or a standalone curve,
+//! "end", "at": …, "end": 0|1}`): one end of a body edge, a sketch curve or a model curve,
 //! found again along the curve on each rebuild, so a curve drawn from another curve's end
 //! follows it. `end` 0 is the curve's start and 1 its end; without `end`, the end nearest `at`.
 //! An older design has no such reference and reads as it did. The last release opens a design
@@ -11,7 +11,7 @@ mod tests {
     use cad_values::Vec3;
 
     #[test]
-    fn a_standalone_curve_end_round_trips() {
+    fn a_model_curve_end_round_trips() {
         let saved = serde_json::json!({
             "type": "snap",
             "of": {"type": "model_curve", "feature": 7},

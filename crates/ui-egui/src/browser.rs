@@ -4411,7 +4411,7 @@ fn entries(app: &SolveApp, comp: u64, folder: &str) -> Vec<Entry> {
         "sketches" | "curves" => model_feature_indices(app, comp, folder)
             .into_iter()
             .filter_map(|i| doc.features.get(i))
-            // A standalone curve's row is construction geometry's, with its own eye.
+            // A model curve's row is construction geometry's, with its own eye.
             .map(|f| if matches!(f.kind, FeatureKind::Sketch { .. }) { Entry::sketch(app, f) } else { Entry::plane(app, f) })
             .collect(),
         _ => model_feature_indices(app, comp, "construction").into_iter().filter_map(|i| doc.features.get(i)).map(|f| Entry::plane(app, f)).collect(),
@@ -4944,7 +4944,7 @@ fn entry_row(
     // A sketch's own colour (#18115) is read from the design as the row is drawn.
     let ink = match &e.sel {
         Some(Sel::Feature { id }) => crate::sketch_state::row_ink(app, *id, sketch_state, &Tokens::get()),
-        // A standalone curve listed in the Curves folder shows its colour as its Features row does.
+        // A model curve listed in the Curves folder shows its colour as its Features row does.
         Some(Sel::ModelCurve { name }) => {
             app.session.doc.find_feature(name).and_then(|f| app.session.doc.curve_color(f.id)).map(crate::theme::model_color)
         }

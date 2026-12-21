@@ -96,7 +96,7 @@ pub(crate) enum Found {
     First(Value, Vec3),
 }
 
-/// The curve under the pointer (a standalone curve or a body edge): its reference, its point
+/// The curve under the pointer (a model curve or a body edge): its reference, its point
 /// under the pointer and the line it is drawn as.
 fn curve_under(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, proj: &Proj, pos: Pos2, hits: &[Hit]) -> Option<(Value, Vec3, Vec<Vec3>)> {
     let doc = &app.session.doc;

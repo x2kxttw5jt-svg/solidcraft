@@ -5695,7 +5695,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     {
         *after = *before;
     }
-    // An edit of a standalone curve's shape keeps how it is shown: its line type and weight
+    // An edit of a model curve's shape keeps how it is shown: its line type and weight
     // unless the edit gives them, and its opacity, end marks and points.
     if let (
         FeatureKind::ModelCurve { line_style: style_before, stroke_weight: weight_before, marks: marks_before, .. },

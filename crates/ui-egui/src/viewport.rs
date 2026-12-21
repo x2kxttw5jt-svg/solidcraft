@@ -532,10 +532,10 @@ pub struct ViewportState {
     /// Every point woken while this dialog is open, with the item that woke it, so a pick can
     /// be saved as the snap point it is after other points have woken (`snap_wake::snapped`).
     pub snapped: Vec<(Sel, solidcraft_engine::snap::SnapPoint)>,
-    /// Points a standalone curve window took on a curve or a face (`model_curve_pick`), with the
+    /// Points a model curve window took on a curve or a face (`model_curve_pick`), with the
     /// reference each is saved as, so it keeps its place on that curve or face.
     pub on_picks: Vec<(Vec3, serde_json::Value)>,
-    /// A standalone curve window's tag for the point under the pointer, and what it was found for
+    /// A model curve window's tag for the point under the pointer, and what it was found for
     /// (`curve_points::track_hover`).
     pub(crate) curve_tag: Option<crate::curve_points::Tag>,
     pub(crate) curve_tag_key: Option<crate::curve_points::HoverKey>,
@@ -6173,7 +6173,7 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
     if app.dialog.is_some() && app.preview.active && !app.preview.rolled_back { &app.preview.points } else { &[] }
 }
 
-/// Standalone curve `name`'s drawn line, and its point under the pointer at `pos` (the drawn
+/// Model curve `name`'s drawn line, and its point under the pointer at `pos` (the drawn
 /// line's nearest point on screen).
 pub(crate) fn model_curve_line_at(app: &SolveApp, proj: &Proj, name: &str, pos: Pos2) -> Option<(Vec<Vec3>, Vec3)> {
     let (_, _, pts, ..) = model_curve_polylines(app).into_iter().find(|(_, n, ..)| n == name)?;
@@ -6192,7 +6192,7 @@ pub(crate) fn model_curve_line_at(app: &SolveApp, proj: &Proj, name: &str, pos: 
     best.map(|(_, p)| (pts, p))
 }
 
-/// A standalone curve as drawn: its feature, name, drawn points, colour, line type, weight and
+/// A model curve as drawn: its feature, name, drawn points, colour, line type, weight and
 /// marks.
 type ShownModelCurve = (
     u64,
@@ -6222,7 +6222,7 @@ fn model_curve_polylines_of(app: &SolveApp, session: &solidcraft_engine::Session
         .collect()
 }
 
-/// Where standalone curve `id`'s marks go, as its drawn points are placed: in its component's
+/// Where model curve `id`'s marks go, as its drawn points are placed: in its component's
 /// frame, then where that component is shown.
 fn model_curve_mark_geometry(app: &SolveApp, id: u64, marks: &solidcraft_engine::sketch::CurveMarks) -> crate::curve_marks::MarkGeometry {
     if !crate::curve_marks::wanted(marks) {

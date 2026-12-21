@@ -1,5 +1,5 @@
 //! A snap reference to a curve's control point: `{"type": "snap", "of": {curve}, "kind":
-//! "control", "at": …, "end": 2}`. For a standalone curve it is a defining point (a spline's
+//! "control", "at": …, "end": 2}`. For a model curve it is a defining point (a spline's
 //! through-point; an arc's start, through-point and end; a line's ends); for a spline edge or
 //! sketch curve, a control point. `end` is which one, counted from the curve's start (without
 //! it, the one nearest `at`), found again as the curve is now, so it follows the curve.

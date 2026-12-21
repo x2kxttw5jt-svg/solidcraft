@@ -274,7 +274,7 @@ pub(crate) enum GeoForm<'a> {
     Axis(&'a str),
     /// `{construct_point: name}`.
     ConstructPoint(&'a str),
-    /// `{model_curve: name|id}`: a standalone curve.
+    /// `{model_curve: name|id}`: a model curve.
     ModelCurve(&'a Value),
 }
 

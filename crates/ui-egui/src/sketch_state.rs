@@ -95,7 +95,7 @@ pub(crate) fn icon_ink(app: &SolveApp, id: u64, state: Option<SketchState>, t: &
     ink_with(app, id, app.session.doc.sketch_color(id), state, t)
 }
 
-/// The colour feature `id`'s row marks its icon with: a curve's own colour (a standalone curve's,
+/// The colour feature `id`'s row marks its icon with: a curve's own colour (a model curve's,
 /// or the one every curve of a curve set shares) wherever a sketch row shows the sketch's own
 /// colour, else [`icon_ink`].
 pub(crate) fn row_ink(app: &SolveApp, id: u64, state: Option<SketchState>, t: &Tokens) -> Option<Color32> {
@@ -191,7 +191,7 @@ mod tests {
     }
 
     /// A curve's Browser row marks its icon with the curve's own colour, as a sketch's row does
-    /// with the sketch's: a standalone curve's, and the one every curve of a curve set shares.
+    /// with the sketch's: a model curve's, and the one every curve of a curve set shares.
     #[test]
     fn a_curve_row_is_inked_in_its_curves_colour() {
         let mut h = crate::scenario::Harness::new();

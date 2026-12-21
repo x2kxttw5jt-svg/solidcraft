@@ -229,7 +229,7 @@ pub(crate) const SPLIT_TOOL_BODIES: &str = "ui.split_body.tool_bodies";
 /// What an extrude's first input picks: profiles or planar faces, or curves too when thin.
 const EXTRUDE_ACCEPT: Accept = PROFILES | PLANAR_FACES | EDGES;
 const THIN_ACCEPT: Accept = PROFILES | CURVES | EDGES;
-/// What Draft's pull direction picks: a straight edge, standalone line, sketch line or axis (along
+/// What Draft's pull direction picks: a straight edge, model line, sketch line or axis (along
 /// it), or a plane or flat face (along its normal).
 const DRAFT_PULL: Accept = EDGES | AXES | selection::MODEL_CURVES | selection::SKETCH_LINES | PLANES | PLANAR_FACES;
 /// What Project picks: model geometry, planes, axes, the origin, the curves and points of other
@@ -1138,7 +1138,7 @@ pub struct Dialog {
     pub(crate) opened: u64,
     /// What the window put in its Target Bodies by itself ([`targets::sync`]). UI state only.
     pub(crate) auto_targets: AutoTargets,
-    /// A standalone curve window's points (`curve_points`). UI state only.
+    /// A model curve window's points (`curve_points`). UI state only.
     pub(crate) curve_points: crate::curve_points::Points,
 }
 
@@ -12525,7 +12525,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
         Kind::Construct { command, .. } if *command == "construct.coordinate_system" => (*command, crate::coordinate_system_dialog::params(app, d)?),
         Kind::Construct { command, keys, t, chain, .. } => {
             let mut p = serde_json::Map::new();
-            // A standalone curve's points, each as its section in the window has it.
+            // A model curve's points, each as its section in the window has it.
             crate::curve_points::params(app, d, &mut p)?;
             let points = crate::curve_points::point_keys(command);
             for (i, key) in keys.iter().enumerate() {
@@ -14649,7 +14649,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
     Ok(match sel {
         Sel::Face { point, .. } => json!({"face": pt(*point)}),
         Sel::Edge { point, .. } => json!({"edge": pt(*point)}),
-        // A woken point of a standalone curve has no body either: it stays on its curve.
+        // A woken point of a model curve has no body either: it stays on its curve.
         Sel::Vertex { body, point }
             if body.is_empty()
                 && let Some((_, saved)) = app.viewport.on_picks.iter().rev().find(|(p, _)| p == point) =>
@@ -14704,7 +14704,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
                 }
             }
         }
-        // A standalone curve: saved by its feature's id, so renaming it keeps what uses it.
+        // A model curve: saved by its feature's id, so renaming it keeps what uses it.
         Sel::ModelCurve { name } => json!({"model_curve": name}),
         _ => return Err("this pick can't be used here".into()),
     })
@@ -14759,7 +14759,7 @@ fn control_index(app: &SolveApp, g: &solidcraft_engine::doc::construct::GeoRef, 
     pts.iter().enumerate().min_by(|(_, p), (_, q)| p.dist(at).total_cmp(&q.dist(at))).map(|(i, _)| i)
 }
 
-/// A standalone curve's snap point as a reference on the curve, so a curve drawn from it follows
+/// A model curve's snap point as a reference on the curve, so a curve drawn from it follows
 /// it: an end as which end it is (the nearer of the two as the curve is now), a middle or centre
 /// as itself, a quadrant as the one nearest the pick. Any other kind is kept where it was picked.
 fn model_curve_snap_ref(app: &SolveApp, name: &str, snap: &solidcraft_engine::snap::SnapPoint) -> Result<Value, String> {

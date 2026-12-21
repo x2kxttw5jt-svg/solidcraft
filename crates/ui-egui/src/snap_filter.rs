@@ -1,4 +1,4 @@
-//! Point snap filter for the standalone curve windows (3D Line, 3D Arc, 3D Spline, Helix): while
+//! Point snap filter for the model curve windows (3D Line, 3D Arc, 3D Spline, Helix): while
 //! one of them waits for a point, a bar over the viewport turns each kind of point it may snap to
 //! on or off. Points of a kind that is off are neither drawn nor picked. The kinds turned off are
 //! a preference (`snap_types_off`), so the choice is kept between sessions; all are on by default.
@@ -41,7 +41,7 @@ pub(crate) fn key_of(kind: SnapKind) -> &'static str {
     }
 }
 
-/// Whether a standalone curve window waits for a point, so the filter applies.
+/// Whether a model curve window waits for a point, so the filter applies.
 pub(crate) fn active(app: &SolveApp) -> bool {
     let Some(d) = app.dialog.as_ref() else { return false };
     crate::model_curve_pick::active_param_key(d).is_some() && d.active_input().is_some_and(|i| i.accept & crate::selection::SNAP_POINTS != 0)
@@ -54,7 +54,7 @@ fn only(app: &SolveApp) -> Option<&'static str> {
 }
 
 /// Whether point snapping is on and kind `key` is not turned off, whatever window is open; in
-/// a standalone curve window whose point being picked takes one kind, whether `key` is it.
+/// a model curve window whose point being picked takes one kind, whether `key` is it.
 pub(crate) fn on(app: &SolveApp, key: &str) -> bool {
     match only(app) {
         Some(only) => only == key,
@@ -74,7 +74,7 @@ fn grid_on(app: &SolveApp, key: &str) -> bool {
     !app.preferences.curve_snap_off && !app.preferences.snap_types_off.iter().any(|k| k == key)
 }
 
-/// Whether points of kind `key` may be snapped to (always, outside a standalone curve window):
+/// Whether points of kind `key` may be snapped to (always, outside a model curve window):
 /// point snapping is on and the kind is not turned off, or it is the one kind the point takes.
 pub(crate) fn allows(app: &SolveApp, key: &str) -> bool {
     !active(app) || on(app, key)
@@ -104,7 +104,7 @@ pub(crate) fn set(app: &mut SolveApp, key: &str, on: bool) {
     }
 }
 
-/// The grid, under the ribbon, while a standalone curve window waits for a point: a button that
+/// The grid, under the ribbon, while a model curve window waits for a point: a button that
 /// turns point snapping on and off, and over it three rows of three kinds of point.
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     if !active(app) || app.shell.chain_rule_bar_rect.is_some() {

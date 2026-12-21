@@ -1,4 +1,4 @@
-//! The Appearance window's curve section: one style panel for standalone curves, 3D curves,
+//! The Appearance window's curve section: one style panel for model curves, 3D curves,
 //! sketch curves and the curve sets in a component's Curves folder. It opens with the picked
 //! curves' stored look, shows Mixed where they differ, and sends only what the user changed, all
 //! in one `curve.set_color` step. Each property's Default clears it rather than storing the
@@ -13,7 +13,7 @@ use solidcraft_engine::{Sel, Session};
 /// A picked curve, or a whole curve set from the Curves folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// A standalone curve: its feature id.
+    /// A model curve: its feature id.
     Model(u64),
     /// One curve or 3D curve of a sketch.
     Curve { sketch: u64, curve: String },
@@ -56,7 +56,7 @@ struct Stored {
     stroke: Option<CurveStrokeWeight>,
     marks: CurveMarks,
     spline: bool,
-    standalone: bool,
+    model_curve: bool,
 }
 
 /// The looks of `sk`'s curves: `only` one, or all of them (as `curve.set_color` takes a whole
@@ -70,7 +70,7 @@ fn sketch_looks(sk: &Sketch, only: Option<&str>, out: &mut Vec<Stored>) {
             stroke: c.stroke(),
             marks: c.marks,
             spline: matches!(c.kind, CurveKind::Spline { .. }),
-            standalone: false,
+            model_curve: false,
         });
     }
     for w in sk.wires.iter().filter(|w| w.ink_diameter.is_none() && wanted(&w.id)) {
@@ -80,7 +80,7 @@ fn sketch_looks(sk: &Sketch, only: Option<&str>, out: &mut Vec<Stored>) {
             stroke: w.stroke_weight,
             marks: w.marks,
             spline: w.arc.is_none() && (w.fit.len() > 2 || w.control.is_some()),
-            standalone: false,
+            model_curve: false,
         });
     }
 }
@@ -97,7 +97,7 @@ fn looks(targets: &[Target], session: &Session) -> Vec<Stored> {
                         stroke: *stroke_weight,
                         marks: *marks,
                         spline: matches!(def, ModelCurveDef::Spline { .. }),
-                        standalone: true,
+                        model_curve: true,
                     });
                 }
             }
@@ -225,8 +225,8 @@ pub struct CurveLook {
     pub custom_px: f32,
     /// Some picked curve is a spline, so fit or control points can show.
     pub any_spline: bool,
-    /// Every picked curve is a standalone curve, which is always drawn in front of bodies.
-    pub all_standalone: bool,
+    /// Every picked curve is a model curve, which is always drawn in front of bodies.
+    pub all_model_curves: bool,
 }
 
 impl Default for CurveLook {
@@ -238,7 +238,7 @@ impl Default for CurveLook {
             shown_rgb: [0, 0, 0],
             custom_px: 3.0,
             any_spline: false,
-            all_standalone: false,
+            all_model_curves: false,
         }
     }
 }
@@ -265,7 +265,7 @@ impl CurveLook {
         self.opened = Props::of(&looks);
         self.now = overlay(self.opened, was, chosen);
         self.any_spline = looks.iter().any(|l| l.spline);
-        self.all_standalone = !looks.is_empty() && looks.iter().all(|l| l.standalone);
+        self.all_model_curves = !looks.is_empty() && looks.iter().all(|l| l.model_curve);
         if let Some(Some(CurveStrokeWeight::Pixels(px))) = self.now.stroke {
             self.custom_px = px;
         }
