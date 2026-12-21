@@ -14,7 +14,22 @@ use crate::schema::{ParamCheck, input_schema_for, issues, output_schema_for};
 fn schemas_and_the_key_check_agree() {
     assert_keys(
         input_schema_for::<AppearanceAssignParams>(),
-        &["appearance", "bodies", "body", "color", "components", "faces", "name", "opacity", "pbr"],
+        &[
+            "appearance",
+            "axes",
+            "bodies",
+            "body",
+            "color",
+            "components",
+            "coordinate_systems",
+            "edge_color",
+            "faces",
+            "name",
+            "opacity",
+            "pbr",
+            "planes",
+            "points",
+        ],
     );
     assert_keys(input_schema_for::<AppearanceChainParams>(), &["target"]);
     assert_keys(input_schema_for::<AppearanceLibraryParams>(), &[]);

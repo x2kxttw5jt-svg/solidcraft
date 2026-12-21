@@ -11,11 +11,11 @@ use crate::schema::{ParamCheck, input_schema_for, output_schema_for};
 
 #[test]
 fn schemas_and_the_key_check_agree() {
-    assert_keys(input_schema_for::<Create3dParams>(), &["name", "view"]);
+    assert_keys(input_schema_for::<Create3dParams>(), &["curve", "name", "view"]);
     assert_keys(input_schema_for::<Line3dParams>(), &["points", "sketch"]);
     assert_keys(input_schema_for::<Spline3dParams>(), &["points", "sketch"]);
     assert_keys(input_schema_for::<ControlSpline3dParams>(), &["points", "sketch"]);
-    assert_keys(input_schema_for::<Arc3dParams>(), &["end", "sketch", "start", "through"]);
+    assert_keys(input_schema_for::<Arc3dParams>(), &["diameter", "end", "radius", "sketch", "start", "start_tangent", "through"]);
     assert_keys(input_schema_for::<Point3dParams>(), &["point", "sketch"]);
     assert_keys(input_schema_for::<Move3dParams>(), &["by", "index", "point", "sketch", "to", "wire"]);
 }
