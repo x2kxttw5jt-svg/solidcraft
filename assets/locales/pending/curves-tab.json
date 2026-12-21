@@ -20,6 +20,9 @@
     "ui.heading_analyze": "ANALYZE",
     "ui.heading_curves": "CURVES"
   },
+  "en-GB": {
+    "ui.heading_analyze": "ANALYSE"
+  },
   "he": {
     "CURVES": "עקומות",
     "ui.curves_create_primitives": "צורות בסיס",

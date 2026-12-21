@@ -3,7 +3,7 @@ use crate::{SolveApp, dialogs::Kind, selection::ChainRuleCaps, ui_kit};
 use egui::{Align2, Pos2, Rect};
 use serde_json::{Map, Value, json};
 use solidcraft_theme::Tokens;
-use ui_kit::Container;
+use ui_kit::{BackingTooltipExt as _, Container};
 
 fn active_caps(d: &crate::dialogs::Dialog) -> Option<ChainRuleCaps> {
     let input = d.inputs.get(d.active)?;
@@ -265,7 +265,7 @@ fn tolerance_controls(
                 ui.label(solidcraft_ui_text::tr(title));
                 ui.allocate_ui(egui::vec2(field_w, t.control_height), |ui| {
                     ui.set_width(field_w);
-                    add(ui).on_hover_text(solidcraft_ui_text::tr(tip)).changed()
+                    add(ui).backing_on_hover_text(solidcraft_ui_text::tr(tip)).changed()
                 })
                 .inner
             })
