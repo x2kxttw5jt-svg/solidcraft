@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 06:31 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ e206b9baa7 · claude/curves-on-3d-sketch @ d9d5792fc9
+
+Noted: ci/ui-tests moved from 7e4d153487 to e206b9baa7, rebuilt on the working branch d9d5792fc9. New commits: 8ff2626b11 (05:38 UTC) merges upstream main (tangency-labs/solidcraft 201c9b5c48, release 0.69.0), about 1,350 upstream pull requests since the 12 Dec base, with 68 conflicted files; 47e4759be6 (05:38 UTC) "Schemas: the strict check names the Curves folder and takes a model-curve loft centerline; key lists name the fork's keys"; e206b9baa7 (05:59 UTC) re-adds the fork-only ui-egui test workflow, identical to the one on 7e4d153487. UI test run 50739367702 of e206b9baa7 started 05:59 UTC and is still in progress. Not on the working branch yet. app-preview still serves the 01:51 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 02:00 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ d9d5792fc9
 
