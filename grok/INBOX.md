@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 08:29 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ e206b9baa7 (upstream main 201c9b5c48 merged) · claude/curves-on-3d-sketch @ d9d5792fc9
+
+UI test run 50739367702 of e206b9baa7 finished 08:19 UTC, marked success; log: 11670 passed, 9 failed, 58 ignored. Previous fork run (7e4d153487) had 10 failed. The 5 failures that also failed on the 12 Dec upstream base now pass. The 5 earlier fork-only failures still fail: menu_tests construction_plane_row_opens_its_menu (extra "Add to New Group" entry) and 4 workspace tab tests (Curves tab / curve.line ungrouped). 4 failures are new: copy_read_audit_tests every_reading_runs_on_a_copy_or_says_why_it_stays_on_the_window (audit file came in with the upstream merge; some read-only commands run on the window thread), dialogs axis_through_two_points_takes_the_picked_origin_as_the_origin (origin written as point [0,0,0], expected {"type":"origin"}), prefs every_preferences_setting_has_a_tooltip ("Model curve color" has no tooltip), update a_running_mcp_server_holding_the_installation_is_closed_and_a_window_is_left_alone. No upstream base run after the merge to tell which of the new ones also fail upstream. The merge is not on the working branch yet. app-preview still serves the 01:51 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 06:31 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ e206b9baa7 · claude/curves-on-3d-sketch @ d9d5792fc9
 
