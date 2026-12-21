@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 13:33 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ cbe625302e
+
+Manual preview run 50806062040 (workflow_dispatch) of cbe625302e started 13:00 UTC and is in progress. It follows the cancelled preview runs of a4cc210337 and cbe625302e. app-preview still serves the 01:51 UTC build. No branch changes since cbe625302e. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 12:58 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ ead952b8e1 · claude/curves-on-3d-sketch @ cbe625302e
 
