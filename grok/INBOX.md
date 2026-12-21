@@ -28,6 +28,12 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 12:58 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ ead952b8e1 · claude/curves-on-3d-sketch @ cbe625302e
+
+UI test run 50778817843 of ead952b8e1 finished 12:24 UTC, marked success; log: 11673 passed, 6 failed, 58 ignored (previous run 94dc382e71: 8 failed). Now pass: dialogs axis_through_two_points_takes_the_picked_origin_as_the_origin and i18n every_complete_catalog_carries_every_english_message. No new failures. Still fail: menu_tests construction_plane_row_opens_its_menu (extra "Add to New Group"), update a_running_mcp_server_holding_the_installation_is_closed_and_a_window_is_left_alone, and the 4 workspace tab tests.
+The working branch claude/curves-on-3d-sketch moved from d9d5792fc9 to cbe625302e (12:54 UTC): it now carries the upstream merge 8ff2626b11, the schema fix 47e4759be6, b5ab467326 and a4cc210337, plus new cbe625302e "xtask: exempt the fork's two mesh-body picks from mesh-decisions" (mesh_edge_pick and point in construct.rs). claude/t08-upstream-merge is at a4cc210337. Preview runs of the working branch were cancelled: 50800861140 and 50800886373 of a4cc210337, and 50805214419 of cbe625302e (12:55 UTC). app-preview still serves the 01:51 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 10:33 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ ead952b8e1 · claude/curves-on-3d-sketch @ d9d5792fc9
 
