@@ -28,6 +28,12 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 16:30 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 0ecda4dcce
+
+app-preview and app-edge updated at 15:58 UTC. Manual preview run 50806062040 of cbe625302e (upstream merge plus the later fixes): "Build for Pages" and "Deploy to Pages" succeeded. The published wasm (solidcraft-web-eca3e8b2fd9e6868_bg.wasm, 265.8 MB) differs from the 01:51 UTC build (251.0 MB) and contains "Point Pattern" twice and "Model curve color" once. Not opened in a browser.
+Since then the working branch moved to 0ecda4dcce (15:30 UTC) "Stub the fork's kernel functions so the stub build compiles": adds the fork's curve functions to the stub kernel, and switches Body::record() callers to try_record(). Its preview run 50840891809 was cancelled (16:02 UTC). Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 13:33 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ cbe625302e
 
