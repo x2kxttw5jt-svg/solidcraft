@@ -79,7 +79,7 @@ pub(crate) fn appearance_settings(app: &mut SolveApp, ui: &mut egui::Ui, _label_
     let theme = Tokens::get().construction_geom;
     let theme_rgb = [theme.r(), theme.g(), theme.b()];
     let colour_label = tr!(app, "prefs.model_curve_colour").to_string();
-    ui_kit::settings_row_help(ui, &colour_label, tr!(app, "prefs.model_curve_colour_tip"), |ui| {
+    ui_kit::settings_row_help(ui, &colour_label, tr!(app, "prefs.model_curve_colour_note"), |ui| {
         let labels = [tr!(app, "prefs.model_curve_colour_theme"), tr!(app, "prefs.model_curve_colour_custom")];
         let mut selected = usize::from(app.preferences.model_curve_colour.is_some());
         if ui_kit::settings_segments(ui, &colour_label, &mut selected, &labels) {
