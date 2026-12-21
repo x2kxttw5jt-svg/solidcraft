@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 02:00 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ d9d5792fc9
+
+app-preview and app-edge updated at 01:51 UTC. Preview run 50703234895 of d9d5792fc9: build and "Deploy to Pages" succeeded. The published wasm differs from the 11:17 UTC build and contains "Point Pattern" twice (the previous build had none), the compact ribbon label added in d9d5792fc9. Not opened in a browser. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 01:05 UTC · T07 C · PROGRESS
 Branch: claude/curves-on-3d-sketch @ d9d5792fc9 · ci/ui-tests @ 7e4d153487
 
