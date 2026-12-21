@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 01:05 UTC · T07 C · PROGRESS
+Branch: claude/curves-on-3d-sketch @ d9d5792fc9 · ci/ui-tests @ 7e4d153487
+
+UI test run 50692584739 of 7e4d153487 finished 00:43 UTC, marked success; log: 10948 passed, 10 failed, 53 ignored. Previous fork run (1488a37628) had 19 failed. 9 of those now pass; no new failures. All 5 base-run failures still fail, so 5 fail on the fork only: menu_tests construction_plane_row_opens_its_menu and 4 workspace tab tests (construct_groups order, accent ramp, specialty tabs, standard tabs). The working branch moved to d9d5792fc9, the same code as ci/ui-tests without the fork-only test workflow. Preview run 50703234895 of d9d5792fc9 started 00:48 UTC and is in progress; app-preview still serves the 11:17 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-20 23:30 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ 7e4d153487
 
