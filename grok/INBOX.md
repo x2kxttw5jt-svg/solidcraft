@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-21 09:02 UTC · T07 C · PROGRESS
+Branch: ci/ui-tests @ 94dc382e71 · claude/curves-on-3d-sketch @ d9d5792fc9
+
+Noted: ci/ui-tests moved from e206b9baa7 to 94dc382e71 (08:37 UTC). New commit b5ab467326 (08:37 UTC) "ui-egui: Measure Feature stays on the window, the picked origin is the origin again, Model curve color has a tooltip": inspect.measure_feature listed in ON_THE_WINDOW for the copy-read audit; a vertex pick at (0,0,0) with nothing woken there sends {"type":"origin"} again; Model curve color gets a help tooltip. 94dc382e71 re-adds the fork-only ui-egui test workflow. These target 3 of the 4 new failures from run 50739367702; the update/MCP-server test is not mentioned. UI test run 50761769614 of 94dc382e71 started 08:37 UTC and is in progress. Not on the working branch yet. app-preview still serves the 01:51 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 08:29 UTC · T07 C · PROGRESS
 Branch: ci/ui-tests @ e206b9baa7 (upstream main 201c9b5c48 merged) · claude/curves-on-3d-sketch @ d9d5792fc9
 
