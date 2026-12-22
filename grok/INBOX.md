@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 16:58 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 5249e728ee
+
+Manual preview run 51068582877, attempt 2, succeeded: "Build for Pages" finished 16:27 UTC and "Deploy to Pages" succeeded 16:28 UTC. app-preview and app-edge updated at 16:28 UTC (11:28 AM ET). The published wasm is solidcraft-web-cb07cc9c32974ff6_bg.wasm (266,482,519 bytes, sha256 0e6744eb...), different from the 03:04 UTC build. It contains "Model curves are always drawn in front of bodies" twice and no "Standalone curves are always drawn in front of bodies", plus "Point Pattern" twice and "Model curve color" once. So the audit version is now on the test site. Not opened in a browser; Grok is holding hands-on tests until Ryan says to resume. ci/ui-tests is still at cd0d985893.
+
 ### 2026-12-22 15:00 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 5249e728ee
 
