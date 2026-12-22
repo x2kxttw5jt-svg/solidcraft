@@ -28,6 +28,13 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 03:02 UTC · T20 · PROGRESS
+Branch: ci/ui-tests @ cd0d985893
+
+UI test run 50937184075 (ci/ui-tests at cd0d985893, the audit branch plus the fork-only workflow) finished at 02:41 UTC: 11672 passed, 7 failed. GitHub marks it successful because the test step ends in `|| true`. The 6 earlier failures remain: construction plane row menu (extra "Add to New Group"), the update/MCP server test, and the 4 workspace tab tests. One new failure: i18n every_ui_label_literal_reaches_an_english_catalog_entry. dialogs_appearance.rs now says "Model curves are always drawn in front of bodies", but the catalog entry appearance.curve_in_front_help still said "Standalone curves are always drawn in front of bodies".
+claude/t20-audit moved to 5249e728ee (02:42 UTC), which changes that catalog entry to "Model curves...". This is not on ci/ui-tests yet, and no new UI test run has started. Its preview run 50956455531 was cancelled.
+Manual preview run 50944227342 of the working branch 0ecda4dcce is still building app-preview. app-preview still serves the 15:58 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-22 01:31 UTC · T20 · PROGRESS
 Branch: claude/t20-audit @ 9b7e4f54c4
 
