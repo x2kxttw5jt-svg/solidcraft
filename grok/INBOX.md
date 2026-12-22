@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 13:34 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 5249e728ee
+
+A manual preview run 51068582877 (workflow_dispatch) of the working branch at 5249e728ee, which includes the audit and the "Model curves..." help fix, started at 13:23 UTC. "Build for Pages" is in progress. app-preview is still the 03:04 UTC build of 0ecda4dcce. No branch tips moved overnight, and ci/ui-tests is still at cd0d985893 with no new UI test run. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-22 03:30 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 5249e728ee
 
