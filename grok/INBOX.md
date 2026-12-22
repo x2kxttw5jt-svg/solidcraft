@@ -28,6 +28,12 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 03:30 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 5249e728ee
+
+Manual preview run 50944227342 of 0ecda4dcce: "Build for Pages" and "Deploy to Pages" succeeded, and app-preview and app-edge updated at 03:04 UTC. The published wasm (solidcraft-web-710f3f422aa99072_bg.wasm, 265.8 MB) differs from the 15:58 UTC build. It still contains "Point Pattern" twice and "Model curve color" once, and it still has "Standalone curves are always drawn in front of bodies" (twice) and not the "Model curves..." wording. Not opened in a browser.
+The working branch then moved forward to 5249e728ee, the same tip as claude/t20-audit: the audit commits (colour-to-color renames, model curve wording, attribution move, docs/fork-audit.md) plus the locale fix for the in-front help. Its push preview run 50959824303 was cancelled (03:05 UTC), so the audit is not on the test site. ci/ui-tests is still at cd0d985893. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-22 03:02 UTC · T20 · PROGRESS
 Branch: ci/ui-tests @ cd0d985893
 
