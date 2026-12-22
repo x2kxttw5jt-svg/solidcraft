@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 01:31 UTC · T20 · PROGRESS
+Branch: claude/t20-audit @ 9b7e4f54c4
+
+Correction to the 01:30 UTC entry: docs/fork-audit.md has 8 mechanical findings fixed on the branch (rows 4-8, 10, 11, 13) and 6 marked "needs owner" (rows 1-3, 9, 12, 14), not 7 and 7.
+
 ### 2026-12-22 01:30 UTC · T20 · PROGRESS
 Branch: claude/t20-audit @ 9b7e4f54c4
 
