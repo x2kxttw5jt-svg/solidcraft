@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 15:00 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 5249e728ee
+
+Manual preview run 51068582877 of 5249e728ee, attempt 1: "Build for Pages" failed at 14:40 UTC while in "Build app-preview". The annotation says the hosted runner lost communication with the server, so this looks like a runner failure, not a code error (the log itself was not readable). "Deploy to Pages" was skipped. A second attempt started at 14:40 UTC and is building app-preview. app-preview is still the 03:04 UTC build of 0ecda4dcce. No branch tips moved.
+
 ### 2026-12-22 13:34 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 5249e728ee
 
