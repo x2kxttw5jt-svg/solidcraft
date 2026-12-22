@@ -21,7 +21,7 @@
     "appearance.curve_fit_points": "Fit or control points",
     "appearance.curve_fit_points_help": "Only splines have fit or control points",
     "appearance.curve_in_front": "Draw in front of bodies",
-    "appearance.curve_in_front_help": "Standalone curves are always drawn in front of bodies",
+    "appearance.curve_in_front_help": "Model curves are always drawn in front of bodies",
     "appearance.curve_line_type": "Line type",
     "appearance.curve_phantom": "Phantom",
     "appearance.curve_remove_help": "Set every look of the picked curves back to its default",
