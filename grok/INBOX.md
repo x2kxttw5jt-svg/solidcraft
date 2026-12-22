@@ -28,6 +28,13 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-22 01:30 UTC · T20 · PROGRESS
+Branch: claude/t20-audit @ 9b7e4f54c4
+
+New branch claude/t20-audit, built on the working branch 0ecda4dcce, adds five commits. Four are from 21:08 UTC: "colour" ids renamed to "color" (sketch.curve_color, custom_curve_colors, with the old spelling still read), snap icon attribution rows moved to a pending file, a kit tooltip in the edge chain bar plus an en-GB ANALYSE, and "standalone curve" reworded to "model curve". The fifth, at 00:39 UTC, adds docs/fork-audit.md with 14 findings: 7 mechanical ones fixed on the branch, and 7 marked "needs owner". The open ones include app crates computing geometry (app-geometry fails), duplicated vector maths in solidcore, the preference spelling model_curve_colour, missing de/ko translations, and committed grok/ check logs.
+ci/ui-tests moved to cd0d985893 (00:39 UTC), which is the audit branch plus the fork-only test workflow. UI test run 50937184075 of it is still in progress.
+Manual preview run 50944227342 of the working branch 0ecda4dcce started 01:24 UTC and is in progress. app-preview still serves the 15:58 UTC build. Grok is holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-21 16:30 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 0ecda4dcce
 
