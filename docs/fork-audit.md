@@ -22,7 +22,7 @@ and `kernel-stub` pass; `cargo xtask app-geometry` fails (rows 1–2).
 | 11 | `assets/locales/pending/curves-tab.json` (`ui.heading_analyze`) | UI text: US spelling "ANALYZE" without an `en-GB` entry | Added `en-GB` "ANALYSE" | mechanical |
 | 12 | `assets/locales/pending/*.json` added by the fork (83 keys without `de`, 144 without `ko`; e.g. `associative-measure.json`, `coordinate-system*.json`, `vector-picker.json`) | UI text: new labels need `de` and `ko` (the complete catalogs `ar`, `he`, `ja`, `vi`, `zh` are all present) | Translate; the fall back to English works meanwhile | needs owner |
 | 13 | `ATTRIBUTION.md` (10 rows `crates/look/icons/design/svg/model/snap_*.svg`) | Assets: rows go in `attribution/pending/<slug>.md`, never into the table | Moved to `attribution/pending/snap-icons.md` | mechanical |
-| 14 | `grok/check-output.txt` (4490 lines), `grok/T02-check-summary.txt`, `grok/run-checks.sh` | Repo hygiene: a captured tool log and run script committed at the root | Remove, or move out of the tree | needs owner |
+| 14 | `grok/check-output.txt` (4490 lines), `grok/T02-check-summary.txt`, `grok/run-checks.sh` | Repo hygiene: a captured tool log and run script committed at the root | Removed (owner approved, 25 Dec) | fixed |
 
 ## Checked, no finding
 
