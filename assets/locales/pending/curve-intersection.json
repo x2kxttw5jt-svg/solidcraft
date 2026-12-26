@@ -6,6 +6,12 @@
     "ui.curve_intersection.separate": "إبقاء المنحنيات منفصلة",
     "ui.curves_create_derived": "من النموذج"
   },
+  "de": {
+    "feature_name.Intersection": "Schnittkurve {number}",
+    "help.curve.intersection": "Fügt Kurven hinzu, wo sich Flächen, Körper oder Ebenen treffen, und Punkte, wo Kurven oder Kanten sie kreuzen. Jedes Element wird mit jedem Werkzeug geschnitten.",
+    "ui.curve_intersection.separate": "Kurven getrennt halten",
+    "ui.curves_create_derived": "Aus dem Modell"
+  },
   "en": {
     "cmd.curve.intersection": "Intersection Curve",
     "feature_name.Intersection": "Intersection{number}",
@@ -26,6 +32,12 @@
     "help.curve.intersection": "面、ボディ、平面が交わる位置に曲線を、曲線やエッジがそれらを横切る位置に点を追加します。すべての対象がすべてのツールと交差されます。",
     "ui.curve_intersection.separate": "曲線を分けたままにする",
     "ui.curves_create_derived": "モデルから"
+  },
+  "ko": {
+    "feature_name.Intersection": "교차 곡선 {number}",
+    "help.curve.intersection": "면, 바디 또는 평면이 만나는 곳에 곡선을 추가하고, 곡선이나 모서리가 이를 가로지르는 곳에 점을 추가합니다. 모든 대상 요소를 모든 도구와 교차시킵니다.",
+    "ui.curve_intersection.separate": "곡선을 분리된 상태로 유지",
+    "ui.curves_create_derived": "모델에서 생성"
   },
   "vi": {
     "cmd.curve.intersection": "Đường giao",
