@@ -4,6 +4,8 @@
 //! circle's axis taken into its plane, and the quarter turn after it. An arc keeps those it
 //! sweeps through, its own ends left to the end snaps.
 
+use cad_geom::vector::{add, cross, dot, length, scaled, sub};
+
 use crate::math::det;
 
 /// Angles closer than this (radians) are one place: an arc ending on a quadrant leaves that
@@ -27,10 +29,10 @@ pub fn circle_quadrants(
     let n = unit(normal)?;
     let u = axes
         .iter()
-        .find_map(|a| unit(sub(*a, scale(n, dot(*a, n)))))?;
+        .find_map(|a| unit(sub(*a, scaled(n, dot(*a, n)))))?;
     let v = cross(n, u);
-    let dirs = [u, v, scale(u, -1.0), scale(v, -1.0)];
-    let at = |d: [f64; 3]| add(centre, scale(d, radius));
+    let dirs = [u, v, scaled(u, -1.0), scaled(v, -1.0)];
+    let at = |d: [f64; 3]| add(centre, scaled(d, radius));
     let Some(arc) = arc else {
         return Some(dirs.into_iter().map(at).collect());
     };
@@ -67,32 +69,8 @@ pub fn circle_quadrants(
     )
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
-    [a[0] * k, a[1] * k, a[2] * k]
-}
-
 /// `a` at unit length, or nothing for a vector too short to give a direction.
 fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
-    let len = det::sqrt(dot(a, a));
-    (len > 1e-12 && len.is_finite()).then(|| scale(a, 1.0 / len))
+    let len = length(a);
+    (len > 1e-12 && len.is_finite()).then(|| scaled(a, 1.0 / len))
 }

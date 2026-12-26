@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use solidcore::math::det;
 
-use crate::geom::{BSplineCurve, Curve, CurveForm, KnotSpec, Logical, P3, Placement, Trim, TrimPreference};
+use crate::geom::{BSplineCurve, Curve, CurveForm, KnotSpec, Logical, P3, Placement, Trim, TrimPreference, add, cross, dot, norm, scale, sub};
 use crate::p21::{Entity, Exchange, Param};
 use crate::read::Units;
 use crate::read::{R, Reader};
@@ -278,7 +278,7 @@ pub fn resolve_curve(curve: &Curve) -> Option<WireShape> {
             Some(WireShape::Line { start: a, end: b })
         }
         Curve::Line { origin, direction, magnitude } => {
-            let end = add3(*origin, scale_vec(*direction, *magnitude));
+            let end = add(*origin, scale(*direction, *magnitude));
             Some(WireShape::Line { start: *origin, end })
         }
         Curve::Polyline(pts) if pts.len() >= 2 => Some(WireShape::Polyline(pts.clone())),
@@ -308,14 +308,14 @@ fn arc_midpoint(position: Placement, radius: f64, a: P3, b: P3) -> Option<P3> {
     let o = position.origin;
     let x = position.ref_direction;
     let y = position.y();
-    let au = angle_on_plane(sub3(a, o), x, y);
-    let bu = angle_on_plane(sub3(b, o), x, y);
+    let au = angle_on_plane(sub(a, o), x, y);
+    let bu = angle_on_plane(sub(b, o), x, y);
     let mid = au + 0.5 * angle_delta(au, bu);
     Some(position.at(radius * det::cos(mid), radius * det::sin(mid), 0.0))
 }
 
 fn angle_on_plane(v: P3, x: P3, y: P3) -> f64 {
-    det::atan2(dot3(v, y), dot3(v, x))
+    det::atan2(dot(v, y), dot(v, x))
 }
 
 fn angle_delta(a: f64, b: f64) -> f64 {
@@ -345,29 +345,9 @@ fn bspline_to_spline(b: &BSplineCurve) -> Option<WireShape> {
     Some(WireShape::Spline { fit })
 }
 
-fn add3(a: P3, b: P3) -> P3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn sub3(a: P3, b: P3) -> P3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn dot3(a: P3, b: P3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn scale_vec(v: P3, s: f64) -> P3 {
-    [v[0] * s, v[1] * s, v[2] * s]
-}
-
-fn cross3(a: P3, b: P3) -> P3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
 fn normalize(v: P3) -> Option<P3> {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if l > 0.0 { Some(scale_vec(v, 1.0 / l)) } else { None }
+    let l = norm(v);
+    if l > 0.0 { Some(scale(v, 1.0 / l)) } else { None }
 }
 
 /// Writes curves as a wireframe shape representation linked to `parent_srep`.
@@ -421,9 +401,9 @@ fn shape_to_curve(shape: &WireShape) -> R<Curve> {
 }
 
 fn trimmed_line(start: P3, end: P3) -> Curve {
-    let d = sub3(end, start);
-    let mag = (dot3(d, d)).sqrt();
-    let direction = if mag > 0.0 { scale_vec(d, 1.0 / mag) } else { [1.0, 0.0, 0.0] };
+    let d = sub(end, start);
+    let mag = norm(d);
+    let direction = if mag > 0.0 { scale(d, 1.0 / mag) } else { [1.0, 0.0, 0.0] };
     let basis = Curve::Line { origin: start, direction, magnitude: mag.max(1e-12) };
     Curve::Trimmed {
         basis: Arc::new(basis),
@@ -448,17 +428,17 @@ fn trimmed_arc(start: P3, through: P3, end: P3) -> R<Curve> {
 
 fn circle_through_three(a: P3, b: P3, c: P3) -> R<(Placement, f64, f64, f64)> {
     let center = circumcenter(a, b, c).ok_or("arc points are collinear")?;
-    let ab = sub3(b, a);
-    let ac = sub3(c, a);
-    let z = normalize(cross3(ab, ac)).ok_or("arc normal")?;
-    let x = normalize(sub3(a, center)).ok_or("arc axis")?;
+    let ab = sub(b, a);
+    let ac = sub(c, a);
+    let z = normalize(cross(ab, ac)).ok_or("arc normal")?;
+    let x = normalize(sub(a, center)).ok_or("arc axis")?;
     let position = Placement { origin: center, axis: z, ref_direction: x };
     let y = position.y();
-    let ra = sub3(a, center);
-    let radius = (ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2]).sqrt().max(1e-9);
-    let t0 = angle_on_plane(sub3(a, center), x, y);
-    let tm = angle_on_plane(sub3(b, center), x, y);
-    let t1 = angle_on_plane(sub3(c, center), x, y);
+    let ra = sub(a, center);
+    let radius = norm(ra).max(1e-9);
+    let t0 = angle_on_plane(sub(a, center), x, y);
+    let tm = angle_on_plane(sub(b, center), x, y);
+    let t1 = angle_on_plane(sub(c, center), x, y);
     let (t0, t1) = ordered_arc_params(t0, tm, t1);
     Ok((position, radius, t0, t1))
 }
@@ -468,18 +448,18 @@ fn ordered_arc_params(a: f64, mid: f64, b: f64) -> (f64, f64) {
 }
 
 fn circumcenter(a: P3, b: P3, c: P3) -> Option<P3> {
-    let ab = sub3(b, a);
-    let ac = sub3(c, a);
-    let abxac = cross3(ab, ac);
-    let denom = 2.0 * dot3(abxac, abxac);
+    let ab = sub(b, a);
+    let ac = sub(c, a);
+    let abxac = cross(ab, ac);
+    let denom = 2.0 * dot(abxac, abxac);
     if denom.abs() <= 1e-18 {
         return None;
     }
-    let ab2 = dot3(ab, ab);
-    let ac2 = dot3(ac, ac);
-    let cx = cross3(abxac, ab);
-    let cy = cross3(ac, abxac);
-    let center = add3(add3(a, scale_vec(cx, ac2 / denom)), scale_vec(cy, ab2 / denom));
+    let ab2 = dot(ab, ab);
+    let ac2 = dot(ac, ac);
+    let cx = cross(abxac, ab);
+    let cy = cross(ac, abxac);
+    let center = add(add(a, scale(cx, ac2 / denom)), scale(cy, ab2 / denom));
     center.iter().all(|x| x.is_finite()).then_some(center)
 }
 

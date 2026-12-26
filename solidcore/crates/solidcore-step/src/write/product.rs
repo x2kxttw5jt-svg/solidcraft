@@ -1287,6 +1287,7 @@ mod tests {
                     revision: String::new(),
                     name: format!("X{i}"),
                     bodies: if i == 30 { vec![body("B", &record)] } else { vec![] },
+                    wire_curves: Vec::new(),
                     children,
                 });
             }
