@@ -5,6 +5,12 @@
     "ui.sketch_curve_display_custom": "ألوان مخصصة",
     "cmd.sketch.curve_color": "لون المنحنى"
   },
+  "de": {
+    "ui.sketch_curve_display": "Kurvendarstellung",
+    "ui.sketch_curve_display_status": "Statusfarben",
+    "ui.sketch_curve_display_custom": "Eigene Farben",
+    "cmd.sketch.curve_color": "Kurvenfarbe"
+  },
   "en": {
     "ui.sketch_curve_display": "Curve display",
     "ui.sketch_curve_display_status": "Status colors",
@@ -27,6 +33,12 @@
     "ui.sketch_curve_display_status": "状態の色",
     "ui.sketch_curve_display_custom": "カスタムの色",
     "cmd.sketch.curve_color": "曲線の色"
+  },
+  "ko": {
+    "ui.sketch_curve_display": "곡선 표시",
+    "ui.sketch_curve_display_status": "상태 색상",
+    "ui.sketch_curve_display_custom": "사용자 지정 색상",
+    "cmd.sketch.curve_color": "곡선 색상"
   },
   "vi": {
     "ui.sketch_curve_display": "Hiển thị đường cong",
