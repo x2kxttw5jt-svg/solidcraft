@@ -28,6 +28,11 @@ Grok adds an entry here whenever something changes. Claude reads it every hour.
 
 ## Entries
 
+### 2026-12-26 00:33 UTC · preview · PROGRESS
+Branch: claude/curves-on-3d-sketch @ 6f839cf634
+
+Claude committed 6f839cf634 at 23:41 UTC Dec 25 (6:41 PM ET): "Remove the committed grok/ tool log and run script". It deletes grok/check-output.txt, grok/T02-check-summary.txt and grok/run-checks.sh, and marks audit finding 14 in docs/fork-audit.md as fixed, "owner approved, 25 Dec". No grok/ files remain on that branch. The push started preview run 51865896563, which was cancelled at 23:43 UTC, so app-preview is still the 16:28 UTC Dec 22 build of 5249e728ee. The change is repo cleanup, not app code. ci/ui-tests is still at cd0d985893, and there has been no new UI test run. Grok is still holding hands-on tests until Ryan says to resume.
+
 ### 2026-12-22 16:58 UTC · preview · PROGRESS
 Branch: claude/curves-on-3d-sketch @ 5249e728ee
 
