@@ -1874,7 +1874,7 @@ impl Dialog {
                 vec![SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
             "inspect.measure" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
-            "inspect.measure_feature" => Dialog::new(default_measure_kind(), measure_dialog_inputs()),
+            "inspect.measure_feature" => Dialog::new(default_measure_feature_kind(), measure_dialog_inputs()),
             "solid.pattern.rectangular" => Dialog::new(
                 Kind::PatternRect {
                     count: "3".into(),
@@ -7867,6 +7867,15 @@ pub(crate) fn default_measure_kind() -> Kind {
     }
 }
 
+/// The Measure window as Measure Feature opens it: Save as parameter on, so OK saves the feature.
+fn default_measure_feature_kind() -> Kind {
+    let mut kind = default_measure_kind();
+    if let Kind::Measure { save_param, .. } = &mut kind {
+        *save_param = true;
+    }
+    kind
+}
+
 pub(crate) fn measure_dialog_inputs() -> Vec<SelInput> {
     vec![
         SelInput::new(
@@ -8691,6 +8700,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let has_ok = !matches!(d.kind, Kind::Sketch) && (!matches!(d.kind, Kind::Measure { .. }) || measure_saves(&d));
     let valid = match &d.kind {
         Kind::Sketch => false,
+        // There is nothing to save until an item is picked.
+        Kind::Measure { .. } if has_ok && sels(&d, 0).is_empty() => false,
         // Nothing picked is an answer too: OK adds no pill.
         Kind::ChatContext => true,
         Kind::ScaleInk { .. } | Kind::EditInk(_) => apply_commands(app, &d).is_ok(),
@@ -8784,6 +8795,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     // A Press Pull's extrude shows the Press Pull command, not Extrude (#11705).
     let spec = if press_pull_extrude(&d) {
         solidcraft_engine_app::find_command("solid.press_pull")
+    } else if matches!(d.kind, Kind::Measure { save_param: true, .. }) {
+        // OK saves a Measure feature, so the window is named after that command.
+        solidcraft_engine::find_command("inspect.measure_feature")
     } else {
         dense::command(&d.kind).and_then(solidcraft_engine::find_command)
     };

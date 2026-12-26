@@ -881,7 +881,8 @@ fn measure_spacing_option_lists_the_gaps_of_a_row_of_holes() {
     assert_eq!(measure_picks(&h), 1);
 }
 
-/// Measure Feature on the ribbon opens the Measure window and does not run the command until OK.
+/// Measure Feature on the ribbon opens a window that picks the items, ready to save them, and does
+/// not run the command until OK.
 #[test]
 fn measure_feature_toolbar_opens_window_without_running_command() {
     let mut h = Harness::new();
@@ -891,16 +892,13 @@ fn measure_feature_toolbar_opens_window_without_running_command() {
     let (req, _rx) = crate::control::ControlRequest::new("ui.start", json!({"command": "inspect.measure_feature"}));
     crate::control::handle(&mut h.app, &h.ctx, &req);
     let d = h.app.dialog.as_ref().expect("Measure Feature opens the Measure window");
-    assert!(matches!(d.kind, Kind::Measure { save_param: false, .. }), "{:?}", d.kind);
+    assert!(matches!(d.kind, Kind::Measure { save_param: true, .. }), "{:?}", d.kind);
     assert_eq!(d.inputs[0].items.len(), 0, "the window starts empty");
     assert_eq!(h.app.session.doc.features.len(), features_before, "opening the window adds no feature");
     assert!(!h.app.status.as_ref().is_some_and(|(_, _, error)| *error), "{:?}", h.app.status);
-    assert!(crate::dialogs::apply_commands(&h.app, d).unwrap().is_empty(), "Save as parameter is off, so OK does not emit a command yet");
+    assert!(crate::dialogs::apply_commands(&h.app, d).is_err(), "nothing is picked yet");
 
     let mut dialog = h.app.dialog.take().unwrap();
-    if let Kind::Measure { save_param, .. } = &mut dialog.kind {
-        *save_param = true;
-    }
     dialog.inputs[0].items =
         vec![Sel::Vertex { body: "Box".into(), point: Vec3::ZERO }, Sel::Vertex { body: "Box".into(), point: Vec3::new(30., 40., 12.) }];
     let commands = crate::dialogs::apply_commands(&h.app, &dialog).unwrap();

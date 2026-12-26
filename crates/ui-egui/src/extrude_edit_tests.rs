@@ -2580,6 +2580,25 @@ fn extrude_body_name_is_reachable_inside_the_dialog_at_1000_px_height() {
     assert!(name.bottom() < footer.top(), "Body Name must sit above OK and Cancel");
 }
 
+/// A new Extrude in a 1000 px window shows Body Name without scrolling, with OK below it.
+#[test]
+fn new_extrude_shows_body_name_and_ok_at_1000_px_height() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Base"})).unwrap();
+    h.app.run("sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[10,10]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.call("ui.resize", json!({"width": 1600, "height": 1000}));
+    h.app.start("solid.extrude");
+    h.frames(8);
+    let viewport = crate::scenario::rect_of("dialog:body:viewport").expect("scrolling body");
+    let name = crate::scenario::rect_of("dialog:body_name").expect("Body Name row");
+    let ok = crate::scenario::handle_at("dialog:OK").expect("OK button");
+    assert!(viewport.contains_rect(name), "Body Name must show without scrolling: {name:?} in {viewport:?}");
+    assert!(name.bottom() < ok.y, "Body Name must sit above OK");
+    assert!(ok.y < 1000.0, "OK must be on screen: {ok:?}");
+}
+
 #[test]
 fn extrude_body_name_row_shows_for_new_body_and_a_typed_name_is_sent() {
     use crate::dialogs::{Kind, apply_commands};
