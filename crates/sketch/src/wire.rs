@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 
 use crate::link::{Link, LinkGeom, LinkKind, LinkSource};
+use cad_geom::space_arc::{self, ArcRefused};
+
 use crate::model::{Result, Sketch, SketchError, in_range3, radius_in_range};
 use crate::wire_solve::{WireConstraintKind, WirePoint};
 
@@ -311,33 +313,7 @@ pub fn arc_through_for_radius(start: Vec3, hint: Vec3, end: Vec3, radius: f64) -
     if !radius_in_range(radius) {
         return Err("the radius is out of range".into());
     }
-    let chord = end - start;
-    let half = chord.len() * 0.5;
-    if !(half > 1e-9) {
-        return Err("the arc's two ends must differ".into());
-    }
-    let n = chord.cross(hint - start);
-    if n.len2() < 1e-18 * chord.len2() * (hint - start).len2().max(1e-18) {
-        return Err("the point the arc passes near must be off the line through its ends".into());
-    }
-    let normal = n.normalized().ok_or("the arc's points do not set a plane")?;
-    if radius + 1e-9 < half {
-        return Err(format!("a radius of {radius:.4} mm cannot reach between ends {:.4} mm apart: it must be at least {half:.4} mm", half * 2.0));
-    }
-    let mid = start + chord * 0.5;
-    let rise = (radius * radius - half * half).max(0.0).sqrt();
-    let across = normal.cross(chord).normalized().ok_or("the arc's points do not set a plane")?;
-    let centres = [mid + across * rise, mid - across * rise];
-    let off = |c: Vec3| (c.dist(hint) - radius).abs();
-    let centre = if off(centres[0]) <= off(centres[1]) { centres[0] } else { centres[1] };
-    let toward = hint - centre;
-    let toward = toward - normal * toward.dot(normal);
-    let dir = toward.normalized().ok_or("the point the arc passes near is at its centre")?;
-    let through = centre + dir * radius;
-    if through.dist(start) < 1e-9 || through.dist(end) < 1e-9 {
-        return Err("the point the arc passes near must lie between its ends, not on one".into());
-    }
-    Ok(through)
+    space_arc::through_for_radius(start, hint, end, radius).map_err(|why| arc_refused(why, radius))
 }
 
 /// The three points (start, through, end) of an arc that leaves `start` along the unit direction
@@ -347,41 +323,28 @@ pub fn arc_through_for_radius(start: Vec3, hint: Vec3, end: Vec3, radius: f64) -
 /// with the reason, when `end` is straight ahead or behind (no arc bends to it), at `start`, or the
 /// radius is out of range.
 pub fn tangent_arc_points(start: Vec3, leaving: Vec3, end: Vec3, radius: Option<f64>) -> std::result::Result<[Vec3; 3], String> {
-    let dir = leaving.normalized().ok_or("the curve has no direction at that end")?;
-    let to_end = end - start;
-    if !(to_end.len() > 1e-9) {
-        return Err("the arc's end must differ from its start".into());
+    space_arc::tangent(start, leaving, end, radius, radius_in_range).map_err(|why| arc_refused(why, radius.unwrap_or_default()))
+}
+
+/// The words for a refused arc of `radius`.
+fn arc_refused(why: ArcRefused, radius: f64) -> String {
+    match why {
+        ArcRefused::SameEnds => "the arc's two ends must differ",
+        ArcRefused::Collinear => "the point the arc passes near must be off the line through its ends",
+        ArcRefused::NoPlane => "the arc's points do not set a plane",
+        ArcRefused::TooSmall { half } => {
+            return format!("a radius of {radius:.4} mm cannot reach between ends {:.4} mm apart: it must be at least {half:.4} mm", half * 2.0);
+        }
+        ArcRefused::NearAtCentre => "the point the arc passes near is at its centre",
+        ArcRefused::NearOnEnd => "the point the arc passes near must lie between its ends, not on one",
+        ArcRefused::NoDirection => "the curve has no direction at that end",
+        ArcRefused::EndAtStart => "the arc's end must differ from its start",
+        ArcRefused::StraightAhead => "the end is straight along the tangent: no arc bends to it there",
+        ArcRefused::Radius => "the radius is out of range",
+        ArcRefused::EndAtCentre => "the end is at the arc's centre: it says nowhere for the arc to end",
+        ArcRefused::Closes => "the arc would close on itself: pick an end away from its start",
     }
-    let side = to_end - dir * to_end.dot(dir);
-    let Some(across) = side.normalized().filter(|_| side.len() > 1e-9 * to_end.len().max(1.0)) else {
-        return Err("the end is straight along the tangent: no arc bends to it there".into());
-    };
-    let r = match radius {
-        // The circle tangent to `dir` at `start` through `end`: its centre is along `across`.
-        None => to_end.len2() / (2.0 * to_end.dot(across)),
-        Some(r) => r,
-    };
-    if !radius_in_range(r) {
-        return Err("the radius is out of range".into());
-    }
-    let centre = start + across * r;
-    let normal = (start - centre).cross(dir).normalized().ok_or("the arc's points do not set a plane")?;
-    let toward = end - centre;
-    let toward = toward - normal * toward.dot(normal);
-    let last = centre + toward.normalized().ok_or("the end is at the arc's centre: it says nowhere for the arc to end")? * r;
-    // The sweep from the start to the end, counter-clockwise about `normal` (the way `dir` runs).
-    let (u, v) = (start - centre, last - centre);
-    let mut sweep = u.cross(v).dot(normal).det_atan2(u.dot(v));
-    if sweep <= 1e-9 {
-        sweep += std::f64::consts::TAU;
-    }
-    if sweep >= std::f64::consts::TAU - 1e-9 {
-        return Err("the arc would close on itself: pick an end away from its start".into());
-    }
-    let half = sweep * 0.5;
-    let w = normal.cross(u);
-    let through = centre + u * half.det_cos() + w * half.det_sin();
-    Ok([start, through, last])
+    .into()
 }
 
 /// The sweep of an exact 3D arc: the angle in (0, 2π) from `start` to `end` counter-clockwise

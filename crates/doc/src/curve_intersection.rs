@@ -205,7 +205,7 @@ fn edges_in_plane(
     cands.dedup();
     let flat = body.body.planar_edges(plane, &cands);
     let normal = plane.normal();
-    let off = |q: Vec3| (q - plane.origin).dot(normal).abs();
+    let off = |q: Vec3| cad_geom::vector::distance_along(q.into(), plane.origin.into(), normal.into()).abs();
     let mut out = Vec::new();
     for (&i, lies) in cands.iter().zip(flat) {
         let Some(e) = record.edges.get(i) else { continue };
