@@ -163,6 +163,8 @@ pub struct Item {
     pub aliases: Vec<String>,
     /// A secondary action such as pinning a command, emitted like any other Item.
     pub secondary: Option<Box<Item>>,
+    /// A toggle that is on (`checked`) is filled like a lit toggle button, such as an active filter.
+    pub active: bool,
     /// Picking a toggle can keep its menu open.
     pub keep_open: bool,
     /// A row with children can also run its own action on click or Enter.
@@ -216,6 +218,7 @@ impl Default for Item {
             aliases: Vec::new(),
             secondary: None,
             keep_open: false,
+            active: false,
             submenu_action: false,
             indent: 0,
             number: None,
@@ -607,6 +610,8 @@ pub struct MenuItem<'a> {
     pub danger: bool,
     /// See [`Item::muted`].
     pub muted: bool,
+    /// See [`Item::active`].
+    pub active: bool,
     pub submenu: bool,
     pub radio: bool,
     pub accent: Option<&'a str>,
@@ -630,6 +635,7 @@ impl<'a> MenuItem<'a> {
             swatch: None,
             danger: false,
             muted: false,
+            active: false,
             submenu: false,
             radio: false,
             accent: None,
@@ -653,6 +659,7 @@ impl<'a> MenuItem<'a> {
             highlighted: lit || item.selected,
             danger: item.danger || item.icon == "delete",
             muted: item.muted,
+            active: item.active,
             checked: item.checked.or_else(|| (item.shortcut == "current").then_some(true)),
             swatch: item.swatch.map(|c| Color32::from_rgb(c[0], c[1], c[2])),
             submenu: item.lazy_children || !item.children.is_empty(),
@@ -716,8 +723,15 @@ impl<'a> MenuItem<'a> {
         if !enabled {
             painter.multiply_opacity(0.4);
         }
+        let lit = self.active && self.checked == Some(true);
         if hot {
             painter.rect_filled(r, t.control_radius, t.accent_soft);
+        } else if lit {
+            painter.rect_filled(r, t.control_radius, t.selected_bg);
+        }
+        // As on the kit's icon toggles: the fill alone is close to the hover shade.
+        if lit {
+            painter.rect_stroke(r.shrink(0.5), t.control_radius, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
         }
         let indent = t.space_16 * self.indent.min(16) as f32;
         let icon = Rect::from_center_size(pos2(r.left() + indent + t.control_height / 2.0, r.center().y), vec2(t.space_16, t.space_16));

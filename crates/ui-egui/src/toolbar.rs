@@ -4157,6 +4157,45 @@ mod header_report_tests {
         assert_eq!(ink(&on_label), Some(t.form_ink), "on filter label ink");
     }
 
+    /// One click switches a pick filter off and the next switches it on, from the same menu,
+    /// which stays open in between.
+    #[test]
+    fn a_pick_filter_toggles_once_per_click() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.frames(3);
+        for handle in ["nav:slot:selection_mode", "nav:selection:pick_filters"] {
+            h.step(&json!({"click":{"handle":handle}})).unwrap();
+        }
+        let off = |h: &crate::scenario::Harness| h.app.ui.pick_off.iter().any(|x| x == "edges");
+        assert!(!off(&h));
+        for expected in [true, false, true, false] {
+            h.step(&json!({"click":{"handle":"nav:filter:edges"}})).unwrap();
+            h.frames(2);
+            assert_eq!(off(&h), expected);
+        }
+    }
+
+    /// An active filter is filled with the theme's selected token, as a lit toggle is.
+    #[test]
+    fn an_active_selection_filter_is_drawn_with_the_selected_token() {
+        use ui_kit::present::selection_filter::Placement;
+        let mut app = SolveApp::new(Default::default(), Default::default());
+        app.ui.pick_off = vec!["edges".into()];
+        let items = app.selection_filter_rows(Placement::Ribbon);
+        let t = solidcraft_theme::Tokens::get();
+        for (id, active) in [("faces", true), ("edges", false)] {
+            let row = items.iter().find(|item| item.id == format!("selection_filter:{id}")).unwrap();
+            let harness = crate::scenario::Harness::new();
+            let mut output = harness.ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui_kit::Menu::items(ui, egui::Id::unique(("active-filter", id)), std::slice::from_ref(row), false);
+            });
+            output.textures_delta.clear();
+            let lit = output.shapes.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::Rect(r) if r.fill == t.selected_bg));
+            assert_eq!(lit, active, "{id}");
+        }
+    }
+
     #[test]
     fn custom_view_chords_run_before_builtin_view_shortcuts() {
         for (chord, input) in [("Alt+1", json!({"key":"1", "alt":true})), ("Ctrl+Shift+W", json!({"key":"W", "cmd":true, "shift":true}))] {
