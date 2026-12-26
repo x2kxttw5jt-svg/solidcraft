@@ -4,6 +4,8 @@
 //! `geom::form_pipe::sweep`) operation for operation, and those modules call these, so the two
 //! give the same bits.
 
+use cad_values::Vec3;
+
 use crate::vector::{add, cross, dot, length, length_and_unit, length_squared, scaled, sub};
 
 /// A direction whose length is not above this has no direction for [`frame`].
@@ -43,6 +45,20 @@ pub fn frame(x: [f64; 3], xy: [f64; 3]) -> Option<[[f64; 3]; 3]> {
     let x = unit(x)?;
     let z = unit(cross(x, xy))?;
     Some([x, cross(z, x), z])
+}
+
+/// The point whose coordinates in the frame at `origin` with axes `x`, `y`, `z` are `local`,
+/// added to the origin an axis at a time.
+#[must_use]
+pub fn point_in_frame(origin: Vec3, [x, y, z]: [Vec3; 3], local: Vec3) -> Vec3 {
+    origin + x * local.x + y * local.y + z * local.z
+}
+
+/// The coordinates of `p` in the frame at `origin` with unit axes `axes`.
+#[must_use]
+pub fn point_to_frame(origin: Vec3, [x, y, z]: [Vec3; 3], p: Vec3) -> Vec3 {
+    let along = |axis: Vec3| crate::vector::distance_along(p.into(), origin.into(), axis.into());
+    Vec3::new(along(x), along(y), along(z))
 }
 
 /// The unit axes and the major radius of the ellipse about `center` lying in the plane of

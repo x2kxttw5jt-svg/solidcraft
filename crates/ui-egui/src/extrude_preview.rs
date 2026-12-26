@@ -139,7 +139,7 @@ impl StraightPreview {
             }
         };
         if let Some(vector) = along
-            && cache.surfaces.iter().any(|surface| vector.dot(surface.normal).abs() < 1e-8)
+            && cache.surfaces.iter().any(|surface| cad_geom::extrude::runs_along_face(vector, surface.normal))
         {
             return Some(Err(solidcraft_engine::doc::EXTRUDE_ALONG_PARALLEL.into()));
         }
@@ -147,7 +147,7 @@ impl StraightPreview {
             let shift = along.map(|vector| vector * distance).unwrap_or_else(|| surface.normal * distance);
             // The cap further along the profile normal faces that way. A direction against the
             // normal puts the far cap on the other side.
-            let (low, high) = if shift.dot(surface.normal) > 0.0 { (Vec3::ZERO, shift) } else { (shift, Vec3::ZERO) };
+            let (low, high) = cad_geom::extrude::cap_offsets(shift, surface.normal);
             for &[a, b, c] in &surface.triangles {
                 triangle(&mut scene, [a + low, c + low, b + low], -surface.normal);
                 triangle(&mut scene, [a + high, b + high, c + high], surface.normal);
@@ -158,7 +158,7 @@ impl StraightPreview {
             let edge_color = if operation == "cut" { cut_edge } else { scene.color(colors.edge) };
             for (&[a, b], &(corner, [na, nb])) in surface.edges.iter().zip(&surface.sides) {
                 // A lean changes the wall's facing. The cap stays parallel to the profile.
-                let leaned = along.and_then(|_| (b - a).cross(shift).normalized());
+                let leaned = along.and_then(|_| cad_geom::extrude::swept_wall_normal(a, b, shift));
                 let (na, nb) = match leaned {
                     Some(normal) => (normal, normal),
                     None => (na, nb),

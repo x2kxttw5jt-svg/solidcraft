@@ -436,7 +436,7 @@ fn curve_sample(ui: &mut egui::Ui, height: f32, look: CurveSample<'_>) {
         let mut run = vec![path[0]];
         for pair in path.windows(2) {
             let (mut from, to) = (pair[0], pair[1]);
-            let mut span = from.distance(to);
+            let mut span = crate::viewport::pixel_distance(from, to);
             while span > left_in_run {
                 let cut = from + (to - from) * (left_in_run / span);
                 if drawn {
@@ -472,7 +472,8 @@ fn curve_sample(ui: &mut egui::Ui, height: f32, look: CurveSample<'_>) {
     }
     if look.arrow {
         let tip = path[STEPS];
-        let along = (tip - path[STEPS - 2]).normalized();
+        let from_end = crate::viewport::screen_xy((tip - path[STEPS - 2]).to_pos2());
+        let along = cad_geom::dimension::screen_unit(from_end).map_or(egui::Vec2::ZERO, |u| egui::vec2(u[0] as f32, u[1] as f32));
         let side = egui::vec2(-along.y, along.x);
         let back = tip - along * mark * 3.0;
         painter.add(egui::Shape::convex_polygon(vec![tip, back + side * mark * 1.4, back - side * mark * 1.4], colour, egui::Stroke::NONE));

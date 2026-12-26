@@ -66,13 +66,9 @@ pub(crate) fn draw(sc: &mut GpuScene, marks: &MarkGeometry, at: impl Fn(Vec3) ->
         sc.line(at(*p), at(*p), col, point, on_top);
     }
     let Some((tip, leaving)) = marks.arrow else { return };
-    let Some(along) = leaving.normalized() else { return };
-    let helper = if along.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
-    let (Some(side), Some(other)) = (along.cross(helper).normalized(), along.cross(along.cross(helper)).normalized()) else { return };
-    let base = tip - along * size;
-    let spread = size * 0.4;
-    for barb in [side, side * -1.0, other, other * -1.0] {
-        sc.line(at(tip), at(base + barb * spread), col, width.max(1.5), on_top);
+    let Some(barbs) = cad_geom::dimension::arrow_barbs(tip, leaving, size) else { return };
+    for barb in barbs {
+        sc.line(at(tip), at(barb), col, width.max(1.5), on_top);
     }
 }
 

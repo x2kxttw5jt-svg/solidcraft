@@ -1,6 +1,10 @@
 //! Measuring picked geometry for `inspect.measure` and associative Measure features.
 
-use cad_geom::det::DetMath;
+use cad_geom::retained_triangle::triangle_unit_normal;
+use cad_geom::shape_measure::{
+    ArcRefused, arc_sweep, direction_between, directions_angle_degrees, face_triangles, measuring_direction, mesh_triangles, straight_direction,
+    triangles_area,
+};
 use cad_values::Vec3;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -75,10 +79,6 @@ fn edge_index(m: &Mesh, index: Option<usize>, point: Vec3) -> Option<usize> {
     m.edges.iter().enumerate().min_by(|(_, a), (_, b)| polyline_dist(a, point).total_cmp(&polyline_dist(b, point))).map(|(i, _)| i)
 }
 
-fn face_tris(m: &Mesh, f: usize) -> Vec<[Vec3; 3]> {
-    m.triangles.iter().zip(&m.tri_face).filter(|(_, tf)| **tf as usize == f).filter_map(|(t, _)| m.tri(t)).collect()
-}
-
 #[derive(Deserialize)]
 struct Pick {
     body: String,
@@ -94,7 +94,7 @@ fn resolve_face_edge(host: &dyn MeasureHost, face: bool, value: &Value) -> Resul
     let m = b.mesh.as_ref();
     let point = match (point, index) {
         (Some(p), _) => p,
-        (None, Some(i)) if face => face_tris(m, i).first().map(|t| t[0]).ok_or_else(|| bad(format!("'{body}' has no face {i}")))?,
+        (None, Some(i)) if face => face_triangles(m, i).first().map(|t| t[0]).ok_or_else(|| bad(format!("'{body}' has no face {i}")))?,
         (None, Some(i)) => m.edges.get(i).and_then(|e| e.get(e.len() / 2).copied()).ok_or_else(|| bad(format!("'{body}' has no edge {i}")))?,
         (None, None) => return Err(bad("give a `point` on the item or its `index`")),
     };
@@ -143,19 +143,17 @@ fn sketch_curve_item(id: &str, curve: SketchCurve) -> Result<Item> {
         }
         SketchCurve::Arc { center, normal, a, b } => {
             let radius = center.dist(a);
-            let x = (a - center).normalized().ok_or_else(|| bad("an arc with no radius"))?;
-            let y = normal.normalized().ok_or_else(|| bad("the sketch plane has no normal"))?.cross(x);
-            let mut angle = (b - center).dot(y).det_atan2((b - center).dot(x));
-            if angle <= 0.0 {
-                angle += std::f64::consts::TAU;
-            }
+            let angle = arc_sweep(center, normal, a, b).map_err(|e| match e {
+                ArcRefused::NoRadius => bad("an arc with no radius"),
+                ArcRefused::NoNormal => bad("the sketch plane has no normal"),
+            })?;
             (round(center, normal, radius, angle)?, vec![a, b], radius * angle)
         }
     };
     let mut json = json!({"type": "sketch_curve", "id": id, "length_mm": length});
     add_round(&mut json, &shape);
     let (dir, exact) = match shape {
-        Shape::Line { a, b } => ((b - a).normalized(), Some(Exact::Segment { start: a, end: b })),
+        Shape::Line { a, b } => (direction_between(a, b), Some(Exact::Segment { start: a, end: b })),
         _ => (None, None),
     };
     Ok(Item { geo: Geo::Points(densify(&pts)), dir, json, shape, exact })
@@ -241,7 +239,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             if let Some(v) = vol {
                 json["volume_mm3"] = json!(v);
             }
-            let tris: Vec<_> = m.triangles.iter().filter_map(|t| m.tri(t)).collect();
+            let tris = mesh_triangles(m);
             Ok(Item { geo: Geo::Tris(tris), dir: None, json, shape: Shape::Other, exact: None })
         }
         "edge" => {
@@ -267,7 +265,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
             let circle = kernel::edge_circle(b.body, index);
             let straight = match circle {
                 Some(_) => None,
-                None => (z - a).normalized().filter(|d| pts.iter().all(|p| (*p - a).cross(*d).len() < 1e-6 * (1.0 + a.dist(z)))),
+                None => straight_direction(&pts, a, z),
             };
             let (shape, length) = match (&circle, straight) {
                 (Some(c), _) => (
@@ -300,9 +298,9 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
                     host.face_at_point(&pick.body, p).ok_or_else(|| bad("no face at pick"))?
                 }
             };
-            let patch = if m.triangles.is_empty() { vec![index] } else { m.surface_patch(index) };
-            let tris: Vec<[Vec3; 3]> = if m.triangles.is_empty() { Vec::new() } else { patch.iter().flat_map(|f| face_tris(m, *f)).collect() };
-            let on_mesh: f64 = tris.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).len() * 0.5).sum();
+            let patch = if m.triangle_count() == 0 { vec![index] } else { m.surface_patch(index) };
+            let tris: Vec<[Vec3; 3]> = if m.triangle_count() == 0 { Vec::new() } else { patch.iter().flat_map(|f| face_triangles(m, *f)).collect() };
+            let on_mesh = triangles_area(&tris);
             let area = b.body.face_area(index).ok().flatten().unwrap_or(on_mesh);
             let mut json = json!({"type": "face", "area_mm2": area});
             let normal = if tris.is_empty() {
@@ -311,7 +309,7 @@ fn describe(host: &dyn MeasureHost, value: &Value) -> Result<Item> {
                     _ => None,
                 })
             } else {
-                tris.first().and_then(|[a, b, c]| (*b - *a).cross(*c - *a).normalized())
+                tris.first().and_then(|t| triangle_unit_normal(*t))
             };
             if let Some(n) = normal {
                 json["normal"] = json!(n);
@@ -433,8 +431,7 @@ pub fn measure_items(host: &dyn MeasureHost, items: &[Value]) -> Result<Value> {
             out.insert("center_to".into(), json!(c.to));
         }
         if let (Some(da), Some(db)) = (a.dir, b.dir) {
-            let cos = da.dot(db);
-            out.insert("angle_deg".into(), json!(cos.clamp(-1.0, 1.0).det_acos().to_degrees()));
+            out.insert("angle_deg".into(), json!(directions_angle_degrees(da, db)));
         }
         out.insert("measure".into(), json!(if c.is_some() { "center" } else { "min" }));
     }
@@ -465,13 +462,13 @@ pub enum MeasuredKind {
 
 /// Distance between the measured pair, projected onto `direction` (absolute scalar).
 pub fn measure_quantity_along_direction(reply: &Value, quantity: &str, between_center: bool, direction: Vec3) -> Result<(f64, MeasuredKind)> {
-    let dir = direction.normalized().filter(|d| d.len() > 1e-12).ok_or_else(|| bad("direction is zero"))?;
+    let dir = measuring_direction(direction).ok_or_else(|| bad("direction is zero"))?;
     match quantity {
         "distance" | "auto" => {
             let (from_k, to_k) = if between_center { ("center_from", "center_to") } else { ("from", "to") };
             let from = vec3_field(reply, from_k)?;
             let to = vec3_field(reply, to_k)?;
-            let along = (to - from).dot(dir).abs();
+            let along = cad_geom::vector::distance_along(to.into(), from.into(), dir.into()).abs();
             if !along.is_finite() {
                 return Err(bad("measurement along direction is not finite"));
             }

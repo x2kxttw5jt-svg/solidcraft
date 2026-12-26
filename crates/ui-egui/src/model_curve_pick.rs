@@ -295,7 +295,7 @@ fn crossing_at(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, proj: &P
     let (ga, gb) = (serde_json::from_value::<GeoRef>(a.0.clone()).ok()?, serde_json::from_value::<GeoRef>(b.0.clone()).ok()?);
     let p = solidcraft_engine::doc::construct::crossing_near(doc, st, &ga, &gb, a.1).ok()?;
     let shown = proj.to_screen(p)?;
-    (p.is_finite() && shown.distance(pos) <= crate::snap_wake::REACH)
+    (p.is_finite() && crate::viewport::pixel_distance(shown, pos) <= crate::snap_wake::REACH)
         .then(|| (p, json!({"type": "crossing", "a": a.0, "b": b.0, "at": [p.x, p.y, p.z]})))
 }
 
