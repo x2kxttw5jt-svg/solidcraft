@@ -4,7 +4,8 @@
 //! round item measures from its centre or axis, with the closest and farthest distances too.
 
 use cad_geom::shape_measure::SlotFace;
-pub use cad_geom::shape_measure::{Centre, FULL_TURN, Shape, centre, coverage, cylinder, plane_plane};
+pub use cad_geom::shape_measure::{Centre, Shape, centre, coverage, cylinder, plane_plane};
+use cad_geom::shape_measure::FULL_TURN;
 use cad_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_geom::prelude::*;

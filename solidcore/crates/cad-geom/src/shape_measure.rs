@@ -40,7 +40,7 @@ pub enum Shape {
 }
 
 /// Within this of a whole turn counts as all the way round (a tessellated face's coverage).
-const FULL_TURN: f64 = TAU - 1e-3;
+pub const FULL_TURN: f64 = TAU - 1e-3;
 
 impl Shape {
     pub fn full(&self) -> bool {
