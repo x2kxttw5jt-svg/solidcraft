@@ -382,10 +382,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             // Each rule in its own id scope: two `vertical`s of one parent share an id in egui,
             // so their segments would share widget ids and the second would take the clicks.
             let group = |ui: &mut egui::Ui, salt: &str, title: &str, selected: &mut usize, segments: &[ui_kit::IconSegment]| {
-                ui.push_id(salt, |ui| {
-                    if titles {
-                        ui.label(solidcraft_ui_text::tr(title));
-                    }
+                titled(ui, salt, titles.then_some(title), |ui| {
                     let w = (segment_w * segments.len() as f32).min(ui.available_width());
                     let bar = ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
                         ui.set_width(w);
@@ -393,7 +390,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     });
                     (bar.inner, bar.response.rect)
                 })
-                .inner
             };
             // One row: the rules, then Chain between, so the card is only as wide and tall as
             // its controls and never a band across the view.
@@ -523,6 +519,24 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
 }
 
+/// A group of the strip: its title, where shown, beside what `add` draws.
+fn titled<R>(ui: &mut egui::Ui, salt: &str, title: Option<&str>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.push_id(salt, |ui| {
+        ui.horizontal(|ui| {
+            match title {
+                Some(title) => {
+                    ui.label(solidcraft_ui_text::tr(title));
+                }
+                // The buttons keep their ids with and without the title.
+                None => ui.skip_ahead_auto_ids(1),
+            }
+            add(ui)
+        })
+        .inner
+    })
+    .inner
+}
+
 /// Chain between and, while it is on, the other way round: two toggles in the shared segmented
 /// control, so they show their state like the rules beside them.
 fn chain_between_controls(ui: &mut egui::Ui, title: bool, segment_w: f32, on: &mut bool, alt: &mut bool) -> bool {
@@ -541,19 +555,14 @@ fn chain_between_controls(ui: &mut egui::Ui, title: bool, segment_w: f32, on: &m
     }
     let states = [*on, *alt];
     let mut picked = usize::MAX;
-    let changed = ui
-        .push_id("chain_between", |ui| {
-            if title {
-                ui.label(solidcraft_ui_text::tr("ui.chain_between"));
-            }
-            let w = (segment_w * segments.len() as f32).min(ui.available_width());
-            ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
-                ui.set_width(w);
-                ui_kit::segmented_icons(ui, &mut picked, &segments, states.get(..segments.len()).unwrap_or(&states))
-            })
-            .inner
+    let changed = titled(ui, "chain_between", title.then_some("ui.chain_between"), |ui| {
+        let w = (segment_w * segments.len() as f32).min(ui.available_width());
+        ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
+            ui.set_width(w);
+            ui_kit::segmented_icons(ui, &mut picked, &segments, states.get(..segments.len()).unwrap_or(&states))
         })
-        .inner;
+        .inner
+    });
     match (changed, picked) {
         (true, 0) => *on = !*on,
         (true, 1) => *alt = !*alt,
@@ -571,16 +580,18 @@ fn strip_width(groups: &[(f32, usize)], titles: bool, segment_w: f32) -> f32 {
     each + gaps + t.control_height
 }
 
-/// How the strip fits `room` on one row: whether titles show, and the width of one button.
+/// How the strip fits `room` on one row: whether titles show, and the width of one button. The
+/// buttons narrow before the titles go.
 fn strip_fit(groups: &[(f32, usize)], room: f32) -> (bool, f32) {
     let t = Tokens::get();
     let full = t.control_height * 1.5;
-    if strip_width(groups, true, full) <= room {
-        return (true, full);
-    }
     let buttons: usize = groups.iter().map(|(_, n)| n).sum();
-    let spare = (room - strip_width(groups, false, 0.0)) / buttons.max(1) as f32;
-    (false, spare.clamp(t.control_height, full))
+    let spare = |titles: bool| (room - strip_width(groups, titles, 0.0)) / buttons.max(1) as f32;
+    let titled = spare(true);
+    if titled >= t.control_height {
+        return (true, titled.min(full));
+    }
+    (false, spare(false).clamp(t.control_height, full))
 }
 
 /// The top of the card's band, below the ribbon, and the free span the Browser and the other
@@ -592,10 +603,15 @@ fn ribbon_band(app: &SolveApp, free: Rect) -> (f32, f32, f32) {
     let height = t.control_height + t.space_4 * 2.0;
     let band = egui::Rect::from_min_max(egui::pos2(free.left(), y), egui::pos2(free.right(), y + height));
     let own = app.shell.chain_rule_bar_rect;
+    // The dialog's column too, though it starts below the band: its body scrolls up under it.
+    let mid = free.center().x;
+    let dialog = app.viewport.dialog_rect.filter(|r| r.left() > mid || r.right() < mid);
     let covers: Vec<Rect> = crate::shell::covered_rects(app)
         .into_iter()
         .chain(app.shell.browser)
-        .filter(|r| r.is_positive() && Some(*r) != own && r.intersects(band))
+        .filter(|r| r.intersects(band))
+        .chain(dialog)
+        .filter(|r| r.is_positive() && Some(*r) != own)
         .collect();
     let (left, right) = room_between(free, &covers);
     (y, left, right)
@@ -813,6 +829,8 @@ mod tests {
         let groups = [(60.0, 6), (60.0, 5), (80.0, 1)];
         let full = t.control_height * 1.5;
         assert_eq!(strip_fit(&groups, 4000.0), (true, full));
+        let (titles, w) = strip_fit(&groups, strip_width(&groups, true, t.control_height + 1.0));
+        assert!(titles && (w - t.control_height - 1.0).abs() < 0.01, "{w}");
         let (titles, w) = strip_fit(&groups, strip_width(&groups, false, full));
         assert!(!titles && w == full, "{w}");
         let (titles, w) = strip_fit(&groups, 100.0);
