@@ -5,7 +5,7 @@ use solidcore::geom::vector3d::Point3;
 use solidcore::nurbs::b_spline_curve::BSplineCurve as KernelBspline;
 use solidcore::nurbs::b_spline_curve_n_lib::HelixSpec;
 
-use crate::geom::{BSplineCurve, CurveForm, KnotSpec, Logical, P3};
+use crate::geom::{BSplineCurve, CurveForm, KnotSpec, Logical, P3, cross, dot};
 use crate::read::R;
 use crate::wireframe::WireShape;
 
@@ -26,13 +26,13 @@ pub fn helix_wire_shape(origin: P3, axis: P3, x_ref: P3, radius: f64, height: f6
 }
 
 fn axis2_from(origin: P3, axis: P3, x_ref: P3) -> R<Axis2Placement> {
-    let z = norm(axis).ok_or("helix axis")?;
-    let x = norm(x_ref).ok_or("helix start direction")?;
+    let z = unit(axis).ok_or("helix axis")?;
+    let x = unit(x_ref).ok_or("helix start direction")?;
     let y = cross(z, x);
-    if y.iter().map(|c| c * c).sum::<f64>() <= 1e-24 {
+    if dot(y, y) <= 1e-24 {
         return Err("helix axis and start direction are parallel".into());
     }
-    let y = norm(y).ok_or("helix frame")?;
+    let y = unit(y).ok_or("helix frame")?;
     let mut frame = Axis2Placement::default();
     frame.set_canonical(point3(origin), vec3(x), vec3(y)).map_err(|_| String::from("helix frame"))?;
     Ok(frame)
@@ -65,15 +65,12 @@ fn vec3(v: P3) -> solidcore::geom::vector3d::Vec3 {
     solidcore::geom::vector3d::Vec3::new(v[0], v[1], v[2])
 }
 
-fn cross(a: P3, b: P3) -> P3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-fn norm(v: P3) -> Option<P3> {
-    let l2 = v.iter().map(|c| c * c).sum::<f64>();
+/// `v` at unit length; `None` for a vector too short to give a direction.
+fn unit(v: P3) -> Option<P3> {
+    let l2 = dot(v, v);
     if l2 <= 1e-30 {
         return None;
     }
     let l = l2.sqrt();
-    Some([v[0] / l, v[1] / l, v[2] / l])
+    Some(v.map(|c| c / l))
 }

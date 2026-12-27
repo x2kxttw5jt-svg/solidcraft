@@ -750,7 +750,14 @@ pub fn bodies_with_face_ids(bodies: Vec<ExportBody<'_>>, header: &Header) -> Res
 pub fn bodies_with_face_names(bodies: Vec<ExportBody<'_>>, header: &Header, face_name: impl Fn(usize, usize) -> String) -> Result<Exported> {
     let name =
         if header.file_name.is_empty() { "Part".to_string() } else { strip_suffix(strip_suffix(&header.file_name, ".step"), ".stp").to_string() };
-    let p = ExportProduct { part_number: header.part_number.clone(), revision: header.revision.clone(), name, bodies, wire_curves: Vec::new(), children: Vec::new() };
+    let p = ExportProduct {
+        part_number: header.part_number.clone(),
+        revision: header.revision.clone(),
+        name,
+        bodies,
+        wire_curves: Vec::new(),
+        children: Vec::new(),
+    };
     products_with_face_names(&[p], 0, header, |_, body, face| face_name(body, face))
 }
 
@@ -910,7 +917,14 @@ mod tests {
     fn a_body_the_root_does_not_reach_is_nothing_to_export() {
         let bx = solidcore_ops::make_box([0.0; 3], [1.0, 2.0, 3.0]).unwrap();
         let (record, _) = bx.to_record().unwrap();
-        let root = ExportProduct { part_number: String::new(), revision: String::new(), name: "Root".into(), bodies: vec![], wire_curves: Vec::new(), children: vec![] };
+        let root = ExportProduct {
+            part_number: String::new(),
+            revision: String::new(),
+            name: "Root".into(),
+            bodies: vec![],
+            wire_curves: Vec::new(),
+            children: vec![],
+        };
         let stray = ExportProduct {
             part_number: String::new(),
             revision: String::new(),
@@ -1287,6 +1301,7 @@ mod tests {
                     revision: String::new(),
                     name: format!("X{i}"),
                     bodies: if i == 30 { vec![body("B", &record)] } else { vec![] },
+                    wire_curves: Vec::new(),
                     children,
                 });
             }

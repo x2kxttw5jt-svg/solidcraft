@@ -5,6 +5,12 @@
     "ui.extrude_along_clear": "استخدم عمودي المقطع",
     "ui.extrude_along_kept": "يتبع هذا البثق متجه اتجاه. اختر حافة أو محوراً لاستبداله، أو استخدم عمودي المقطع."
   },
+  "de": {
+    "ui.extrude_along": "Entlang",
+    "ui.extrude_along_tip": "Entlang einer geraden Kante, einer Achse oder der Achse einer runden Fläche extrudieren. Leer lassen, um die Profilnormale zu verwenden. Der Abstand wird entlang dieser Richtung gemessen.",
+    "ui.extrude_along_clear": "Profilnormale verwenden",
+    "ui.extrude_along_kept": "Diese Extrusion folgt einem Richtungsvektor. Wählen Sie eine Kante oder Achse, um ihn zu ersetzen, oder verwenden Sie die Profilnormale."
+  },
   "en": {
     "ui.extrude_along": "Along",
     "ui.extrude_along_tip": "Extrude along a straight edge, an axis, or the axis of a round face. Leave this empty to use the profile normal. The distance is measured along this direction.",
@@ -22,6 +28,12 @@
     "ui.extrude_along_tip": "直線エッジ、軸、または円形面の軸に沿って押し出します。空のままにするとプロファイルの法線を使います。距離はこの方向に沿って測定されます。",
     "ui.extrude_along_clear": "プロファイルの法線を使用",
     "ui.extrude_along_kept": "この押し出しは方向ベクトルに従います。置き換えるにはエッジか軸を選択するか、プロファイルの法線を使ってください。"
+  },
+  "ko": {
+    "ui.extrude_along": "방향",
+    "ui.extrude_along_tip": "직선 모서리, 축 또는 원형 면의 축을 따라 돌출합니다. 비워 두면 프로파일 법선을 사용합니다. 거리는 이 방향을 따라 측정됩니다.",
+    "ui.extrude_along_clear": "프로파일 법선 사용",
+    "ui.extrude_along_kept": "이 돌출은 방향 벡터를 따릅니다. 모서리나 축을 선택해 바꾸거나 프로파일 법선을 사용하세요."
   },
   "vi": {
     "ui.extrude_along": "Dọc theo",

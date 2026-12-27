@@ -20,6 +20,23 @@
     "prefs.model_curve_colour_theme": "السمة",
     "prefs.model_curve_colour_custom": "مخصص"
   },
+  "de": {
+    "feature_name.Arc": "Bogen {number}",
+    "feature_name.Helix": "Helix {number}",
+    "feature_name.Line": "Linie {number}",
+    "feature_name.Spline": "Spline {number}",
+    "help.curve.arc": "Setzt im Modell einen Kreisbogen durch drei Punkte. Als Pfad einer Pfadaustragung, Leitkurve einer Erhebung oder Führung verwendbar, ohne eine Skizze zu beginnen.",
+    "help.curve.line": "Setzt im Modell eine gerade Linie zwischen zwei Punkte. Als Pfad einer Pfadaustragung, Leitkurve einer Erhebung oder Führung verwendbar, ohne eine Skizze zu beginnen.",
+    "help.curve.spline": "Setzt im Modell eine Kurve durch Punkte, die nicht in einer Ebene liegen muss. Als Pfad einer Pfadaustragung, Leitkurve einer Erhebung oder Führung verwendbar, ohne eine Skizze zu beginnen.",
+    "help.curve.helix": "Setzt im Modell eine Schraubenlinie um eine Achse. Als Pfad einer Pfadaustragung oder Führung verwendbar. Der STEP-Export schreibt einen B-Spline, der innerhalb der Helix-Anpassungstoleranz des Designs angenähert ist.",
+    "dialog.model_curve_point_tip": "Ein Punkt, der X, Y und Z ausfüllt: in den leeren Raum auf der Arbeitsebene klicken, Koordinaten hier eingeben oder einen Eckpunkt, eine Kante oder eine Fläche des Modells, einen Skizzenpunkt oder den Ursprung anklicken.",
+    "cmd.curve.set_color": "Kurvenfarbe",
+    "help.curve.set_color": "Legt die Anzeigefarbe einer oder mehrerer Modellkurven fest. Ohne Farbe oder mit null wird der Standard aus den Einstellungen verwendet.",
+    "prefs.model_curve_colour": "Farbe der Modellkurven",
+    "prefs.model_curve_colour_note": "Neue Modellkurven und Kurven ohne eigene Farbe verwenden diese Farbe oder, wenn Thema gewählt ist, die Konstruktionsfarbe des Themas.",
+    "prefs.model_curve_colour_theme": "Thema",
+    "prefs.model_curve_colour_custom": "Benutzerdefiniert"
+  },
   "en": {
     "cmd.curve.arc": "3D Arc",
     "cmd.curve.line": "3D Line",
@@ -88,6 +105,23 @@
     "prefs.model_curve_colour_note": "新しいモデル曲線と独自の色がない曲線はこの色を使います。テーマを選ぶとテーマの補助線の色を使います。",
     "prefs.model_curve_colour_theme": "テーマ",
     "prefs.model_curve_colour_custom": "カスタム"
+  },
+  "ko": {
+    "feature_name.Arc": "호 {number}",
+    "feature_name.Helix": "나선 {number}",
+    "feature_name.Line": "선 {number}",
+    "feature_name.Spline": "스플라인 {number}",
+    "help.curve.arc": "모델에 세 점을 지나는 원호를 배치합니다. 스케치를 시작하지 않고도 스윕 경로, 로프트 레일 또는 가이드로 사용할 수 있습니다.",
+    "help.curve.line": "모델의 두 점 사이에 직선을 배치합니다. 스케치를 시작하지 않고도 스윕 경로, 로프트 레일 또는 가이드로 사용할 수 있습니다.",
+    "help.curve.spline": "모델의 점들을 지나는 곡선을 배치합니다. 한 평면에 묶이지 않습니다. 스케치를 시작하지 않고도 스윕 경로, 로프트 레일 또는 가이드로 사용할 수 있습니다.",
+    "help.curve.helix": "모델에 축을 도는 나선 곡선을 배치합니다. 스윕 경로나 가이드로 사용할 수 있습니다. STEP 내보내기는 디자인의 나선 맞춤 공차 안에서 근사한 B-스플라인을 기록합니다.",
+    "dialog.model_curve_point_tip": "X, Y, Z를 채울 점입니다. 작업 평면의 빈 곳을 클릭하거나, 여기에 좌표를 입력하거나, 모델의 꼭짓점, 모서리, 면, 스케치 점 또는 원점을 클릭하세요.",
+    "cmd.curve.set_color": "곡선 색상",
+    "help.curve.set_color": "하나 이상의 모델 곡선의 표시 색상을 설정합니다. 색상을 생략하거나 null로 지정하면 설정의 기본값을 사용합니다.",
+    "prefs.model_curve_colour": "모델 곡선 색상",
+    "prefs.model_curve_colour_note": "새 모델 곡선과 자체 색상이 없는 곡선은 이 색상을 사용합니다. 테마를 선택하면 테마의 구성 색상을 사용합니다.",
+    "prefs.model_curve_colour_theme": "테마",
+    "prefs.model_curve_colour_custom": "사용자 지정"
   },
   "vi": {
     "cmd.curve.arc": "Cung 3D",

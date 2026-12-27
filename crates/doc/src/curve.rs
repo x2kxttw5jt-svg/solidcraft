@@ -217,7 +217,7 @@ impl CurveShape {
                 let o = p(Vec3::ZERO)?;
                 let [ex, ey, ez] = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| p(v).map(|q| q - o));
                 let (ex, ey, ez) = (ex?, ey?, ez?);
-                let vector = |v: Vec3| ex * v.x + ey * v.y + ez * v.z;
+                let vector = |v: Vec3| cad_geom::vec_geom::combine([ex, ey, ez], v);
                 let point = |q: Vec3| o + vector(q);
                 let pieces = pieces
                     .iter()

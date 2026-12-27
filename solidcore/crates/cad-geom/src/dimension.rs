@@ -1,6 +1,9 @@
 //! Where a dimension drawn over the model puts its marks: the line in the model, and its handle
 //! and grips on the screen. Points in the model are `[x, y, z]`; points on the screen `[x, y]`.
 
+use cad_values::Vec3;
+
+use crate::vec_geom::Vec3Geom;
 use crate::vector::{EFF_ZERO_SQ, dot, non_negative_sqrt, scaled, sub, unit};
 
 /// The unit direction from `inner` out to `outer`, across the plane whose normal is `normal`
@@ -49,6 +52,38 @@ pub fn behind(tip: [f64; 2], toward: [f64; 2], back: f64) -> [f64; 2] {
     [tip[0] - toward[0] * back, tip[1] - toward[1] * back]
 }
 
+/// The point of the screen segment `a` to `b` nearest `p`: how far along it (0 to 1; 0 for a
+/// segment of no length) and its distance from `p`.
+#[must_use]
+pub fn nearest_on_screen_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
+    let ab = [b[0] - a[0], b[1] - a[1]];
+    let len_sq = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if len_sq > 0.0 {
+        (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / len_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (t, screen_distance([a[0] + ab[0] * t, a[1] + ab[1] * t], p))
+}
+
+/// The barbs' far ends of an arrow whose tip is `tip`, pointing along `leaving`: four, square to
+/// each other so the arrow reads from any side, `size` behind the tip and 0.4 of `size` out from
+/// the shaft. `None` when `leaving` has no direction.
+#[must_use]
+pub fn arrow_barbs(tip: Vec3, leaving: Vec3, size: f64) -> Option<[Vec3; 4]> {
+    let along = leaving.normalized()?;
+    let helper = if along.z.abs() < 0.9 {
+        Vec3::Z
+    } else {
+        Vec3::X
+    };
+    let side = along.cross(helper).normalized()?;
+    let other = along.cross(along.cross(helper)).normalized()?;
+    let base = tip - along * size;
+    let spread = size * 0.4;
+    Some([side, side * -1.0, other, other * -1.0].map(|barb| base + barb * spread))
+}
+
 /// Of `points`, the one nearest `at` within `radius`, by its place in the list.
 #[must_use]
 pub fn nearest_within(
@@ -78,6 +113,35 @@ mod tests {
             None,
             "straight up: no way across"
         );
+    }
+
+    #[test]
+    fn a_screen_segment_gives_its_nearest_point() {
+        assert_eq!(
+            nearest_on_screen_segment([3.0, 4.0], [0.0, 0.0], [10.0, 0.0]),
+            (0.3, 4.0)
+        );
+        assert_eq!(
+            nearest_on_screen_segment([-3.0, 4.0], [0.0, 0.0], [10.0, 0.0]),
+            (0.0, 5.0)
+        );
+        assert_eq!(
+            nearest_on_screen_segment([3.0, 4.0], [0.0, 0.0], [0.0, 0.0]),
+            (0.0, 5.0)
+        );
+    }
+
+    #[test]
+    fn an_arrow_has_four_barbs_behind_its_tip() {
+        let barbs = arrow_barbs(Vec3::ZERO, Vec3::new(0.0, 0.0, 2.0), 10.0);
+        let barbs = barbs.unwrap_or([Vec3::ZERO; 4]);
+        for b in barbs {
+            assert!(
+                (b.z + 10.0).abs() < 1e-12 && (b.x.abs() + b.y.abs() - 4.0).abs() < 1e-12,
+                "{b:?}"
+            );
+        }
+        assert_eq!(arrow_barbs(Vec3::ZERO, Vec3::ZERO, 10.0), None);
     }
 
     #[test]

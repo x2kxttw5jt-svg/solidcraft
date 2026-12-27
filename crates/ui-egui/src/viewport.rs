@@ -6177,16 +6177,13 @@ fn preview_points(app: &SolveApp) -> &[Vec3] {
 /// line's nearest point on screen).
 pub(crate) fn model_curve_line_at(app: &SolveApp, proj: &Proj, name: &str, pos: Pos2) -> Option<(Vec<Vec3>, Vec3)> {
     let (_, _, pts, ..) = model_curve_polylines(app).into_iter().find(|(_, n, ..)| n == name)?;
-    let mut best: Option<(f32, Vec3)> = None;
+    let mut best: Option<(f64, Vec3)> = None;
     for span in pts.windows(2) {
         let (Some(a), Some(b)) = (span.first().copied(), span.get(1).copied()) else { continue };
         let (Some(sa), Some(sb)) = (proj.to_screen(a), proj.to_screen(b)) else { continue };
-        let ab = sb - sa;
-        let l2 = ab.length_sq();
-        let t = if l2 > 0.0 { ((pos - sa).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
-        let d = (sa + ab * t).distance(pos);
+        let (t, d) = cad_geom::dimension::nearest_on_screen_segment(screen_xy(pos), screen_xy(sa), screen_xy(sb));
         if best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, a.lerp(b, f64::from(t))));
+            best = Some((d, a.lerp(b, t)));
         }
     }
     best.map(|(_, p)| (pts, p))
@@ -7485,7 +7482,8 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         solidcraft_engine::view::construction_frames(shown_session.get()).into_iter().filter(|f| app.session.construction_visible(&f.1))
     {
         let Some(so) = proj.to_screen(o) else { continue };
-        let dd = [x, y, z].into_iter().filter_map(|d| proj.to_screen(o + d * triad)).map(|e| seg_dist(pos, so, e)).fold(so.distance(pos), f32::min);
+        let dd =
+            [x, y, z].into_iter().filter_map(|d| proj.to_screen(o + d * triad)).map(|e| seg_dist(pos, so, e)).fold(pixel_distance(so, pos), f32::min);
         if dd < 6.0 && best.wants((dd, prefer_free)) {
             best.offer((dd, prefer_free), Hit::Plane { name, point: o, feature: Some(id) });
         }
@@ -11608,7 +11606,9 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 let sel_edge = feedback.color(c4(t.sel_edge));
                 for ss in st.sketches.iter().filter(|ss| sketch.is_none_or(|k| ss.feature == k)) {
                     if let Some(w) = ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i)) {
-                        for (a, b) in wire_highlight(w, crate::prefs::grid_ladder(&app.preferences, &app.session.doc.units).grid_step(app.cam.half_height()).0) {
+                        for (a, b) in
+                            wire_highlight(w, crate::prefs::grid_ladder(&app.preferences, &app.session.doc.units).grid_step(app.cam.half_height()).0)
+                        {
                             feedback.line(a.to_f32(), b.to_f32(), sel_edge, 3.5, true);
                         }
                     }
@@ -11637,7 +11637,9 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 } else if let Some(w) = st.sketch(*sketch).and_then(|ss| ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i)))
                     && w.ink_diameter.is_none()
                 {
-                    for (a, b) in wire_highlight(w, crate::prefs::grid_ladder(&app.preferences, &app.session.doc.units).grid_step(app.cam.half_height()).0) {
+                    for (a, b) in
+                        wire_highlight(w, crate::prefs::grid_ladder(&app.preferences, &app.session.doc.units).grid_step(app.cam.half_height()).0)
+                    {
                         feedback.line(a.to_f32(), b.to_f32(), sel_edge, 3.5, true);
                     }
                 }
@@ -12219,6 +12221,16 @@ pub(crate) fn local_ray(place: &solidcraft_engine::doc::Mat, o: Vec3, d: Vec3) -
     }
     let back = solidcraft_engine::doc::mat_inverse(place)?;
     Some((solidcraft_engine::doc::apply_point(&back, o), solidcraft_engine::doc::apply_vector(&back, d)))
+}
+
+/// A screen point as plain numbers.
+pub(crate) fn screen_xy(p: Pos2) -> [f64; 2] {
+    [f64::from(p.x), f64::from(p.y)]
+}
+
+/// The distance between two screen points, in points.
+pub(crate) fn pixel_distance(a: Pos2, b: Pos2) -> f32 {
+    cad_geom::dimension::screen_distance(screen_xy(a), screen_xy(b)) as f32
 }
 
 pub(crate) fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {

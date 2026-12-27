@@ -688,9 +688,9 @@ pub(super) fn plane_named(s: &Session, name: &str, feature: Option<u64>) -> Opti
         _ => crate::view::construction_planes(s)
             .into_iter()
             .find(|(f, n, _)| feature.map_or(n == name, |id| *f == id))
-            .map(|(_, _, p)| (p.origin, p.x.cross(p.y)))
+            .map(|(_, _, p)| (p.origin, p.normal()))
             // A placement's or a coordinate system's plane, by its datum key (`cs:17/XY`).
-            .or_else(|| feature.is_none().then(|| s.origin_plane(name)).flatten().map(|p| (p.origin, p.x.cross(p.y)))),
+            .or_else(|| feature.is_none().then(|| s.origin_plane(name)).flatten().map(|p| (p.origin, p.normal()))),
     }
 }
 

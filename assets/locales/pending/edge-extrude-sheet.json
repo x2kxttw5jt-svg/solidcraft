@@ -14,6 +14,9 @@
   "ja": {
     "eval.edge_extrude_sheet": "エッジチェーンをシートボディとして押し出しました（側壁のみ、キャップなし）。"
   },
+  "ko": {
+    "eval.edge_extrude_sheet": "모서리 체인을 시트 바디로 돌출했습니다(측벽만 있고 마감면은 없음)."
+  },
   "lv": {
     "eval.edge_extrude_sheet": "Malas ķēde tika ekstrudēta kā loksnes ķermenis (tikai sānu sienas, bez vāciņiem)."
   },

@@ -1004,27 +1004,7 @@ pub(crate) fn point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
             if best.is_none() {
                 for b in ctx.st.bodies.iter().filter(|b| b.body.is_mesh()) {
                     let reach = (b.body.size() * 1e-3).max(1e-3);
-                    let m = b.mesh();
-                    for (i, points) in m.edges.iter().enumerate() {
-                        if m.seams.get(i).copied().unwrap_or(false) {
-                            continue;
-                        }
-                        for &p in points {
-                            let d = p.dist(*at);
-                            if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                                best = Some((d, p));
-                            }
-                        }
-                    }
-                    for tri in &m.triangles {
-                        for &vi in tri {
-                            let Some(p) = m.positions.get(vi as usize).copied() else { continue };
-                            let d = p.dist(*at);
-                            if d <= reach && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                                best = Some((d, p));
-                            }
-                        }
-                    }
+                    best = cad_geom::mesh_vertex::nearest_vertex(&b.mesh(), *at, reach, best);
                 }
             }
             best.map(|(_, v)| v).ok_or_else(|| bad("there is no vertex"))
@@ -1807,15 +1787,8 @@ fn model_curve_helix_ends(ctx: &Ctx, feature: u64) -> Option<Result<[(Vec3, Vec3
         Err(e) => return Some(Err(e)),
     };
     let crate::curve::CurveShape::Helix { geom } = shape else { return None };
-    let wind = if geom.clockwise { -1.0 } else { 1.0 };
-    let turn = wind * std::f64::consts::TAU * geom.turns;
-    let y_ref = geom.axis.cross(geom.x_ref);
-    let at = |t: f64| -> Result<(Vec3, Vec3)> {
-        let theta = turn * t;
-        let (s, c) = theta.det_sin_cos();
-        let d = (geom.x_ref * -s + y_ref * c) * (geom.radius * turn) + geom.axis * geom.height;
-        Ok((geom.point_at(t), d.normalized().ok_or_else(|| bad("the curve has no length"))?))
-    };
+    let helix = geom.space();
+    let at = |t: f64| -> Result<(Vec3, Vec3)> { Ok((helix.point_at(t), helix.tangent_at(t).ok_or_else(|| bad("the curve has no length"))?)) };
     Some(at(0.0).and_then(|start| Ok([start, at(1.0)?])))
 }
 
@@ -1826,12 +1799,8 @@ fn arc_at(arc: &solidcraft_sketch::WireArc, t: f64) -> Result<(Vec3, Vec3)> {
     if !(0.0..=1.0).contains(&t) {
         return Err(bad("a position along a curve runs from 0 to 1"));
     }
-    let a = solidcraft_sketch::arc_sweep(arc) * t;
-    let u = arc.start - arc.center;
-    let e = arc.normal.cross(u);
-    let p = if t == 1.0 { arc.end } else { arc.center + u * a.det_cos() + e * a.det_sin() };
-    let d = (e * a.det_cos() - u * a.det_sin()).normalized().ok_or_else(|| bad("the curve has no length"))?;
-    Ok((p, d))
+    cad_geom::space_arc::point_and_tangent(arc.center, arc.normal, arc.start, arc.end, solidcraft_sketch::arc_sweep(arc), t)
+        .ok_or_else(|| bad("the curve has no length"))
 }
 
 /// The point of the edge, sketch curve or model curve `of` under a pick at `near`, and how

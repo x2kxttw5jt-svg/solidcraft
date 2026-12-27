@@ -37,6 +37,11 @@
     "ui.curve_color": "曲線の色",
     "ui.edit_curve": "曲線を編集"
   },
+  "ko": {
+    "ui.curve_arc_pick_end": "곡선을 이어 그리려면 곡선의 끝을 클릭하세요",
+    "ui.curve_color": "곡선 색상",
+    "ui.edit_curve": "곡선 편집"
+  },
   "vi": {
     "ui.curve_arc_pick_end": "Nhấp vào đầu mút của một đường cong để nối tiếp nó",
     "ui.curve_color": "Màu đường cong",

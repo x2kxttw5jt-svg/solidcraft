@@ -115,6 +115,28 @@ impl Vec2Geom for Vec2 {
 /// [`Vec3Geom::unitized`], and how far from 1 a squared length may be and still be a unit's.
 pub const UNIT_ZERO_SQ: f64 = 1.0e-24;
 
+/// The angle in radians, 0 to pi, one unit direction turns through to the other: the arc cosine
+/// of their dot product, held within -1 and 1.
+#[must_use]
+pub fn turn_angle(from: Vec3, to: Vec3) -> f64 {
+    det::acos(from.dot(to).clamp(-1.0, 1.0))
+}
+
+/// `v` divided by its length (`sqrt(x² + y² + z²)`), or `None` unless that length is above
+/// `min_len`.
+#[must_use]
+pub fn direction_above(v: Vec3, min_len: f64) -> Option<Vec3> {
+    let l = v.len();
+    (l > min_len).then(|| v / l)
+}
+
+/// The vector with components `v` along the axes `[x, y, z]`: where the linear map that takes the
+/// unit axes to them takes `v`.
+#[must_use]
+pub fn combine([x, y, z]: [Vec3; 3], v: Vec3) -> Vec3 {
+    x * v.x + y * v.y + z * v.z
+}
+
 /// The geometry of a 3D vector or point.
 // `len` is the vector's length, not a count.
 #[allow(clippy::len_without_is_empty)]

@@ -139,12 +139,7 @@ pub(crate) fn meeting<'a>(sa: Side<'a>, sb: Side<'a>, names: [&str; 2]) -> crate
             Side::Curve { pts, .. } => bounds_of(pts).ok_or_else(|| lost(name))?,
             Side::Plane(_) => return Err(crate::DocError::Invalid("two planes meet in an endless line: pick a face or body on one side".into())),
         };
-        let n = p.normal().normalized().ok_or_else(|| lost(name))?;
-        let corners = (0..8)
-            .map(|i| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z }));
-        let reach = corners.map(|c| (c - p.origin).len()).fold(0.0, f64::max) * 1.05 + 1e-3;
-        let square = Plane { origin: p.origin, x: p.x, y: n };
-        let (s0, s1) = (Vec2::new(-reach, 0.0), Vec2::new(reach, 0.0));
+        let (square, s0, s1) = cad_geom::plane_geom::line_across_box(&p, lo, hi).ok_or_else(|| lost(name))?;
         Ok(Side::Curve { plane: square, segs: vec![Seg2::Line { a: s0, b: s1 }], pts: vec![square.to_world(s0), square.to_world(s1)] })
     };
     let sa = flat(sa, &sb, a)?;

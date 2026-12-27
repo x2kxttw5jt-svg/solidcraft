@@ -7,6 +7,14 @@
     "prefs.model_curve_line_style_note": "نوع الخط لمنحنيات النموذج الجديدة وللمنحنيات التي لا تملك تجاوزاً خاصاً بها.",
     "prefs.model_curve_stroke_weight": "السُمك الافتراضي لمنحنيات النموذج"
   },
+  "de": {
+    "appearance.curve_line_type": "Linientyp",
+    "appearance.curve_weight": "Stärke",
+    "appearance.curve_weight_px": "Breite (px)",
+    "prefs.model_curve_line_style": "Standard-Linientyp für Modellkurven",
+    "prefs.model_curve_line_style_note": "Linientyp für neue Modellkurven und für Kurven ohne eigene Einstellung.",
+    "prefs.model_curve_stroke_weight": "Standard-Linienstärke für Modellkurven"
+  },
   "en": {
     "appearance.curve_applied": "Curve look applied",
     "appearance.curve_arrow": "Arrow",
@@ -50,6 +58,14 @@
     "prefs.model_curve_line_style": "モデル曲線の既定の線種",
     "prefs.model_curve_line_style_note": "新しいモデル曲線と、独自の設定がない曲線の線種です。",
     "prefs.model_curve_stroke_weight": "モデル曲線の既定の太さ"
+  },
+  "ko": {
+    "appearance.curve_line_type": "선 유형",
+    "appearance.curve_weight": "굵기",
+    "appearance.curve_weight_px": "너비(px)",
+    "prefs.model_curve_line_style": "모델 곡선 기본 선 유형",
+    "prefs.model_curve_line_style_note": "새 모델 곡선과 개별 설정이 없는 곡선에 적용할 선 유형입니다.",
+    "prefs.model_curve_stroke_weight": "모델 곡선 기본 굵기"
   },
   "vi": {
     "appearance.curve_line_type": "Kiểu nét",

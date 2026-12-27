@@ -568,10 +568,8 @@ fn frames(app: &SolveApp) -> Vec<(String, Vec3, [Vec3; 3])> {
         .iter()
         .filter_map(|c| match &c.geom {
             ConstructGeom::Frame { origin, x, y } => {
-                let x = x.normalized()?;
-                let z = x.cross(*y).normalized()?;
-                let y = z.cross(x);
-                Some((c.name.to_string(), *origin, [x, y, z]))
+                let axes = cad_geom::frame::frame((*x).into(), (*y).into())?.map(Vec3::from);
+                Some((c.name.to_string(), *origin, axes))
             }
             _ => None,
         })
@@ -580,17 +578,14 @@ fn frames(app: &SolveApp) -> Vec<(String, Vec3, [Vec3; 3])> {
 
 fn to_frame(frame: Option<&(String, Vec3, [Vec3; 3])>, p: Vec3) -> Vec3 {
     match frame {
-        Some((_, o, [x, y, z])) => {
-            let d = p - *o;
-            Vec3::new(d.dot(*x), d.dot(*y), d.dot(*z))
-        }
+        Some((_, o, axes)) => cad_geom::frame::point_to_frame(*o, *axes, p),
         None => p,
     }
 }
 
 fn from_frame(frame: Option<&(String, Vec3, [Vec3; 3])>, p: Vec3) -> Vec3 {
     match frame {
-        Some((_, o, [x, y, z])) => *o + *x * p.x + *y * p.y + *z * p.z,
+        Some((_, o, axes)) => *o + cad_geom::vec_geom::combine(*axes, p),
         None => p,
     }
 }
@@ -1073,7 +1068,7 @@ pub(crate) fn track_hover(app: &mut SolveApp, proj: &Proj, pos: Option<Pos2>, hi
     let slot = active_slot(d);
     let key: HoverKey = (pos, app.session.revision, sel.cloned(), slot.map_or(0, |s| s.mode), slot.is_some_and(|s| s.adding || s.first.is_some()));
     if let Some((was, revision, picked, mode, adding)) = &app.viewport.curve_tag_key
-        && was.distance(pos) < 2.0
+        && crate::viewport::pixel_distance(*was, pos) < 2.0
         && (*revision, picked.as_ref(), *mode, *adding) == (key.1, key.2.as_ref(), key.3, key.4)
     {
         return;
@@ -1154,7 +1149,7 @@ fn paint_tag(app: &SolveApp, painter: &egui::Painter, proj: &Proj, tag: &Tag, li
     let icon = t.font_small + t.space_4;
     let pad = t.space_4;
     let width = line.size().x.max(coords.as_ref().map_or(0.0, |g| g.size().x));
-    let height = line.size().y + coords.as_ref().map_or(0.0, |g| g.size().y + t.space_2);
+    let height = line.rect.height() + coords.as_ref().map_or(0.0, |g| g.rect.height() + t.space_2);
     let size = egui::vec2(pad * 3.0 + icon + width, pad * 2.0 + height.max(icon));
     let rect = egui::Rect::from_min_size(c + egui::vec2(t.space_12, -t.space_12 - size.y), size);
     let stroke = if lit { egui::Stroke::new(1.5, t.accent) } else { egui::Stroke::new(1.0, t.border) };
@@ -1162,7 +1157,7 @@ fn paint_tag(app: &SolveApp, painter: &egui::Painter, proj: &Proj, tag: &Tag, li
     let icon_rect = egui::Rect::from_min_size(rect.min + egui::vec2(pad, pad), egui::vec2(icon, icon));
     crate::ui_kit::icons::paint_icon(painter, icon_rect, icon_of(tag.kind), 1.0);
     let text_at = egui::pos2(icon_rect.right() + pad, rect.top() + pad);
-    let below = text_at.y + line.size().y + t.space_2;
+    let below = egui::Rect::from_min_size(text_at, line.size()).bottom() + t.space_2;
     painter.galley(text_at, line, t.text);
     if let Some(coords) = coords {
         painter.galley(egui::pos2(text_at.x, below), coords, t.text_dim);
