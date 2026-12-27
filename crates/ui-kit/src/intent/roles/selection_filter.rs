@@ -44,6 +44,7 @@ fn ribbon(module: &Described) -> Vec<Item> {
                 item.label = resolve(long);
             }
             item.muted = action.checked == Some(false);
+            item.active = true;
             item
         } else if key == "lasso" {
             row(module, node, action, "selection_lasso")
@@ -95,6 +96,7 @@ fn navigation(module: &Described) -> Vec<Item> {
             let mut item = row(module, node, action, key).alias(&format!("nav:{key}"));
             item.indent = usize::from(matches!(filter, "sketch_curves" | "sketch_points"));
             item.muted = action.checked == Some(false);
+            item.active = true;
             filters.push(item);
         } else if let Some(shape) = key.strip_prefix("shape:") {
             let id = if shape == "rectangle" { "shape:0" } else { "shape:1" };

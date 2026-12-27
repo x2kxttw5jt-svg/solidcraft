@@ -1,6 +1,6 @@
 //! Curve rule and face rule pickers over the viewport while a chaining command is active.
 use crate::{SolveApp, dialogs::Kind, selection::ChainRuleCaps, ui_kit};
-use egui::{Align2, Pos2, Rect};
+use egui::{Align2, Rect};
 use serde_json::{Map, Value, json};
 use solidcraft_theme::Tokens;
 use ui_kit::{BackingTooltipExt as _, Container};
@@ -246,7 +246,7 @@ fn rerun_chains(d: &mut crate::dialogs::Dialog, session: &solidcraft_engine::Ses
     d.sync_chain_pick_highlight(session);
 }
 
-/// The tolerance fields the lit rules use, each a title over its field: Angle in degrees and
+/// The tolerance fields the lit rules use, each a title beside its field: Angle in degrees and
 /// Gap in the design's units (0, off). True when one changed.
 fn tolerance_controls(
     ui: &mut egui::Ui,
@@ -261,13 +261,10 @@ fn tolerance_controls(
     let mut changed = false;
     let field = |ui: &mut egui::Ui, salt: &str, title: &str, tip: &str, add: &mut dyn FnMut(&mut egui::Ui) -> egui::Response| {
         ui.push_id(salt, |ui| {
-            ui.vertical(|ui| {
-                ui.label(solidcraft_ui_text::tr(title));
-                ui.allocate_ui(egui::vec2(field_w, t.control_height), |ui| {
-                    ui.set_width(field_w);
-                    add(ui).backing_on_hover_text(solidcraft_ui_text::tr(tip)).changed()
-                })
-                .inner
+            ui.label(solidcraft_ui_text::tr(title));
+            ui.allocate_ui(egui::vec2(field_w, t.control_height), |ui| {
+                ui.set_width(field_w);
+                add(ui).backing_on_hover_text(solidcraft_ui_text::tr(tip)).changed()
             })
             .inner
         })
@@ -314,7 +311,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         return;
     }
     let t = Tokens::get();
-    let anchor = ribbon_anchor(app, content);
     let free = content;
     let ctx = ui.ctx().clone();
     let (input, mut curve_segment, mut face_segment, mut chain_between_on, mut chain_between_alt, status_hint) = {
@@ -341,8 +337,9 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let units = app.session.doc.units.clone();
     let decimals = app.preferences.length_decimals;
     // The card keeps to the room beside the Browser: the fields fold in only where they fit.
-    let (_, room_left, room_right) = ribbon_band(app, content);
-    let room = room_right - room_left - t.space_4 * 2.0;
+    let (y, room_left, room_right) = ribbon_band(app, content);
+    // Less the card's margins and outline.
+    let room = room_right - room_left - t.space_4 * 2.0 - 2.0;
     let scenario_curve = "chain:curve-intent";
     let scenario_face = "chain:face-intent";
     if app.dialog.is_none() {
@@ -357,9 +354,23 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         .collect();
     let face_segments: Vec<ui_kit::IconSegment> =
         FACE_SEGMENTS.iter().map(|(key, icon, tip)| ui_kit::IconSegment { key, icon, tip: solidcraft_ui_text::tr(*tip).to_string() }).collect();
-    // Each rule's buttons are as wide as their icons need, not the whole bar, so the curve and
-    // face rules sit side by side inside the window.
-    let segment_w = t.control_height * 1.5;
+    // One row: titles beside their buttons where the room allows, else the buttons alone (their
+    // tooltips name them), narrowed if even those do not fit.
+    let groups = [
+        (caps.curve, "ui.curve_rule_title", curve_segments.len()),
+        (caps.face, "ui.face_rule_title", face_segments.len()),
+        (true, "ui.chain_between", if chain_between_on { 2 } else { 1 }),
+    ];
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let groups: Vec<(f32, usize)> = groups
+        .iter()
+        .filter(|(shown, ..)| *shown)
+        .map(|(_, title, count)| (ui.painter().layout_no_wrap(solidcraft_ui_text::tr(*title).to_string(), font.clone(), t.text).size().x, *count))
+        .collect();
+    let (titles, segment_w) = strip_fit(&groups, room);
+    // Centred in the room; where it is wider than the room it still starts beside the Browser.
+    let half = strip_width(&groups, titles, segment_w) / 2.0 + t.space_4 + 1.0;
+    let anchor = egui::pos2(((room_left + room_right) / 2.0).max(room_left + half), y);
     let (mut curve_changed, mut curve_rect) = (false, None);
     let (mut face_changed, mut face_rect) = (false, None);
     let mut chain_between_changed = false;
@@ -371,44 +382,41 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             // Each rule in its own id scope: two `vertical`s of one parent share an id in egui,
             // so their segments would share widget ids and the second would take the clicks.
             let group = |ui: &mut egui::Ui, salt: &str, title: &str, selected: &mut usize, segments: &[ui_kit::IconSegment]| {
-                ui.push_id(salt, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(solidcraft_ui_text::tr(title));
-                        let w = (segment_w * segments.len() as f32).min(ui.available_width());
-                        let bar = ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
-                            ui.set_width(w);
-                            ui_kit::segmented_icons(ui, selected, segments, &[])
-                        });
-                        (bar.inner, bar.response.rect)
-                    })
-                    .inner
+                titled(ui, salt, titles.then_some(title), |ui| {
+                    let w = (segment_w * segments.len() as f32).min(ui.available_width());
+                    let bar = ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
+                        ui.set_width(w);
+                        ui_kit::segmented_icons(ui, selected, segments, &[])
+                    });
+                    (bar.inner, bar.response.rect)
                 })
-                .inner
             };
             // One row: the rules, then Chain between, so the card is only as wide and tall as
             // its controls and never a band across the view.
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = t.space_2;
                 if caps.curve {
                     let (changed, rect) = group(ui, "curve_rule", "ui.curve_rule_title", &mut curve_segment, &curve_segments);
                     (curve_changed, curve_rect) = (changed, Some(rect));
                 }
                 if caps.face {
                     if caps.curve {
-                        ui.add_space(t.space_4);
+                        ui.add_space(t.space_8);
                     }
                     let (changed, rect) = group(ui, "face_rule", "ui.face_rule_title", &mut face_segment, &face_segments);
                     (face_changed, face_rect) = (changed, Some(rect));
                 }
-                ui.add_space(t.space_4);
-                chain_between_changed = chain_between_controls(ui, segment_w, &mut chain_between_on, &mut chain_between_alt, status_hint);
+                ui.add_space(t.space_8);
+                chain_between_changed = chain_between_controls(ui, titles, segment_w, &mut chain_between_on, &mut chain_between_alt);
                 // The rules lit now, so a field shows as soon as its rule is picked.
                 let curve = caps.curve.then(|| CURVE_SEGMENTS.get(curve_segment).map(|(key, ..)| *key)).flatten();
                 let face = caps.face.then(|| FACE_SEGMENTS.get(face_segment).map(|(key, ..)| *key)).flatten();
                 let shown = tolerance_fields(curve, face);
                 let count = usize::from(shown.0) + usize::from(shown.1);
                 if count > 0 {
-                    ui.add_space(t.space_4);
-                    let wanted = (field_w + t.space_4) * count as f32;
+                    ui.add_space(t.space_8);
+                    // Each field with its title beside it.
+                    let wanted = (field_w + t.control_height * 2.0) * count as f32;
                     if ui.min_rect().width() + wanted <= room {
                         let fields = ui.horizontal(|ui| tolerance_controls(ui, field_w, shown, &mut angle, &mut gap, &units, decimals));
                         tolerance_changed = fields.inner;
@@ -416,17 +424,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     } else {
                         let button = ui
                             .push_id("chain_tolerance", |ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(solidcraft_ui_text::tr("ui.chain_tolerance"));
-                                    ui_kit::compact_toggle(
-                                        ui,
-                                        ui_kit::MOVE_DOWN,
-                                        solidcraft_ui_text::tr("ui.chain_tolerance_tip"),
-                                        true,
-                                        tolerance_open,
-                                    )
-                                })
-                                .inner
+                                ui_kit::compact_toggle(ui, ui_kit::MOVE_DOWN, solidcraft_ui_text::tr("ui.chain_tolerance_tip"), true, tolerance_open)
                             })
                             .inner;
                         if button.clicked() {
@@ -437,18 +435,37 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     }
                 }
             });
-            if let Some(d) = app.dialog.as_mut()
-                && crate::chain_between_ui::segments_panel(ui, d, &app.session, caps)
-            {
-                chain_between_changed = true;
-            }
         });
+    // What is not a button (Chain between's hint and its segments) has its own small card under
+    // the strip, so the strip stays one row.
+    let has_segments = app.dialog.as_ref().is_some_and(|d| crate::chain_between_ui::has_segments(d, caps));
+    let notes = (chain_between_on || has_segments).then(|| {
+        Container::navigation_card_order(
+            &ctx,
+            egui::Id::unique("edge_chain_notes"),
+            card.response.rect.center_bottom() + egui::vec2(0.0, t.space_2),
+            Align2::CENTER_TOP,
+            egui::Order::Foreground,
+            |ui| {
+                if chain_between_on {
+                    ui.label(solidcraft_ui_text::tr(status_hint));
+                }
+                if let Some(d) = app.dialog.as_mut()
+                    && crate::chain_between_ui::segments_panel(ui, d, &app.session, caps)
+                {
+                    chain_between_changed = true;
+                }
+            },
+        )
+        .response
+        .rect
+    });
     // Fields that do not fit open in a card of their own under their button.
     let popup = tolerance_button.filter(|_| tolerance_open).map(|(button, shown)| {
         Container::navigation_card_order(
             &ctx,
             egui::Id::unique("edge_chain_tolerance"),
-            button.center_bottom(),
+            egui::pos2(button.center().x, notes.map_or(button.bottom(), |n| n.bottom().max(button.bottom()))),
             Align2::CENTER_TOP,
             egui::Order::Foreground,
             |ui| {
@@ -498,13 +515,31 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             crate::scenario::publish_rect(scenario, bar);
         }
     }
-    let shield = popup.map_or(rect, |p| rect.union(p)).expand(t.space_2);
+    let shield = notes.into_iter().chain(popup).fold(rect, Rect::union).expand(t.space_2);
     app.shell.chain_rule_bar_rect = shield.is_positive().then_some(shield);
 }
 
+/// A group of the strip: its title, where shown, beside what `add` draws.
+fn titled<R>(ui: &mut egui::Ui, salt: &str, title: Option<&str>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.push_id(salt, |ui| {
+        ui.horizontal(|ui| {
+            match title {
+                Some(title) => {
+                    ui.label(solidcraft_ui_text::tr(title));
+                }
+                // The buttons keep their ids with and without the title.
+                None => ui.skip_ahead_auto_ids(1),
+            }
+            add(ui)
+        })
+        .inner
+    })
+    .inner
+}
+
 /// Chain between and, while it is on, the other way round: two toggles in the shared segmented
-/// control, so they show their state like the rules beside them. Its hint follows underneath.
-fn chain_between_controls(ui: &mut egui::Ui, segment_w: f32, on: &mut bool, alt: &mut bool, status: &'static str) -> bool {
+/// control, so they show their state like the rules beside them.
+fn chain_between_controls(ui: &mut egui::Ui, title: bool, segment_w: f32, on: &mut bool, alt: &mut bool) -> bool {
     let t = Tokens::get();
     let mut segments = vec![ui_kit::IconSegment {
         key: "chain_between",
@@ -520,25 +555,14 @@ fn chain_between_controls(ui: &mut egui::Ui, segment_w: f32, on: &mut bool, alt:
     }
     let states = [*on, *alt];
     let mut picked = usize::MAX;
-    let changed = ui
-        .push_id("chain_between", |ui| {
-            ui.vertical(|ui| {
-                ui.label(solidcraft_ui_text::tr("ui.chain_between"));
-                let w = (segment_w * segments.len() as f32).min(ui.available_width());
-                let clicked = ui
-                    .allocate_ui(egui::vec2(w, t.control_height), |ui| {
-                        ui.set_width(w);
-                        ui_kit::segmented_icons(ui, &mut picked, &segments, states.get(..segments.len()).unwrap_or(&states))
-                    })
-                    .inner;
-                if *on {
-                    ui.label(solidcraft_ui_text::tr(status));
-                }
-                clicked
-            })
-            .inner
+    let changed = titled(ui, "chain_between", title.then_some("ui.chain_between"), |ui| {
+        let w = (segment_w * segments.len() as f32).min(ui.available_width());
+        ui.allocate_ui(egui::vec2(w, t.control_height), |ui| {
+            ui.set_width(w);
+            ui_kit::segmented_icons(ui, &mut picked, &segments, states.get(..segments.len()).unwrap_or(&states))
         })
-        .inner;
+        .inner
+    });
     match (changed, picked) {
         (true, 0) => *on = !*on,
         (true, 1) => *alt = !*alt,
@@ -547,24 +571,47 @@ fn chain_between_controls(ui: &mut egui::Ui, segment_w: f32, on: &mut bool, alt:
     true
 }
 
-/// Below the ribbon, centred in the room the Browser and the other panels leave at that height
-/// (the card itself is left out of what covers the view).
-fn ribbon_anchor(app: &SolveApp, free: Rect) -> Pos2 {
-    let (y, left, right) = ribbon_band(app, free);
-    egui::pos2((left + right) / 2.0, y)
+/// The width of the strip's controls: each group's buttons, with its title beside them when
+/// `titles`, and the tolerance button's room at the end. `groups` is (title width, buttons).
+fn strip_width(groups: &[(f32, usize)], titles: bool, segment_w: f32) -> f32 {
+    let t = Tokens::get();
+    let each: f32 = groups.iter().map(|(title, n)| segment_w * *n as f32 + if titles { title + t.space_2 } else { 0.0 }).sum();
+    let gaps = (t.space_8 + t.space_2 * 2.0) * groups.len() as f32;
+    each + gaps + t.control_height
 }
 
-/// The top of the card's band below the ribbon, and the free span across it.
+/// How the strip fits `room` on one row: whether titles show, and the width of one button. The
+/// buttons narrow before the titles go.
+fn strip_fit(groups: &[(f32, usize)], room: f32) -> (bool, f32) {
+    let t = Tokens::get();
+    let full = t.control_height * 1.5;
+    let buttons: usize = groups.iter().map(|(_, n)| n).sum();
+    let spare = |titles: bool| (room - strip_width(groups, titles, 0.0)) / buttons.max(1) as f32;
+    let titled = spare(true);
+    if titled >= t.control_height {
+        return (true, titled.min(full));
+    }
+    (false, spare(false).clamp(t.control_height, full))
+}
+
+/// The top of the card's band, below the ribbon, and the free span the Browser and the other
+/// panels leave across it (the card itself is left out of what covers the view).
 fn ribbon_band(app: &SolveApp, free: Rect) -> (f32, f32, f32) {
     let t = Tokens::get();
     let y = app.shell.ribbon_overlay.filter(|r| r.is_positive()).map(|r| r.bottom() + t.space_4).unwrap_or_else(|| free.top() + t.space_4);
-    let height = app.shell.chain_rule_bar_rect.map_or(t.control_height * 3.0, |r| r.height());
+    // One row of controls and the card's margins.
+    let height = t.control_height + t.space_4 * 2.0;
     let band = egui::Rect::from_min_max(egui::pos2(free.left(), y), egui::pos2(free.right(), y + height));
     let own = app.shell.chain_rule_bar_rect;
+    // The dialog's column too, though it starts below the band: its body scrolls up under it.
+    let mid = free.center().x;
+    let dialog = app.viewport.dialog_rect.filter(|r| r.left() > mid || r.right() < mid);
     let covers: Vec<Rect> = crate::shell::covered_rects(app)
         .into_iter()
         .chain(app.shell.browser)
-        .filter(|r| r.is_positive() && Some(*r) != own && r.intersects(band))
+        .filter(|r| r.intersects(band))
+        .chain(dialog)
+        .filter(|r| r.is_positive() && Some(*r) != own)
         .collect();
     let (left, right) = room_between(free, &covers);
     (y, left, right)
@@ -743,6 +790,51 @@ mod tests {
         }
         let viewport = h.app.viewport.rect.unwrap();
         assert!(card.width() < viewport.width() * 0.9, "not a full-width band: {card:?}");
+    }
+
+    /// The rule strip stays right of the Browser, one row tall, whatever it offers: Chain
+    /// between on (with its hint underneath, on its own card) does not stack or widen it.
+    #[test]
+    fn the_rule_strip_never_covers_the_browser() {
+        for (width, height) in [(1280, 720), (1600, 900)] {
+            let mut h = Harness::new();
+            h.call("ui.resize", json!({"width": width, "height": height}));
+            h.step(&json!({"call":"ui.start","params":{"command":"solid.fillet"}})).unwrap();
+            h.frames(4);
+            let t = Tokens::get();
+            for between in [false, true] {
+                if between {
+                    h.step(&json!({"widget":"chain_between"})).unwrap();
+                    h.frames(3);
+                    assert!(crate::chain_between_ui::is_on(h.app.dialog.as_ref().unwrap()));
+                }
+                let browser = h.app.shell.browser.filter(|r| r.is_positive()).expect("Browser");
+                for handle in ["chain:curve-intent", "chain:face-intent"] {
+                    let bar = crate::scenario::rect_of(handle).expect(handle);
+                    assert!(!bar.intersects(browser), "{width}: {handle} {bar:?} covers the Browser {browser:?}");
+                    assert!(bar.height() <= t.control_height + 1.0, "{width}: {bar:?}");
+                }
+                let curve = crate::scenario::rect_of("chain:curve-intent").unwrap();
+                let face = crate::scenario::rect_of("chain:face-intent").unwrap();
+                assert!((curve.center().y - face.center().y).abs() < 1.0, "{width}: one row: {curve:?} {face:?}");
+                let shield = h.app.shell.chain_rule_bar_rect.expect("rule strip");
+                assert!(!shield.intersects(browser), "{width}: {shield:?} covers the Browser {browser:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrow_room_drops_the_titles_then_narrows_the_buttons() {
+        let t = Tokens::get();
+        let groups = [(60.0, 6), (60.0, 5), (80.0, 1)];
+        let full = t.control_height * 1.5;
+        assert_eq!(strip_fit(&groups, 4000.0), (true, full));
+        let (titles, w) = strip_fit(&groups, strip_width(&groups, true, t.control_height + 1.0));
+        assert!(titles && (w - t.control_height - 1.0).abs() < 0.01, "{w}");
+        let (titles, w) = strip_fit(&groups, strip_width(&groups, false, full));
+        assert!(!titles && w == full, "{w}");
+        let (titles, w) = strip_fit(&groups, 100.0);
+        assert!(!titles && w == t.control_height, "{w}");
     }
 
     /// The tolerance fields show only while a rule that uses them is lit: Angle and Gap with

@@ -335,6 +335,11 @@ pub(crate) fn remove_segment(d: &mut Dialog, s: &Session, index: usize) {
     resync_selection_items(d, s);
 }
 
+/// Whether [`segments_panel`] has anything to list.
+pub(crate) fn has_segments(d: &Dialog, caps: ChainRuleCaps) -> bool {
+    d.extra.get(segments_key(caps)).and_then(Value::as_array).is_some_and(|list| !list.is_empty())
+}
+
 /// Lists stored between-segments with remove buttons; returns true when a segment was removed.
 pub(crate) fn segments_panel(ui: &mut egui::Ui, d: &mut Dialog, s: &Session, caps: ChainRuleCaps) -> bool {
     let key = segments_key(caps);
@@ -345,7 +350,6 @@ pub(crate) fn segments_panel(ui: &mut egui::Ui, d: &mut Dialog, s: &Session, cap
         return false;
     }
     let mut removed = None;
-    ui.add_space(4.0);
     ui.label(solidcraft_ui_text::tr("ui.chain_between_segments"));
     for (i, seg) in list.iter().enumerate() {
         let alt = seg.get("side").and_then(|s| s.get("alt_path")).and_then(Value::as_bool).unwrap_or(false);
