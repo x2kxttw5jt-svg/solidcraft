@@ -1052,5 +1052,5 @@ fn measure_takes_a_model_line_end_and_follows_the_line() {
     assert!((result(&h)["distance_mm"].as_f64().unwrap() - 10.0).abs() < 1e-12, "{}", result(&h));
     let d = h.app.dialog.clone().unwrap();
     let cmds = crate::dialogs::apply_commands(&h.app, &d).unwrap();
-    assert_eq!(cmds[0].1["items"][0]["type"], "snap", "OK keeps the end on the line: {cmds:?}");
+    assert_eq!(cmds[0].1["params"]["items"][0]["type"], "snap", "OK keeps the end on the line: {cmds:?}");
 }
