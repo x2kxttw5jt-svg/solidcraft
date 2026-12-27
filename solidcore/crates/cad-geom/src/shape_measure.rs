@@ -106,7 +106,11 @@ pub fn coverage(center: Vec3, axis: UnitVec3, pts: &[Vec3]) -> f64 {
     }
     angles.sort_by(f64::total_cmp);
     let wrap = angles.first().copied().unwrap_or(0.0) + TAU - angles.last().copied().unwrap_or(0.0);
-    let widest = angles.windows(2).map(|w| w[1] - w[0]).fold(wrap, f64::max);
+    let widest = angles
+        .iter()
+        .zip(angles.iter().skip(1))
+        .map(|(a, b)| b - a)
+        .fold(wrap, f64::max);
     // Tessellation leaves gaps of a few degrees on a whole cylinder: those still count.
     if widest < 0.35 { TAU } else { TAU - widest }
 }
@@ -494,9 +498,9 @@ pub fn slot_from_faces(
         for (fs, _) in sides {
             if let SlotFace::Plane { point, .. } = fs {
                 if (*point - center).dot(across) > 0.0 {
-                    pos = true
+                    pos = true;
                 } else {
-                    neg = true
+                    neg = true;
                 }
             }
         }
