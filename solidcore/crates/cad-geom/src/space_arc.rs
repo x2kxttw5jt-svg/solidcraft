@@ -77,7 +77,7 @@ pub fn through_for_radius(
 ) -> Result<Vec3, ArcRefused> {
     let chord = end - start;
     let half = chord.len() * 0.5;
-    if !(half > 1e-9) {
+    if half.is_nan() || half <= 1e-9 {
         return Err(ArcRefused::SameEnds);
     }
     let n = chord.cross(hint - start);
@@ -128,7 +128,7 @@ pub fn tangent(
 ) -> Result<[Vec3; 3], ArcRefused> {
     let dir = leaving.normalized().ok_or(ArcRefused::NoDirection)?;
     let to_end = end - start;
-    if !(to_end.len() > 1e-9) {
+    if to_end.len().is_nan() || to_end.len() <= 1e-9 {
         return Err(ArcRefused::EndAtStart);
     }
     let side = to_end - dir * to_end.dot(dir);

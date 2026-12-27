@@ -3,6 +3,7 @@
 //! translation.
 
 use crate::Refused;
+use crate::det::DetMath;
 use crate::interval::{Interval, norm3_upper, round_up};
 use crate::vector;
 use cad_values::Vec2;
@@ -290,6 +291,77 @@ pub fn rotation(point: [f64; 3], axis: [f64; 3], angle: f64) -> Result<Matrix, T
         [x * y * v - z * s, c + y * y * v, y * z * v + x * s],
         [x * z * v + y * s, y * z * v - x * s, c + z * z * v],
     ))
+}
+
+/// The axis and angle (radians, 0…π) of a rigid `matrix`'s turn. Near a half turn the largest
+/// diagonal gives the axis without dividing by sin(angle), which is then nearly zero; no turn
+/// gives +Z.
+#[must_use]
+pub fn axis_angle(matrix: &Matrix) -> ([f64; 3], f64) {
+    let m = matrix;
+    let skew = [m[1][2] - m[2][1], m[2][0] - m[0][2], m[0][1] - m[1][0]];
+    let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let cosine = ((m[0][0] + m[1][1] + m[2][2] - 1.0) * 0.5).clamp(-1.0, 1.0);
+    let angle = (len(skew) * 0.5).det_atan2(cosine);
+    if cosine > -0.999_999 {
+        let l = len(skew);
+        return (
+            if l > 0.0 {
+                [skew[0] / l, skew[1] / l, skew[2] / l]
+            } else {
+                [0.0, 0.0, 1.0]
+            },
+            angle,
+        );
+    }
+    // Near a half turn the matrix is close to symmetric: `(M + Mᵀ)/2 = c I + (1 - c) a aᵀ`, so
+    // the column of the largest diagonal gives the axis, read without dividing by sin(angle).
+    let v = 1.0 - cosine;
+    let pair = |p: f64, q: f64| (p + q) / (2.0 * v);
+    let (d0, d1, d2) = (m[0][0], m[1][1], m[2][2]);
+    let (s01, s02, s12) = (
+        pair(m[0][1], m[1][0]),
+        pair(m[0][2], m[2][0]),
+        pair(m[1][2], m[2][1]),
+    );
+    let lead = |d: f64| ((d - cosine) / v).max(0.0).sqrt();
+    let a = if d0 >= d1 && d0 >= d2 {
+        let x = lead(d0);
+        if x > 0.0 {
+            [x, s01 / x, s02 / x]
+        } else {
+            [0.0; 3]
+        }
+    } else if d1 >= d2 {
+        let y = lead(d1);
+        if y > 0.0 {
+            [s01 / y, y, s12 / y]
+        } else {
+            [0.0; 3]
+        }
+    } else {
+        let z = lead(d2);
+        if z > 0.0 {
+            [s02 / z, s12 / z, z]
+        } else {
+            [0.0; 3]
+        }
+    };
+    let l = len(a);
+    let axis = if l > 0.0 && l.is_finite() {
+        [a[0] / l, a[1] / l, a[2] / l]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let same = axis[0] * skew[0] + axis[1] * skew[1] + axis[2] * skew[2] >= 0.0;
+    (
+        if same {
+            axis
+        } else {
+            [-axis[0], -axis[1], -axis[2]]
+        },
+        angle,
+    )
 }
 
 /// What [`frame_axes`] refuses: taking the unit `v`'s part along the unit `d` out leaves a
@@ -770,6 +842,37 @@ mod turned_about_axis_tests {
         assert!(
             turned_about_axis(&place, &turned, on, dir, 20.0, 1e-9),
             "{turned:?}"
+        );
+    }
+
+    #[test]
+    fn axis_angle_reads_back_every_turn_including_half_turns() {
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        let cases: [([f64; 3], f64); 6] = [
+            ([0.0, 0.0, 1.0], 0.7),
+            ([1.0, 2.0, -2.0], 2.0),
+            ([1.0, 0.0, 0.0], std::f64::consts::PI),
+            ([0.0, 1.0, 0.0], std::f64::consts::PI),
+            ([s, s, 0.0], std::f64::consts::PI),
+            ([0.0, -s, s], std::f64::consts::PI - 1e-7),
+        ];
+        for (axis, angle) in cases {
+            let m = rotation([0.0; 3], axis, angle).unwrap();
+            let (got, a) = axis_angle(&m);
+            let back = rotation([0.0; 3], got, a).unwrap();
+            assert!((a - angle).abs() < 1e-6, "{axis:?} {angle}: {a}");
+            for r in 0..3 {
+                for c in 0..3 {
+                    assert!(
+                        (back[r][c] - m[r][c]).abs() < 1e-6,
+                        "{axis:?} {angle}: {back:?} vs {m:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            axis_angle(&rotation([0.0; 3], [0.0, 0.0, 1.0], 0.0).unwrap()),
+            ([0.0, 0.0, 1.0], 0.0)
         );
     }
 }

@@ -34,10 +34,10 @@ pub mod path;
 pub mod process;
 /// The stub build's exact record queries, each refused or answered with nothing.
 pub mod query;
-/// The stub build's free STEP wireframe curves, under the solidcore build's names.
-pub mod wire;
 /// The stub build's checks of a feature's results: none left for later, a body's own refused.
 pub mod validation;
+/// The stub build's free STEP wireframe curves, under the solidcore build's names.
+pub mod wire;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
