@@ -19,23 +19,38 @@ pub enum Shape {
     /// the extent along `axis` from `center` (0..0 for a planar circle). `angle` is the span
     /// around the axis (2π all the way round).
     Round {
+        /// A point of the axis.
         center: Vec3,
+        /// The axis.
         axis: UnitVec3,
+        /// The radius.
         radius: f64,
+        /// The span around the axis, in radians.
         angle: f64,
+        /// Whether it is a flat circle or arc rather than a cylinder.
         planar: bool,
+        /// The least extent along the axis from `center`.
         lo: f64,
+        /// The greatest extent along the axis from `center`.
         hi: f64,
     },
+    /// A flat face or a datum plane.
     Plane {
+        /// A point of the plane.
         point: Vec3,
+        /// The plane's normal.
         normal: UnitVec3,
     },
+    /// A straight line between two points.
     Line {
+        /// One end.
         a: Vec3,
+        /// The other end.
         b: Vec3,
     },
+    /// A point.
     Point(Vec3),
+    /// Anything else.
     Other,
 }
 
@@ -43,6 +58,7 @@ pub enum Shape {
 pub const FULL_TURN: f64 = TAU - 1e-3;
 
 impl Shape {
+    /// Whether it is round and goes all the way round.
     pub fn full(&self) -> bool {
         matches!(self, Shape::Round { angle, .. } if *angle >= FULL_TURN)
     }
@@ -125,11 +141,15 @@ fn parallel(a: impl Into<Vec3>, b: impl Into<Vec3>) -> bool {
 /// A measurement from a round item's centre or axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Centre {
+    /// The distance from centre or axis.
     pub distance: f64,
+    /// Where it is measured from.
     pub from: Vec3,
+    /// Where it is measured to.
     pub to: Vec3,
     /// Closest and farthest distances worked out exactly (`None`: measure them on the mesh).
     pub min: Option<f64>,
+    /// The farthest distance, when worked out exactly.
     pub max: Option<f64>,
 }
 
@@ -383,15 +403,23 @@ pub fn slot_outline(
 /// What [`slot_from_faces`] reads of a face's surface.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SlotFace {
+    /// A cylindrical face.
     Cylinder {
+        /// A point of its axis.
         origin: Vec3,
+        /// Its axis.
         axis: UnitVec3,
+        /// Its radius.
         radius: f64,
     },
+    /// A flat face.
     Plane {
+        /// Its normal.
         normal: UnitVec3,
+        /// A point of it.
         point: Vec3,
     },
+    /// Any other surface.
     Other,
 }
 

@@ -7,7 +7,6 @@ use cad_values::Vec3;
 use solidcraft_engine::doc::construct::{GeoRef, curve_ends_now};
 use solidcraft_engine::doc::{Document, ModelState};
 use solidcraft_engine::sketch::CurveMarks;
-use solidcraft_viewport::vec::Vec3Ops as _;
 
 use crate::gpu::{GpuScene, PaletteIndex};
 
@@ -75,6 +74,7 @@ pub(crate) fn draw(sc: &mut GpuScene, marks: &MarkGeometry, at: impl Fn(Vec3) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use solidcraft_viewport::vec::Vec3Ops as _;
 
     #[test]
     fn nothing_asked_for_is_nothing_drawn() {
