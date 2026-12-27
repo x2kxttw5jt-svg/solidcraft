@@ -88,8 +88,6 @@ pub use stub::edge_turn::{angle_between_deg, coaxial_overlap, cone_radius, dista
 #[cfg(not(feature = "solidcore"))]
 pub use stub::eval_geometry::{CurveGeometry, FaceGeometry, edge_geometry, face_geometry};
 #[cfg(not(feature = "solidcore"))]
-pub use stub::wire::{ExportWireCurve, ImportedWireCurve, StepCurveFont, WireCurvePresentation, WireShape, helix_wire_shape, spline_wire_shape};
-#[cfg(not(feature = "solidcore"))]
 pub use stub::export::{
     ExportBody, ExportProduct, iges_export_bodies, iges_to_step_bytes, like_features, step_export, step_export_bodies, step_export_bodies_with_pmi,
     step_export_products, step_export_with_face_ids,
@@ -129,6 +127,8 @@ pub use stub::query;
 /// The stub build's checks of a feature's results, under the solidcore build's names.
 #[cfg(not(feature = "solidcore"))]
 pub use stub::validation::{KeptCheck, check_kept, detach_kept, failing_check, kept_check_intact, not_recordable, validating, validating_recorded};
+#[cfg(not(feature = "solidcore"))]
+pub use stub::wire::{ExportWireCurve, ImportedWireCurve, StepCurveFont, WireCurvePresentation, WireShape, helix_wire_shape, spline_wire_shape};
 #[cfg(feature = "solidcore")]
 pub use unrouted::{
     behind_planes, boundary_join, boundary_patch, boundary_surface, draft_corners, extrude_sheet_tapered, extrude_to_next, face_split_extended,
