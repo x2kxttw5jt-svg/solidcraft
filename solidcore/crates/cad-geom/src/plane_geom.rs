@@ -478,6 +478,28 @@ pub fn face_onto_plane(at: Vec3, normal: Vec3, target: &Plane) -> Option<FaceOnt
     })
 }
 
+/// A plane square to `p` through its origin, with `p`'s x axis, and on it the ends of a line along
+/// that axis long enough that swept along `p`'s normal (the square plane's y) it covers the box
+/// `lo`..`hi`: a stand-in for `p` over a body in that box. `None` where `p` has no normal.
+#[must_use]
+pub fn line_across_box(p: &Plane, lo: Vec3, hi: Vec3) -> Option<(Plane, Vec2, Vec2)> {
+    let n = p.normal().normalized()?;
+    let corners = (0..8).map(|i| {
+        Vec3::new(
+            if i & 1 == 0 { lo.x } else { hi.x },
+            if i & 2 == 0 { lo.y } else { hi.y },
+            if i & 4 == 0 { lo.z } else { hi.z },
+        )
+    });
+    let reach = corners.map(|c| (c - p.origin).len()).fold(0.0, f64::max) * 1.05 + 1e-3;
+    let square = Plane {
+        origin: p.origin,
+        x: p.x,
+        y: n,
+    };
+    Some((square, Vec2::new(-reach, 0.0), Vec2::new(reach, 0.0)))
+}
+
 #[cfg(test)]
 mod face_onto_plane_tests {
     use super::*;

@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use cad_geom::det::DetMath;
+use cad_geom::helix::{SpaceHelix, StartRefused, level_on_axis, start_direction};
+use cad_geom::vec_geom::direction_above;
+
 use crate::expr::Value;
-use std::f64::consts::TAU;
 
 use crate::walk::Vec3;
 
@@ -70,17 +71,20 @@ pub struct HelixGeometry {
 impl HelixGeometry {
     /// Analytic helix point; `t` from 0 to 1 along the axis.
     pub fn point_at(&self, t: f64) -> Vec3 {
-        let t = t.clamp(0.0, 1.0);
-        let h = t * self.height;
-        let wind = if self.clockwise { -1.0 } else { 1.0 };
-        let theta = wind * TAU * self.turns * t;
-        let cross = |a: Vec3, b: Vec3| Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
-        let y_ref = cross(self.axis, self.x_ref);
-        Vec3::new(
-            self.axis_origin.x + self.x_ref.x * (self.radius * theta.det_cos()) + y_ref.x * (self.radius * theta.det_sin()) + self.axis.x * h,
-            self.axis_origin.y + self.x_ref.y * (self.radius * theta.det_cos()) + y_ref.y * (self.radius * theta.det_sin()) + self.axis.y * h,
-            self.axis_origin.z + self.x_ref.z * (self.radius * theta.det_cos()) + y_ref.z * (self.radius * theta.det_sin()) + self.axis.z * h,
-        )
+        self.space().point_at(t)
+    }
+
+    /// The helix as the maths evaluates it.
+    pub(crate) fn space(&self) -> SpaceHelix {
+        SpaceHelix {
+            origin: self.axis_origin,
+            axis: self.axis,
+            x_ref: self.x_ref,
+            radius: self.radius,
+            turns: self.turns,
+            height: self.height,
+            clockwise: self.clockwise,
+        }
     }
 
     pub fn sample_count(&self) -> usize {
@@ -125,11 +129,7 @@ pub(crate) fn resolve_axis(ctx: &Ctx, base: &GeoRef, axis_ref: &Option<AxisRef>,
         Some(g) => construct::point(ctx, g)?,
         None => return Err(DocError::Invalid("a helix needs axis_ref or axis_point".into())),
     };
-    let d = Vec3::new(toward.x - base_p.x, toward.y - base_p.y, toward.z - base_p.z);
-    let l = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
-    let axis = if l > 1e-12 {
-        Vec3::new(d.x / l, d.y / l, d.z / l)
-    } else {
+    let Some(axis) = direction_above(toward - base_p, 1e-12) else {
         return Err(DocError::Invalid("axis_point must differ from base".into()));
     };
     Ok((base_p, axis))
@@ -155,10 +155,7 @@ fn resolve_axis_ref(ctx: &Ctx, aref: &AxisRef, base_hint: Vec3) -> Result<(Vec3,
             ));
         }
     };
-    let l = (direction.x * direction.x + direction.y * direction.y + direction.z * direction.z).sqrt();
-    let direction = if l > 1e-12 {
-        Vec3::new(direction.x / l, direction.y / l, direction.z / l)
-    } else {
+    let Some(direction) = direction_above(direction, 1e-12) else {
         return Err(DocError::Invalid("the helix axis direction is zero".into()));
     };
     let origin = if origin.is_finite() { origin } else { base_hint };
@@ -192,28 +189,13 @@ pub(crate) fn build(
         Some(e) => val(ctx.vals, e.as_str(), Kind::Angle)?,
         None => 0.0,
     };
-    let x_axis = Vec3::new(1.0, 0.0, 0.0);
-    let cross = |a: Vec3, b: Vec3| Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
-    let dot = |a: Vec3, b: Vec3| a.x * b.x + a.y * b.y + a.z * b.z;
-    let len = |v: Vec3| (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-    let scale = |v: Vec3, s: f64| Vec3::new(v.x * s, v.y * s, v.z * s);
-    let add = |a: Vec3, b: Vec3| Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z);
-    let sub = |a: Vec3, b: Vec3| Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z);
-    let normalized = |v: Vec3| {
-        let l = len(v);
-        if l <= 1e-12 { None } else { Some(scale(v, 1.0 / l)) }
-    };
-    let x0 = if len(cross(axis, x_axis)) > 1e-6 {
-        normalized(sub(x_axis, scale(axis, dot(axis, x_axis) / dot(axis, axis))))
-    } else {
-        normalized(if axis.x.abs() < 0.9 { cross(axis, x_axis) } else { cross(axis, Vec3::new(0.0, 1.0, 0.0)) })
-    };
-    let x0 = x0.ok_or_else(|| DocError::Invalid("helix axis".into()))?;
-    let x_ref = add(scale(x0, a0.det_cos()), scale(cross(axis, x0), a0.det_sin()));
-    let x_ref = normalized(x_ref).ok_or_else(|| DocError::Invalid("start angle".into()))?;
-    let along = Vec3::new(base_p.x - axis_origin.x, base_p.y - axis_origin.y, base_p.z - axis_origin.z);
-    let dot = along.x * axis.x + along.y * axis.y + along.z * axis.z;
-    axis_origin = Vec3::new(axis_origin.x + axis.x * dot, axis_origin.y + axis.y * dot, axis_origin.z + axis.z * dot);
+    let x_ref = start_direction(axis, a0).map_err(|why| {
+        DocError::Invalid(match why {
+            StartRefused::Axis => "helix axis".into(),
+            StartRefused::Angle => "start angle".into(),
+        })
+    })?;
+    axis_origin = level_on_axis(axis_origin, axis, base_p);
     if height <= 1e-9 {
         return Err(DocError::Invalid("the helix has no height".into()));
     }

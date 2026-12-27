@@ -158,7 +158,7 @@ pub fn connected_chain_of_edges_within(body: &Body, seeds: &[usize], tol: ChainT
                         for &c in many {
                             let Some(w) = end_at(c, v) else { continue };
                             let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
-                            let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
+                            let turn = cad_geom::vec_geom::turn_angle(arriving, out_dir);
                             if !turn.is_finite() {
                                 continue;
                             }
@@ -290,7 +290,7 @@ pub fn bridge_chain_gaps(body: &Body, chain: Vec<usize>, tol: ChainTolerance, wa
                 }
                 let Some(w) = edge.vertices.iter().copied().find(|&w| w != v && joint(w) == joint(v)) else { continue };
                 let Some(out_dir) = crate::blend::leaving(r, c, w) else { continue };
-                let turn = arriving.dot(out_dir).clamp(-1.0, 1.0).det_acos();
+                let turn = cad_geom::vec_geom::turn_angle(arriving, out_dir);
                 if turn.is_finite() && turn <= tol.angle {
                     ahead.push(c);
                 }

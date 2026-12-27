@@ -14,7 +14,10 @@
 //! asked for (or the turns a pitch would give) is a target, and the helix takes the number of
 //! turns nearest it that ends at the end angle. [`HelixPlacement`] gives the turns and pitch made.
 
+use cad_values::Vec3;
+
 use crate::det::DetMath;
+use crate::vec_geom::Vec3Geom;
 use crate::vector::{add, cross, dot, scaled, sub, unit};
 
 /// The most turns asked for, before the kernel's own bound on the turns of one curve.
@@ -408,6 +411,99 @@ pub fn place_helix(ask: &HelixAsk) -> Result<HelixPlacement, HelixRefusal> {
         start: add(centre, scaled(x, radius_start)),
         end: add(end_centre, scaled(end_dir, radius_end)),
     })
+}
+
+/// A helix in space: its axis, where it starts, and its size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceHelix {
+    /// The point of the axis level with the start.
+    pub origin: Vec3,
+    /// The unit axis the helix climbs along.
+    pub axis: Vec3,
+    /// The unit direction from the axis to the start, square to it.
+    pub x_ref: Vec3,
+    /// The radius.
+    pub radius: f64,
+    /// The turns.
+    pub turns: f64,
+    /// The height along the axis.
+    pub height: f64,
+    /// Whether it winds left-handed about the axis.
+    pub clockwise: bool,
+}
+
+impl SpaceHelix {
+    /// The whole angle it turns through, signed by its winding.
+    fn turn(&self) -> f64 {
+        let wind = if self.clockwise { -1.0 } else { 1.0 };
+        wind * std::f64::consts::TAU * self.turns
+    }
+
+    /// The point a fraction `t` (held within 0 and 1) of the way along.
+    #[must_use]
+    pub fn point_at(&self, t: f64) -> Vec3 {
+        let t = t.clamp(0.0, 1.0);
+        let h = t * self.height;
+        let theta = self.turn() * t;
+        let y_ref = self.axis.cross(self.x_ref);
+        self.origin
+            + self.x_ref * (self.radius * theta.det_cos())
+            + y_ref * (self.radius * theta.det_sin())
+            + self.axis * h
+    }
+
+    /// The unit tangent a fraction `t` of the way along; `None` for a helix with no length.
+    #[must_use]
+    pub fn tangent_at(&self, t: f64) -> Option<Vec3> {
+        let turn = self.turn();
+        let y_ref = self.axis.cross(self.x_ref);
+        let (s, c) = (turn * t).det_sin_cos();
+        ((self.x_ref * -s + y_ref * c) * (self.radius * turn) + self.axis * self.height)
+            .normalized()
+    }
+}
+
+/// Why [`start_direction`] gives none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartRefused {
+    /// The axis leaves no direction square to it.
+    Axis,
+    /// The turn by the start angle leaves no direction.
+    Angle,
+}
+
+/// The unit direction from a helix's `axis` to its start: the world X axis's part square to the
+/// axis (for an axis along X, the axis crossed with X or Y), turned by `angle` radians about it.
+///
+/// # Errors
+/// [`StartRefused`].
+pub fn start_direction(axis: Vec3, angle: f64) -> Result<Vec3, StartRefused> {
+    let x_axis = Vec3::X;
+    let normalized = |v: Vec3| {
+        let l = v.len();
+        if l <= 1e-12 {
+            None
+        } else {
+            Some(v * (1.0 / l))
+        }
+    };
+    let x0 = if axis.cross(x_axis).len() > 1e-6 {
+        normalized(x_axis - axis * (axis.dot(x_axis) / axis.dot(axis)))
+    } else {
+        normalized(if axis.x.abs() < 0.9 {
+            axis.cross(x_axis)
+        } else {
+            axis.cross(Vec3::Y)
+        })
+    };
+    let x0 = x0.ok_or(StartRefused::Axis)?;
+    normalized(x0 * angle.det_cos() + axis.cross(x0) * angle.det_sin()).ok_or(StartRefused::Angle)
+}
+
+/// The point of the line through `origin` along the unit `axis` level with `p`.
+#[must_use]
+pub fn level_on_axis(origin: Vec3, axis: Vec3, p: Vec3) -> Vec3 {
+    origin + axis * (p - origin).dot(axis)
 }
 
 #[cfg(test)]
