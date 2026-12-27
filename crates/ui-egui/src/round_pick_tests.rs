@@ -300,3 +300,40 @@ fn hovering_a_round_pick_draws_its_axis_or_centre() {
     assert!(centres[0].dist(Vec3::new(40.0, 0.0, 10.0)) < 1e-6);
     assert!(!matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(Kind::Revolve { .. })));
 }
+
+/// A point input takes a model arc's centre, kept on the arc: the point follows a radius change.
+#[test]
+fn a_construction_point_at_a_model_arc_centre_follows_the_arc() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.set_origin_shown(false);
+    h.app.ui.show_browser = false;
+    // Centre (10, 10), radius 5.
+    let arc = |through: [f64; 3]| json!({"start": {"point": [5, 10, 0]}, "through": {"point": through}, "end": {"point": [15, 10, 0]}});
+    let mut first = arc([10.0, 15.0, 0.0]);
+    first["name"] = json!("Arc1");
+    h.app.run("curve.arc", first).unwrap();
+    h.app.run("select.clear", json!({})).unwrap();
+    h.app.cam.target = Vec3::new(10.0, 10.0, 0.0);
+    h.app.cam.distance = 80.0;
+    h.settle();
+    h.app.start("construct.point.vertex");
+    // A point of the arc, 3-4-5 from its centre, wakes its points.
+    h.step(&json!({ "move": { "world": [13, 14, 0] } })).unwrap();
+    h.step(&json!({ "click": { "world": [10, 10, 0] } })).unwrap();
+    let d = h.app.dialog.clone().unwrap();
+    let cmds = crate::dialogs::apply_commands(&h.app, &d).unwrap();
+    assert_eq!(cmds[0].1["point"]["kind"], "centre", "{cmds:?}");
+    h.app.dialog = None;
+    for (command, p) in cmds {
+        h.app.run(&command, p).unwrap();
+    }
+    let at = |h: &Harness| solidcraft_engine::view::construction_points(&h.app.session).pop().unwrap().2;
+    assert!(at(&h).dist(Vec3::new(10.0, 10.0, 0.0)) < 1e-9, "{:?}", at(&h));
+    // Through (10, 20): radius 6.25 and centre (10, 13.75).
+    let mut larger = arc([10.0, 20.0, 0.0]);
+    larger["feature"] = json!(h.app.session.doc.find_feature("Arc1").unwrap().id);
+    larger["command"] = json!("curve.arc");
+    h.app.run("timeline.redefine", larger).unwrap();
+    assert!(at(&h).dist(Vec3::new(10.0, 13.75, 0.0)) < 1e-9, "{:?}", at(&h));
+}

@@ -2997,7 +2997,7 @@ impl PlaneRef {
 }
 
 /// Turn a stored [`GeoRef`] into one `inspect.measure` item (`type`, `body`, `index`, `point`, …).
-pub fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Value> {
+pub fn measure_item_json(doc: &Document, st: &ModelState, g: &GeoRef) -> Result<serde_json::Value> {
     use serde_json::json;
     match g {
         GeoRef::Face { at, name, body } => {
@@ -3028,7 +3028,13 @@ pub fn measure_item_json(st: &ModelState, g: &GeoRef) -> Result<serde_json::Valu
         GeoRef::SketchPoint { sketch, point } => Ok(json!({"type": "sketch_point", "sketch": sketch, "id": point})),
         GeoRef::SketchCurve { sketch, curve } => Ok(json!({"type": "sketch_curve", "sketch": sketch, "id": curve})),
         GeoRef::ModelCurve { feature } => Ok(json!({"type": "model_curve", "feature": feature})),
-        GeoRef::Snap { of, .. } => measure_item_json(st, of),
+        // A model curve's point (an end, a centre, a through-point) is measured as that point,
+        // found on the curve as it is now; a snap point of anything else as what it is on.
+        GeoRef::Snap { of, .. } if matches!(**of, GeoRef::ModelCurve { .. }) => {
+            let at = point_now(doc, st, g)?;
+            Ok(json!({"type": "vertex", "body": "", "point": at}))
+        }
+        GeoRef::Snap { of, .. } => measure_item_json(doc, st, of),
         _ => Err(DocError::Invalid("this reference type cannot be measured yet".into())),
     }
 }

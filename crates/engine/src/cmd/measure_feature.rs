@@ -94,7 +94,7 @@ fn preview_measure_items(s: &Session, items: &[Value]) -> Result<Vec<Value>> {
         .enumerate()
         .map(|(i, v)| {
             let g = super::construct::geo(s, Some(v), CMD, &format!("items[{i}]"))?;
-            solidcraft_doc::construct::measure_item_json(&st, &g).map_err(|e| bad(CMD, e.to_string()))
+            solidcraft_doc::construct::measure_item_json(&s.doc, &st, &g).map_err(|e| bad(CMD, e.to_string()))
         })
         .collect()
 }

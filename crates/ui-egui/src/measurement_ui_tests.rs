@@ -1012,3 +1012,46 @@ fn body_circle_quadrants_do_not_wake_in_measure_or_without_the_snap_filter() {
         h.app.viewport.woken
     );
 }
+
+/// Measure takes the end of a model line: the distance to a box corner is exact, and saved as a
+/// parameter the end is kept on the line, through Edit Feature too.
+#[test]
+fn measure_takes_a_model_line_end_and_follows_the_line() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.set_origin_shown(false);
+    h.app.ui.show_browser = false;
+    h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
+    // 12 along X and 16 along Y from the corner (40, 30, 20): 20 mm away.
+    h.app.run("curve.line", json!({"start": {"point": [52, 46, 20]}, "end": {"point": [70, 46, 20]}, "name": "Line1"})).unwrap();
+    h.app.run("select.clear", json!({})).unwrap();
+    h.app.cam.distance = 220.0;
+    h.settle();
+    h.app.start("inspect.measure");
+    h.step(&json!({ "move": { "world": [62, 46, 20] } })).unwrap();
+    h.step(&json!({ "click": { "world": [52, 46, 20] } })).unwrap();
+    h.step(&json!({ "click": { "world": [40, 30, 20] } })).unwrap();
+    assert!((result(&h)["distance_mm"].as_f64().unwrap() - 20.0).abs() < 1e-12, "{}", result(&h));
+
+    let mut d = h.app.dialog.clone().unwrap();
+    if let Kind::Measure { save_param, param_name, .. } = &mut d.kind {
+        *save_param = true;
+        *param_name = "gap".into();
+    }
+    let cmds = crate::dialogs::apply_commands(&h.app, &d).unwrap();
+    assert_eq!(cmds[0].1["items"][0]["type"], "snap", "{cmds:?}");
+    assert_eq!(cmds[0].1["items"][0]["of"]["type"], "model_curve", "{cmds:?}");
+    h.app.dialog = None;
+    for (command, p) in cmds {
+        h.app.run(&command, p).unwrap();
+    }
+    let line = h.app.session.doc.find_feature("Line1").unwrap().id;
+    let moved = json!({"feature": line, "command": "curve.line", "start": {"point": [46, 38, 20]}, "end": {"point": [70, 46, 20]}});
+    h.app.run("timeline.redefine", moved).unwrap();
+    let saved = h.app.session.doc.features.last().unwrap().id;
+    h.app.edit_feature(saved);
+    assert!((result(&h)["distance_mm"].as_f64().unwrap() - 10.0).abs() < 1e-12, "{}", result(&h));
+    let d = h.app.dialog.clone().unwrap();
+    let cmds = crate::dialogs::apply_commands(&h.app, &d).unwrap();
+    assert_eq!(cmds[0].1["items"][0]["type"], "snap", "OK keeps the end on the line: {cmds:?}");
+}

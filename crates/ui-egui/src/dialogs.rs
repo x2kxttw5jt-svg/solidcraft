@@ -7950,8 +7950,11 @@ fn update_measure(app: &SolveApp, d: &mut Dialog) {
     }
 }
 
-fn measure_sel_json(app: &SolveApp, sel: &Sel) -> Result<Value, String> {
-    construct_ref(app, sel)
+fn measure_sel_json(app: &SolveApp, d: &Dialog, sel: &Sel) -> Result<Value, String> {
+    match held_curve_ref(d, sel) {
+        Some(saved) => Ok(saved),
+        None => construct_ref(app, sel),
+    }
 }
 
 fn measure_between_param(show: Option<Shown>) -> &'static str {
@@ -8016,7 +8019,7 @@ pub(crate) fn measure_feature_params(app: &SolveApp, d: &Dialog) -> Result<Value
     if *spacing {
         return Err("spacing measurements cannot be saved as a parameter".into());
     }
-    let items: Vec<Value> = sels(d, 0).iter().map(|sel| measure_sel_json(app, sel)).collect::<Result<_, _>>()?;
+    let items: Vec<Value> = sels(d, 0).iter().map(|sel| measure_sel_json(app, d, sel)).collect::<Result<_, _>>()?;
     if items.is_empty() {
         return Err("pick at least one item to measure".into());
     }
@@ -8051,6 +8054,37 @@ pub(crate) fn measure_feature_params(app: &SolveApp, d: &Dialog) -> Result<Value
         }
     }
     Ok(p)
+}
+
+/// `extra`'s key for the model curve points an edited feature saved ([`held_curve_pick`]).
+const CURVE_REFS: &str = "curve_refs";
+
+/// A saved point of a model curve as a pick where the curve is now, remembered in `extra` with
+/// its reference, so OK keeps it on the curve ([`held_curve_ref`]). `None` for anything else.
+fn held_curve_pick(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef, extra: &mut Map<String, Value>) -> Option<Sel> {
+    use solidcraft_engine::doc::construct::{GeoRef, point_now};
+    let GeoRef::Snap { of, .. } = g else { return None };
+    if !matches!(**of, GeoRef::ModelCurve { .. }) {
+        return None;
+    }
+    let st = s.world_state().ok()?;
+    let point = point_now(&s.doc, &st, g).ok()?;
+    let row = json!({"at": [point.x, point.y, point.z], "ref": serde_json::to_value(g).ok()?});
+    match extra.entry(CURVE_REFS).or_insert_with(|| json!([])) {
+        Value::Array(rows) => rows.push(row),
+        _ => return None,
+    }
+    Some(Sel::Vertex { body: String::new(), point })
+}
+
+/// The reference a pick made by [`held_curve_pick`] stands for.
+fn held_curve_ref(d: &Dialog, sel: &Sel) -> Option<Value> {
+    let Sel::Vertex { body, point } = sel else { return None };
+    if !body.is_empty() {
+        return None;
+    }
+    let at = json!([point.x, point.y, point.z]);
+    d.extra.get(CURVE_REFS)?.as_array()?.iter().find(|row| row.get("at") == Some(&at))?.get("ref").cloned()
 }
 
 fn measure_item_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
@@ -12770,13 +12804,14 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             if locs.len() < 2 {
                 return Err("pick at least two points or coordinate systems".into());
             }
-            let locations: Result<Vec<_>, String> = locs.iter().map(|sel| construct_ref(app, sel)).collect();
+            let saved = |sel: &Sel| held_curve_ref(d, sel).map_or_else(|| construct_ref(app, sel), Ok);
+            let locations: Result<Vec<_>, String> = locs.iter().map(saved).collect();
             let mut p = json!({
                 "locations": Value::Array(locations?),
                 "orientation": if *orientation == 1 { "align_to_target_csys" } else { "keep_original" },
             });
             let base = sels(d, 1).first().ok_or_else(|| "pick a base point first".to_string())?;
-            p["reference"] = construct_ref(app, base)?;
+            p["reference"] = saved(base)?;
             pattern_objects(s, sels(d, 0), d.editing.is_some(), &mut p);
             ("solid.pattern.point_csys", p)
         }
@@ -16735,12 +16770,13 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                     };
                     set_point_pattern_inputs(&mut d.inputs, usize::from(matches!(orientation, PointPatternOrientation::AlignToTargetCsys)));
                     if let Some(inp) = d.inputs.get_mut(2) {
-                        inp.items = locations.iter().filter_map(|g| saved_pick(s, g)).collect();
+                        inp.items = locations.iter().filter_map(|g| held_curve_pick(s, g, &mut d.extra).or_else(|| saved_pick(s, g))).collect();
                     }
                     if let Some(inp) = d.inputs.get_mut(1) {
                         // A pattern saved before the base point was asked for is measured from
                         // its first location: shown as its base point, it rebuilds the same.
-                        inp.items = reference.as_ref().or(locations.first()).and_then(|g| saved_pick(s, g)).into_iter().collect();
+                        let base = reference.as_ref().or(locations.first());
+                        inp.items = base.and_then(|g| held_curve_pick(s, g, &mut d.extra).or_else(|| saved_pick(s, g))).into_iter().collect();
                     }
                     d.pattern_skip_selecting = d.has_pattern_skips();
                     d
@@ -17540,7 +17576,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
         FeatureKind::Measure { items, between, direction, .. } => {
             let mut d = Dialog::new(default_measure_kind(), measure_dialog_inputs());
             if let Some(inp) = d.inputs.first_mut() {
-                inp.items = items.iter().filter_map(|g| measure_item_sel(s, g)).collect();
+                inp.items = items.iter().filter_map(|g| held_curve_pick(s, g, &mut d.extra).or_else(|| measure_item_sel(s, g))).collect();
             }
             if let Kind::Measure { save_param, param_name, show, .. } = &mut d.kind {
                 *save_param = true;

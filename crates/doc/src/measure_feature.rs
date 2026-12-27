@@ -121,7 +121,7 @@ pub(crate) fn evaluate_measure(
     between: MeasureBetween,
     direction: Option<&MeasureDirection>,
 ) -> std::result::Result<ExprValue, DocError> {
-    let host = EvalMeasureHost { st };
+    let host = EvalMeasureHost { doc, st };
     let json_items: Vec<Value> = items.iter().map(|r| geo_ref_to_json(&host, r)).collect::<std::result::Result<Vec<_>, DocError>>()?;
     let reply = measure_items(&host, &json_items).map_err(|e| DocError::Invalid(e.0))?;
     let along = match direction {
@@ -150,10 +150,11 @@ pub(crate) fn evaluate_measure(
 }
 
 fn geo_ref_to_json(host: &EvalMeasureHost<'_>, r: &GeoRef) -> std::result::Result<Value, DocError> {
-    crate::construct::measure_item_json(host.st, r)
+    crate::construct::measure_item_json(host.doc, host.st, r)
 }
 
 struct EvalMeasureHost<'a> {
+    doc: &'a Document,
     st: &'a ModelState,
 }
 

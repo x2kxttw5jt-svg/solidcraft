@@ -1,5 +1,5 @@
 //! Snap points (#5912): while a point input that takes them is active (Move's From and To,
-//! Measure), hovering an edge, a face or a sketch curve wakes the points it offers (`solidcraft_engine::snap`):
+//! Measure), hovering an edge, a face, a sketch curve or a model curve wakes the points it offers (`solidcraft_engine::snap`):
 //! a hole's centre, an edge's middle and ends, a face's centre. Woken points are drawn as small
 //! glyphs and picked like vertices from further away, so a centre in empty space can be clicked.
 //! Sketch tools that place points take them too (#11229): a 2D tool's point lands on the
@@ -92,10 +92,22 @@ fn usable(app: &SolveApp) -> bool {
 }
 
 /// Whether a woken snap point may be shown and picked: quadrant and control points only in a
-/// model curve window with that kind turned on in the snap filter (#5912).
+/// model curve window with that kind turned on in the snap filter (#5912), except a model
+/// spline's through-points, which any point input takes.
 pub(crate) fn pickable(app: &SolveApp, kind: SnapKind) -> bool {
+    pickable_of(app, app.viewport.woken.item.as_ref(), kind)
+}
+
+/// [`pickable`] for the points `item` woke.
+fn pickable_of(app: &SolveApp, item: Option<&Sel>, kind: SnapKind) -> bool {
     let key = crate::snap_filter::key_of(kind);
     match kind {
+        SnapKind::Control
+            if !crate::snap_filter::active(app)
+                && matches!(item, Some(Sel::ModelCurve { name }) if solidcraft_engine::snap::is_model_spline(&app.session, name)) =>
+        {
+            true
+        }
         SnapKind::Quadrant | SnapKind::Control => crate::snap_filter::active(app) && crate::snap_filter::on(app, key),
         _ => crate::snap_filter::allows(app, key),
     }
@@ -110,8 +122,11 @@ fn item_of(app: &SolveApp, h: &Hit) -> Option<Sel> {
         Hit::Edge { body, index, mid, .. } => Some(Sel::Edge { body: body.clone(), index: *index, point: *mid }),
         Hit::Face { body, index, point } => Some(Sel::Face { body: body.clone(), index: *index, point: *point }),
         Hit::SketchCurve { sketch, id, .. } => Some(Sel::ExternalSketchCurve { sketch: *sketch, id: id.clone() }),
-        // A model curve offers its ends, middle and centre to the model curve windows.
-        Hit::ModelCurve { name } if crate::snap_filter::active(app) => Some(Sel::ModelCurve { name: name.clone() }),
+        // A model curve offers its ends, middle, centre and through-points to whatever takes
+        // points: the model curve windows, Measure and the dialogs' point and vertex inputs.
+        Hit::ModelCurve { name } if crate::snap_filter::active(app) || (input_takes(app) && !joint_input(app)) => {
+            Some(Sel::ModelCurve { name: name.clone() })
+        }
         _ => None,
     }
 }
@@ -243,7 +258,7 @@ pub fn update(app: &mut SolveApp, hits: &[Hit], keep: bool, near: Option<(&Proj,
 fn offered(app: &SolveApp, item: &Sel) -> (Vec<SnapPoint>, Vec<(Vec3, Vec3)>) {
     let from = solidcraft_engine::snap::snap_points_from(&app.session, &in_model(app, item));
     let rims = from.iter().filter(|(p, _)| p.kind == SnapKind::Centre).filter_map(|(p, source)| source.edge.map(|e| (p.at, e))).collect();
-    let points = from.into_iter().map(|(p, _)| p).filter(|p| pickable(app, p.kind)).collect();
+    let points = from.into_iter().map(|(p, _)| p).filter(|p| pickable_of(app, Some(item), p.kind)).collect();
     (points, rims)
 }
 

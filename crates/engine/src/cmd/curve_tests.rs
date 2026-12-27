@@ -10,6 +10,7 @@ use cad_geom::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::curve::ModelCurveDef;
 use solidcraft_doc::{FeatureKind, PathEntry, SketchId, SweepRail};
+use solidcraft_geom::prelude::*;
 
 use super::COMMANDS;
 use crate::Session;
@@ -687,4 +688,72 @@ fn a_look_given_to_several_kinds_of_curve_changes_all_or_none() {
     p["features"].as_array_mut().unwrap().push(json!("A"));
     fail(&mut s, "curve.set_color", p);
     assert_eq!(s.doc, before);
+}
+
+/// The reference a pick of a model curve's point saves.
+fn curve_point(s: &Session, curve: &str, kind: &str, end: Option<usize>) -> Value {
+    let feature = s.doc.find_feature(curve).unwrap().id;
+    let mut saved = json!({"type": "snap", "of": {"type": "model_curve", "feature": feature}, "kind": kind, "at": [0.0, 0.0, 0.0]});
+    if let Some(end) = end {
+        saved["end"] = json!(end);
+    }
+    saved
+}
+
+fn measured(s: &mut Session, name: &str) -> f64 {
+    let rows = run(s, "parameters.list", json!({}));
+    rows["parameters"].as_array().unwrap().iter().find(|r| r["name"] == name).and_then(|r| r["value"].as_f64()).unwrap()
+}
+
+/// A model line's end is measured as that point, not as the whole line, and follows the line.
+#[test]
+fn a_measure_from_a_model_line_end_is_exact_and_follows_the_line() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
+    // 3 along X and 4 along Y from the box's corner (40, 30, 20): 5 mm away.
+    run(&mut s, "curve.line", json!({"start": point([43.0, 34.0, 20.0]), "end": point([60.0, 34.0, 20.0]), "name": "Line1"}));
+    let items = json!([curve_point(&s, "Line1", "end", Some(0)), {"vertex": [40.0, 30.0, 20.0]}]);
+    let added = run(&mut s, "inspect.measure_feature", json!({"items": items, "quantity": "distance", "param": "gap"}));
+    assert!((added["preview"]["distance_mm"].as_f64().unwrap() - 5.0).abs() < 1e-12, "{added}");
+    assert!((measured(&mut s, "gap") - 5.0).abs() < 1e-12);
+    // The start moves to 6 along X and 8 along Y from the corner: 10 mm away.
+    let id = s.doc.find_feature("Line1").unwrap().id;
+    let line = json!({"feature": id, "command": "curve.line", "start": point([46.0, 38.0, 20.0]), "end": point([60.0, 34.0, 20.0])});
+    run(&mut s, "timeline.redefine", line);
+    assert!((measured(&mut s, "gap") - 10.0).abs() < 1e-12);
+}
+
+/// The arc from (5, 10) to (15, 10) through (10, 15) has its centre at (10, 10) and radius 5;
+/// through (10, 20) instead, radius 6.25 and centre (10, 13.75). A point at the centre follows.
+#[test]
+fn a_point_at_a_model_arc_centre_follows_a_radius_change() {
+    let mut s = Session::default();
+    let arc = |through: [f64; 3]| json!({"start": point([5.0, 10.0, 0.0]), "through": point(through), "end": point([15.0, 10.0, 0.0])});
+    let mut first = arc([10.0, 15.0, 0.0]);
+    first["name"] = json!("Arc1");
+    run(&mut s, "curve.arc", first);
+    let centre = curve_point(&s, "Arc1", "centre", None);
+    run(&mut s, "construct.point.vertex", json!({"point": centre}));
+    let at = |s: &Session| crate::view::construction_points(s).pop().unwrap().2;
+    assert!(at(&s).dist(cad_values::Vec3::new(10.0, 10.0, 0.0)) < 1e-9, "{:?}", at(&s));
+    let mut larger = arc([10.0, 20.0, 0.0]);
+    larger["feature"] = json!(s.doc.find_feature("Arc1").unwrap().id);
+    larger["command"] = json!("curve.arc");
+    run(&mut s, "timeline.redefine", larger);
+    assert!(at(&s).dist(cad_values::Vec3::new(10.0, 13.75, 0.0)) < 1e-9, "{:?}", at(&s));
+}
+
+/// A spline symmetric about its middle through-point offers that point as a through-point, not
+/// as the curve's middle, so a pick of it stays on it.
+#[test]
+fn a_spline_offers_its_through_points() {
+    use crate::snap::{SnapKind, snap_points};
+    let mut s = Session::default();
+    let points = json!([point([0.0, 0.0, 0.0]), point([10.0, 5.0, 0.0]), point([20.0, 0.0, 0.0])]);
+    run(&mut s, "curve.spline", json!({"name": "Spline1", "points": points}));
+    let offered = snap_points(&s, &crate::Sel::ModelCurve { name: "Spline1".into() });
+    let at = |p: [f64; 3]| offered.iter().filter(|x| x.at.dist(p.into()) < 1e-6).map(|x| x.kind).collect::<Vec<_>>();
+    assert_eq!(at([0.0, 0.0, 0.0]), [SnapKind::End]);
+    assert_eq!(at([10.0, 5.0, 0.0]), [SnapKind::Control]);
+    assert_eq!(at([20.0, 0.0, 0.0]), [SnapKind::End]);
 }

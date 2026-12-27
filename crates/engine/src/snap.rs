@@ -138,7 +138,19 @@ fn model_curve_points(s: &Session, name: &str) -> Vec<(Vec3, SnapKind)> {
     // A model arc's or circle's quadrants (none for any other curve).
     let quads = solidcraft_doc::construct::quadrants_now(&s.doc, &st, &solidcraft_doc::construct::GeoRef::ModelCurve { feature });
     v.extend(quads.unwrap_or_default().into_iter().map(|p| (p, SnapKind::Quadrant)));
-    with_controls(v, control_points(s, &solidcraft_doc::construct::GeoRef::ModelCurve { feature }))
+    let controls = control_points(s, &solidcraft_doc::construct::GeoRef::ModelCurve { feature });
+    // A spline's through-point halfway along it stays a through-point: kept as the middle, a
+    // pick of it would slide off the point when the spline changes.
+    if is_model_spline(s, name) {
+        v.retain(|(p, kind)| *kind != SnapKind::Middle || !controls.iter().any(|c| c.dist(*p) <= 1e-6 * (1.0 + c.len())));
+    }
+    with_controls(v, controls)
+}
+
+/// Whether `name` is a model spline, whose control points are the points it goes through.
+pub fn is_model_spline(s: &Session, name: &str) -> bool {
+    use solidcraft_doc::curve::ModelCurveDef;
+    s.doc.find_feature(name).is_some_and(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ModelCurve { def: ModelCurveDef::Spline { .. }, .. }))
 }
 
 /// The control points of a curve ([`solidcraft_doc::construct::control_points_now`]); none
