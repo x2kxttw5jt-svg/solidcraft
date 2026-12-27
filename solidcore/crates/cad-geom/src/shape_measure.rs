@@ -508,24 +508,14 @@ pub fn slot_from_faces(
     None
 }
 
-/// The direction of `v`: `None` when it is no longer than 1e-12 or is not finite.
-pub fn measuring_direction(v: Vec3) -> Option<Vec3> {
-    v.normalized().filter(|d| d.len() > 1e-12)
-}
-
 /// The direction from `a` to `b`, `None` for two points that are one.
 pub fn direction_between(a: Vec3, b: Vec3) -> Option<Vec3> {
     (b - a).normalized()
 }
 
-/// The angle between two unit directions, in degrees.
-pub fn directions_angle_degrees(a: Vec3, b: Vec3) -> f64 {
-    a.dot(b).clamp(-1.0, 1.0).det_acos().to_degrees()
-}
-
 /// Why [`arc_sweep`] gives no angle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArcRefused {
+pub enum ArcSweepRefused {
     /// The start is on the centre.
     NoRadius,
     /// The plane's normal has no length.
@@ -534,9 +524,12 @@ pub enum ArcRefused {
 
 /// The angle an arc about `center` spans anticlockwise about `normal` from `a` to `b`, in
 /// radians, above zero and at most a whole turn.
-pub fn arc_sweep(center: Vec3, normal: Vec3, a: Vec3, b: Vec3) -> Result<f64, ArcRefused> {
-    let x = (a - center).normalized().ok_or(ArcRefused::NoRadius)?;
-    let y = normal.normalized().ok_or(ArcRefused::NoNormal)?.cross(x);
+pub fn arc_sweep(center: Vec3, normal: Vec3, a: Vec3, b: Vec3) -> Result<f64, ArcSweepRefused> {
+    let x = (a - center).normalized().ok_or(ArcSweepRefused::NoRadius)?;
+    let y = normal
+        .normalized()
+        .ok_or(ArcSweepRefused::NoNormal)?
+        .cross(x);
     let angle = (b - center).dot(y).det_atan2((b - center).dot(x));
     Ok(if angle <= 0.0 { angle + TAU } else { angle })
 }

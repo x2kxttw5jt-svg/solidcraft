@@ -1,10 +1,8 @@
 //! Measuring picked geometry for `inspect.measure` and associative Measure features.
 
 use cad_geom::retained_triangle::triangle_unit_normal;
-use cad_geom::shape_measure::{
-    ArcRefused, arc_sweep, direction_between, directions_angle_degrees, face_triangles, measuring_direction, mesh_triangles, straight_direction,
-    triangles_area,
-};
+use cad_geom::shape_measure::{ArcSweepRefused, arc_sweep, direction_between, face_triangles, mesh_triangles, straight_direction, triangles_area};
+use cad_geom::vec_geom::turn_angle;
 use cad_values::Vec3;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -144,8 +142,8 @@ fn sketch_curve_item(id: &str, curve: SketchCurve) -> Result<Item> {
         SketchCurve::Arc { center, normal, a, b } => {
             let radius = center.dist(a);
             let angle = arc_sweep(center, normal, a, b).map_err(|e| match e {
-                ArcRefused::NoRadius => bad("an arc with no radius"),
-                ArcRefused::NoNormal => bad("the sketch plane has no normal"),
+                ArcSweepRefused::NoRadius => bad("an arc with no radius"),
+                ArcSweepRefused::NoNormal => bad("the sketch plane has no normal"),
             })?;
             (round(center, normal, radius, angle)?, vec![a, b], radius * angle)
         }
@@ -431,7 +429,7 @@ pub fn measure_items(host: &dyn MeasureHost, items: &[Value]) -> Result<Value> {
             out.insert("center_to".into(), json!(c.to));
         }
         if let (Some(da), Some(db)) = (a.dir, b.dir) {
-            out.insert("angle_deg".into(), json!(directions_angle_degrees(da, db)));
+            out.insert("angle_deg".into(), json!(turn_angle(da, db).to_degrees()));
         }
         out.insert("measure".into(), json!(if c.is_some() { "center" } else { "min" }));
     }
@@ -462,7 +460,7 @@ pub enum MeasuredKind {
 
 /// Distance between the measured pair, projected onto `direction` (absolute scalar).
 pub fn measure_quantity_along_direction(reply: &Value, quantity: &str, between_center: bool, direction: Vec3) -> Result<(f64, MeasuredKind)> {
-    let dir = measuring_direction(direction).ok_or_else(|| bad("direction is zero"))?;
+    let dir = direction_between(Vec3::ZERO, direction).ok_or_else(|| bad("direction is zero"))?;
     match quantity {
         "distance" | "auto" => {
             let (from_k, to_k) = if between_center { ("center_from", "center_to") } else { ("from", "to") };

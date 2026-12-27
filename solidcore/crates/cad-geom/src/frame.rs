@@ -47,13 +47,6 @@ pub fn frame(x: [f64; 3], xy: [f64; 3]) -> Option<[[f64; 3]; 3]> {
     Some([x, cross(z, x), z])
 }
 
-/// The point whose coordinates in the frame at `origin` with axes `x`, `y`, `z` are `local`,
-/// added to the origin an axis at a time.
-#[must_use]
-pub fn point_in_frame(origin: Vec3, [x, y, z]: [Vec3; 3], local: Vec3) -> Vec3 {
-    origin + x * local.x + y * local.y + z * local.z
-}
-
 /// The coordinates of `p` in the frame at `origin` with unit axes `axes`.
 #[must_use]
 pub fn point_to_frame(origin: Vec3, [x, y, z]: [Vec3; 3], p: Vec3) -> Vec3 {

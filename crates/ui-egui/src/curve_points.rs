@@ -585,7 +585,7 @@ fn to_frame(frame: Option<&(String, Vec3, [Vec3; 3])>, p: Vec3) -> Vec3 {
 
 fn from_frame(frame: Option<&(String, Vec3, [Vec3; 3])>, p: Vec3) -> Vec3 {
     match frame {
-        Some((_, o, axes)) => cad_geom::frame::point_in_frame(*o, *axes, p),
+        Some((_, o, axes)) => *o + cad_geom::vec_geom::combine(*axes, p),
         None => p,
     }
 }
