@@ -718,8 +718,8 @@ fn a_measure_from_a_model_line_end_is_exact_and_follows_the_line() {
     assert!((measured(&mut s, "gap") - 5.0).abs() < 1e-12);
     // The start moves to 6 along X and 8 along Y from the corner: 10 mm away.
     let id = s.doc.find_feature("Line1").unwrap().id;
-    let line = json!({"feature": id, "command": "curve.line", "start": point([46.0, 38.0, 20.0]), "end": point([60.0, 34.0, 20.0])});
-    run(&mut s, "timeline.redefine", line);
+    let line = json!({"start": point([46.0, 38.0, 20.0]), "end": point([60.0, 34.0, 20.0])});
+    run(&mut s, "timeline.redefine", json!({"feature": id, "command": "curve.line", "params": line}));
     assert!((measured(&mut s, "gap") - 10.0).abs() < 1e-12);
 }
 
@@ -736,10 +736,8 @@ fn a_point_at_a_model_arc_centre_follows_a_radius_change() {
     run(&mut s, "construct.point.vertex", json!({"point": centre}));
     let at = |s: &Session| crate::view::construction_points(s).pop().unwrap().2;
     assert!(at(&s).dist(cad_values::Vec3::new(10.0, 10.0, 0.0)) < 1e-9, "{:?}", at(&s));
-    let mut larger = arc([10.0, 20.0, 0.0]);
-    larger["feature"] = json!(s.doc.find_feature("Arc1").unwrap().id);
-    larger["command"] = json!("curve.arc");
-    run(&mut s, "timeline.redefine", larger);
+    let id = s.doc.find_feature("Arc1").unwrap().id;
+    run(&mut s, "timeline.redefine", json!({"feature": id, "command": "curve.arc", "params": arc([10.0, 20.0, 0.0])}));
     assert!(at(&s).dist(cad_values::Vec3::new(10.0, 13.75, 0.0)) < 1e-9, "{:?}", at(&s));
 }
 

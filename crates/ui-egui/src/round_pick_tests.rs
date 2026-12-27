@@ -331,9 +331,7 @@ fn a_construction_point_at_a_model_arc_centre_follows_the_arc() {
     let at = |h: &Harness| solidcraft_engine::view::construction_points(&h.app.session).pop().unwrap().2;
     assert!(at(&h).dist(Vec3::new(10.0, 10.0, 0.0)) < 1e-9, "{:?}", at(&h));
     // Through (10, 20): radius 6.25 and centre (10, 13.75).
-    let mut larger = arc([10.0, 20.0, 0.0]);
-    larger["feature"] = json!(h.app.session.doc.find_feature("Arc1").unwrap().id);
-    larger["command"] = json!("curve.arc");
-    h.app.run("timeline.redefine", larger).unwrap();
+    let id = h.app.session.doc.find_feature("Arc1").unwrap().id;
+    h.app.run("timeline.redefine", json!({"feature": id, "command": "curve.arc", "params": arc([10.0, 20.0, 0.0])})).unwrap();
     assert!(at(&h).dist(Vec3::new(10.0, 13.75, 0.0)) < 1e-9, "{:?}", at(&h));
 }

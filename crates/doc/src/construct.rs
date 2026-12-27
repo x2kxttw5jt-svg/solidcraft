@@ -2071,6 +2071,8 @@ pub(crate) fn resolve_path<'a>(ctx: &Ctx<'a>, g: &GeoRef, chain: bool) -> Result
             }
             Ok(PathRun::Curves(sketch_curves(ctx.st, *sketch, curve)?))
         }
+        // A model curve runs from its first point to its last.
+        GeoRef::ModelCurve { feature } => Ok(PathRun::Curves(model_curve_records(ctx, *feature)?)),
         _ => Err(bad("pick an edge or sketch curve as the path")),
     }
 }

@@ -1046,7 +1046,8 @@ fn measure_takes_a_model_line_end_and_follows_the_line() {
         h.app.run(&command, p).unwrap();
     }
     let line = h.app.session.doc.find_feature("Line1").unwrap().id;
-    let moved = json!({"feature": line, "command": "curve.line", "start": {"point": [46, 38, 20]}, "end": {"point": [70, 46, 20]}});
+    let ends = json!({"start": {"point": [46, 38, 20]}, "end": {"point": [70, 46, 20]}});
+    let moved = json!({"feature": line, "command": "curve.line", "params": ends});
     h.app.run("timeline.redefine", moved).unwrap();
     let saved = h.app.session.doc.features.last().unwrap().id;
     h.app.edit_feature(saved);
