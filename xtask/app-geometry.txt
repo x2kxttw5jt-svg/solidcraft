@@ -113,7 +113,6 @@ crates/doc/src/eval.rs:PreparedMeshImport::body triangles=2
 crates/doc/src/eval.rs:bridge_tools cross=1,dot=2,normalized=1
 crates/doc/src/eval.rs:build_import_mesh triangles=2
 crates/doc/src/eval.rs:curved_face cross=1
-crates/doc/src/eval.rs:edge_dir normalized=1
 crates/doc/src/eval.rs:eval_feature_kind components=5
 crates/doc/src/eval.rs:face_plane closest_on_triangle=1,components=2,dot=10,triangles=1
 crates/doc/src/eval.rs:face_samples triangles=1
@@ -173,7 +172,6 @@ crates/doc/src/eval_frame.rs:plane_up cross=1,dot=1,normalized=1
 crates/doc/src/eval_frame.rs:section_plane components=1
 crates/doc/src/eval_frame.rs:section_view normalized=1
 crates/doc/src/eval_frame.rs:turned_at components=2
-crates/doc/src/eval_more.rs:FaceSlice::outline dot=2,triangles=2
 crates/doc/src/eval_more.rs:cone cross=1,normalized=1
 crates/doc/src/eval_more.rs:drill_box normalized=1
 crates/doc/src/eval_more.rs:extend_rib_ends normalized=1
@@ -258,7 +256,6 @@ crates/doc/src/joints_edge.rs:edge_axis dot=1,normalized=1
 crates/doc/src/joints_edge.rs:edge_frame cross=3,dot=4,normalized=2
 crates/doc/src/joints_edge.rs:leaving normalized=1
 crates/doc/src/joints_face.rs:nearer_end components=2
-crates/doc/src/joints_face.rs:x_axis dot=1
 crates/doc/src/joints_handles.rs:axis_of components=5,cross=1,dot=2,normalized=2
 crates/doc/src/joints_handles.rs:motion_axes cross=1,dot=1
 crates/doc/src/joints_reach.rs:ball_values_from_rotation_vector exp=1
@@ -532,7 +529,6 @@ crates/engine/src/cmd/component_clone.rs:mesh_distance components=1,cross=2,dot=
 crates/engine/src/cmd/component_link.rs:placement_transform normalized=1
 crates/engine/src/cmd/component_matrix.rs:axis_angle dot=1,normalized=1
 crates/engine/src/cmd/component_properties.rs:proper_rotation cross=1,dot=5
-crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::depth triangles=4
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gap triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gaps triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::placed triangles=1
@@ -594,15 +590,6 @@ crates/engine/src/cmd/measure_sel.rs:fit_circle cross=2,dot=1
 crates/engine/src/cmd/measure_sel.rs:measure_items dot=2
 crates/engine/src/cmd/measure_sel.rs:sketch_curve cross=1,dot=2,normalized=3
 crates/engine/src/cmd/measure_sel.rs:sketch_wire cross=1,dot=2,normalized=3
-crates/engine/src/cmd/measure_shape.rs:bulge dot=1,normalized=2
-crates/engine/src/cmd/measure_shape.rs:coverage cross=1,dot=3
-crates/engine/src/cmd/measure_shape.rs:cylinder dot=1
-crates/engine/src/cmd/measure_shape.rs:from_round dot=11,normalized=1
-crates/engine/src/cmd/measure_shape.rs:line_line dot=4
-crates/engine/src/cmd/measure_shape.rs:parallel cross=1
-crates/engine/src/cmd/measure_shape.rs:plane_plane components=1,cross=2,dot=4
-crates/engine/src/cmd/measure_shape.rs:slot_from_faces cross=1,dot=5,normalized=1
-crates/engine/src/cmd/measure_shape.rs:slot_outline cross=2,normalized=1
 crates/engine/src/cmd/mesh.rs:facet_normals cross=1,normalized=1,triangles=1
 crates/engine/src/cmd/mesh.rs:nearest_facet triangles=1
 crates/engine/src/cmd/mesh.rs:point_triangle_dist cross=2,dot=2,normalized=1
@@ -1582,8 +1569,6 @@ crates/kernel-solidcore/src/sew.rs:outward cross=1,dot=1
 crates/kernel-solidcore/src/sew.rs:plane_normal components=1,cross=4,normalized=1
 crates/kernel-solidcore/src/sew.rs:plane_of cross=2,dot=2,normalized=3
 crates/kernel-solidcore/src/sew.rs:revolved cross=3,dot=3,normalized=4
-crates/kernel-solidcore/src/shell_groups.rs:meshes_meet triangles=1
-crates/kernel-solidcore/src/shell_groups.rs:triangles_meet cross=5,dot=1
 crates/kernel-solidcore/src/shell_groups.rs:unit normalized=1
 crates/kernel-solidcore/src/smlib_sweeps.rs:imp::affine_apply components=2
 crates/kernel-solidcore/src/smlib_sweeps.rs:imp::affine_inverse dot=3
@@ -2070,7 +2055,6 @@ crates/smlib/src/core/sweep.rs:arc dot=1
 crates/smlib/src/core/sweep.rs:circular dot=1
 crates/smlib/src/core/sweep.rs:drafted dot=1
 crates/smlib/src/core/sweep.rs:placed components=6
-crates/smlib/src/core/sweep.rs:planar_loft cross=1,dot=1
 crates/smlib/src/core/sweep.rs:segmented cross=2,dot=1
 crates/smlib/src/core/sweep.rs:straight dot=1
 crates/smlib/src/core/sweep.rs:turned components=1,cross=1,dot=1
@@ -2480,7 +2464,6 @@ crates/ui-egui/src/viewport.rs:build_block triangles=1
 crates/ui-egui/src/viewport.rs:build_shared_tris triangles=1
 crates/ui-egui/src/viewport.rs:build_sketch_scene cross=2,dot=5
 crates/ui-egui/src/viewport.rs:current_face dot=2
-crates/ui-egui/src/viewport.rs:feature_parts triangles=1
 crates/ui-egui/src/viewport.rs:first_triangle_point triangles=1
 crates/ui-egui/src/viewport.rs:framed_in_paint components=2
 crates/ui-egui/src/viewport.rs:grid_centre dot=2
