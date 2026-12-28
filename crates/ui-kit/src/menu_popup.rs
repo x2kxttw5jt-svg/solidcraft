@@ -1094,7 +1094,9 @@ impl Menu {
                 at
             } else {
                 let Some(rect) = previous_anchor else { break };
-                Self::flyout_at(screen, rect, estimated, leftward)
+                // The same bottom as the room below, so a flyout that fits is not scrolled.
+                let usable = Rect::from_min_max(screen.min, pos2(screen.right(), (screen.bottom() - Tokens::get().space_4).max(screen.top())));
+                Self::flyout_at(usable, rect, estimated, leftward)
             };
             let area_id = key.with(("level", depth));
             let cursor = state.cursor.get(depth).copied().flatten();

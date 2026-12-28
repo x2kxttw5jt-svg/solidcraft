@@ -879,8 +879,20 @@ fn scroll_rows_reveal<R>(ui: &mut Ui, id: egui::Id, room: f32, estimate: f32, re
         offset -= view * 0.8;
     }
     let offset = offset.clamp(0.0, end);
+    // A mouse must not drag the rows. egui turns content dragging on for good after the first touch,
+    // and then a press that arrives with the pointer's movement in one frame scrolls the list by that
+    // movement, so a kept-open menu slid under the next click. Between presses it stays as egui's
+    // default, so the drag target is already there when a finger lands.
+    let mouse = ui.input(|i| {
+        let touch = i.any_touches() || i.events.iter().any(|event| matches!(event, egui::Event::Touch { .. }));
+        !touch && (i.pointer.any_down() || i.pointer.any_pressed() || i.pointer.any_released())
+    });
     let out = egui::ScrollArea::vertical()
         .id_salt(id.with("rows"))
+        .scroll_source(egui::scroll_area::ScrollSource {
+            drag: if mouse { egui::scroll_area::DragScroll::Never } else { egui::scroll_area::DragScroll::OnTouch },
+            ..Default::default()
+        })
         .max_height(view)
         .min_scrolled_height(view)
         .vertical_scroll_offset(offset)
@@ -1526,6 +1538,86 @@ mod tests {
             });
             output.textures_delta.clear();
         }
+    }
+
+    fn touch(phase: egui::TouchPhase, pos: egui::Pos2) -> egui::Event {
+        egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None }
+    }
+
+    #[test]
+    fn a_click_in_a_kept_open_scrolling_menu_leaves_its_rows_where_they_are() {
+        let ctx = crate::test_support::context();
+        let id = egui::Id::unique("kept-open-scrolling-click");
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(640.0, 300.0));
+        let items: Vec<_> =
+            (0..20).map(|index| Item::action(&index.to_string(), &format!("Filter {index}"), "").checked(true).keep_open(true)).collect();
+        let frame = |events| {
+            let mut result = MenuOutput::default();
+            let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| {
+                result = Menu::popup(ui.ctx(), id, MenuAnchor::Point(pos2(10.0, 10.0)), &items, false);
+            });
+            output.textures_delta.clear();
+            result
+        };
+        let row = |output: &MenuOutput, key: &str| output.rows.iter().find(|(item, _)| item.id == key).unwrap().1.rect;
+        // The device has a touch screen: a finger touched it once, away from the menu.
+        let away = pos2(600.0, 280.0);
+        frame(vec![touch(egui::TouchPhase::Start, away)]);
+        frame(vec![touch(egui::TouchPhase::End, away)]);
+        frame(vec![]);
+        let opened = frame(vec![]);
+        let (first, second) = (row(&opened, "3"), row(&opened, "1"));
+        // The mouse rests low, then each click lands with its movement in the press's own frame.
+        frame(vec![egui::Event::PointerMoved(first.center() + vec2(0.0, 60.0))]);
+        for (at, key) in [(first.center(), "3"), (second.center(), "1"), (first.center(), "3")] {
+            frame(pointer(at, true));
+            let released = frame(pointer(at, false));
+            assert_eq!(released.picked.map(|item| item.id), Some(key.to_string()));
+            assert!(released.open);
+            let settled = frame(vec![]);
+            assert_eq!((row(&settled, "3"), row(&settled, "1")), (first, second), "the rows stay under the pointer");
+        }
+
+        // A finger still drags the rows.
+        let start = first.center();
+        let end = start - vec2(0.0, 45.0);
+        let mut press = vec![touch(egui::TouchPhase::Start, start)];
+        press.extend(pointer(start, true));
+        frame(press);
+        frame(vec![touch(egui::TouchPhase::Move, end), egui::Event::PointerMoved(end)]);
+        let mut lift = vec![touch(egui::TouchPhase::End, end)];
+        lift.extend(pointer(end, false));
+        frame(lift);
+        assert!(row(&frame(vec![]), "3").top() < first.top() - 20.0, "a finger drag scrolls the menu");
+    }
+
+    #[test]
+    fn a_flyout_that_fits_the_window_beside_a_low_row_does_not_scroll() {
+        let ctx = crate::test_support::context();
+        let id = egui::Id::unique("low-flyout-fits");
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 700.0));
+        let anchor = Rect::from_min_size(pos2(300.0, 660.0), vec2(30.0, 24.0));
+        let children: Vec<_> = (0..14).map(|index| Item::action(&format!("f{index}"), &format!("Filter {index}"), "").keep_open(true)).collect();
+        let items = [Item::action("a", "A", ""), Item::submenu("pick", "Pick filters", "", children)];
+        let frame = |events| {
+            let mut result = MenuOutput::default();
+            let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| {
+                result = Menu::popup(ui.ctx(), id, MenuAnchor::Rect(anchor), &items, false);
+            });
+            output.textures_delta.clear();
+            result
+        };
+        frame(vec![]);
+        let opened = frame(vec![]);
+        let sub = opened.rows.iter().find(|(item, _)| item.id == "pick").unwrap().1.rect.center();
+        frame(pointer(sub, true));
+        frame(pointer(sub, false));
+        frame(vec![]);
+        solidcraft_ui_registry::clear_handles();
+        let shown = frame(vec![]);
+        let last = &shown.rows.iter().find(|(item, _)| item.id == "f13").unwrap().1;
+        assert_eq!(last.interact_rect, last.rect, "the last row is not clipped");
+        assert!(solidcraft_ui_registry::rect_of("menu:scroll_down").is_none(), "the flyout has no scroll bars");
     }
 
     #[test]
