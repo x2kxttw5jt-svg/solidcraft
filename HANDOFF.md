@@ -26,7 +26,7 @@ Read with: `git fetch origin claude/handoff && git show origin/claude/handoff:HA
 
 ## Running when the cloud session stopped (check them)
 - `fork-pages.yml` run **52207528332**: test link build of 67ece310a5.
-- `fork-ui-tests.yml` run **52185743677** on `ci/ui-tests` (25696f15c6 + a CI commit that also runs the engine lib tests).
+- `fork-ui-tests.yml` run **52185743677** — FINISHED CLEAN (same failures as baseline): T10 is done. Details: on `ci/ui-tests` (25696f15c6 + a CI commit that also runs the engine lib tests).
   - Expected ui-egui failures (6, all old): `menu_tests::construction_plane_row_opens_its_menu`, `update::tests::a_running_mcp_server_holding_the_installation_is_closed_and_a_window_is_left_alone`, `workspace::tests::construct_groups_keep_every_command_in_planes_axes_points_order`, `workspace::tests::every_tab_keeps_its_accent_ramp_and_icon_accent_and_unknown_tabs_take_model`, `workspace::tests::specialty_tabs_show_by_default_and_stay_hidden_for_features`, `workspace::tests::standard_tabs_show_until_hidden_and_every_tab_can_be_hidden`.
   - Expected engine lib result: 38 failed (same set as baseline run 52158711488). Anything else is new.
   - Log: `gh api repos/x2kxttw5jt-svg/solidcraft/actions/jobs/<job>/logs | sed -E 's/^.{29}//'`; failure names are lines matching `^    [a-z_:0-9]+$`.
@@ -37,7 +37,7 @@ Read with: `git fetch origin claude/handoff && git show origin/claude/handoff:HA
 
 ## Next steps for the local session
 1. Build and run locally: `cargo run --release -p solidcraft` (or `--sample`). Check the F14 fix with real clicks: Sample Plate → selection button (cube, bottom bar) → Pick filters › → toggle Faces/Edges/Vertices several times; the list must not move, and each click must hit the row under the pointer. If the laptop has a touchscreen: touch the screen once, then repeat with the mouse.
-2. If CI 52185743677 is clean, mark T10 and F14 Done in the plan (below). If not, fix the new failures.
+2. CI 52185743677 was clean: mark T10 Done; mark F14 Done once step 1 passes in the plan (below). If not, fix the new failures.
 3. Then pick from the open list with the owner.
 
 ## Open questions for the owner
